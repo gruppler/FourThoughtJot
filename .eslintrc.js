@@ -10,6 +10,13 @@ module.exports = {
     'prettier'
   ],
   plugins: ['vue'],
+  ignorePatterns: ['/coverage', '/test-results', '/playwright-report'],
+  overrides: [
+    {
+      files: ['test/**/*.js', 'vitest.config.js'],
+      env: { node: true }
+    }
+  ],
   globals: {
     ga: 'readonly',
     cordova: 'readonly',
