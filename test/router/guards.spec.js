@@ -4,7 +4,7 @@ import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, memoryRouter, resetApp } from '../helpers/app.js'
 import createAppRouter, { authGuard } from 'src/router/index.js'
 import routes from 'src/router/routes.js'
-import { watchSessionExpiry } from 'src/router/session-redirect.js'
+import { leavingSession, watchSessionExpiry } from 'src/router/session-redirect.js'
 import { useSessionStore } from 'src/stores/session.js'
 
 beforeEach(() => atNodeOrigin())
@@ -147,6 +147,26 @@ describe('watchSessionExpiry', () => {
     await session.init()
     await nextTick()
     expect(replace).not.toHaveBeenCalled()
+  })
+
+  it('leaves a session ended inside leavingSession to its caller', async () => {
+    const { router, session } = await signedInAt('/t/7')
+    const replace = vi.spyOn(router, 'replace')
+    await expect(leavingSession(async () => {
+      session.expire()
+      await nextTick()
+      await nextTick()
+      return 'done'
+    })).resolves.toBe('done')
+    expect(replace).not.toHaveBeenCalled()
+    expect(router.currentRoute.value.path).toBe('/t/7')
+  })
+
+  it('redirects again once leavingSession has settled, even after a failure', async () => {
+    const { router, session } = await signedInAt('/t/7')
+    await expect(leavingSession(() => { throw new Error('boom') })).rejects.toThrow('boom')
+    session.expire()
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/login'))
   })
 
   it('stops watching when asked', async () => {

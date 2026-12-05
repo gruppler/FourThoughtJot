@@ -12,6 +12,8 @@ import { useSessionStore } from 'src/stores/session.js'
 import { useSettingsStore } from 'src/stores/settings.js'
 import SettingsPage from 'src/pages/SettingsPage.vue'
 import LoginPage from 'src/pages/LoginPage.vue'
+import App from 'src/App.vue'
+import { authGuard } from 'src/router/index.js'
 
 installQuasarPlugin()
 
@@ -109,6 +111,62 @@ describe('SettingsPage', () => {
     expect(router.currentRoute.value.query).toEqual({})
     await flushPromises()
     expect(wrapper.text()).not.toContain('Logged out on this device only')
+  })
+
+  it('logs out once on a double-click', async () => {
+    const { router, wrapper } = await mountSettings()
+    const logout = vi.spyOn(useSessionStore(), 'logout')
+    const button = wrapper.find('[data-test="logout"]')
+    button.trigger('click')
+    button.trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/login'))
+    expect(logout).toHaveBeenCalledTimes(1)
+    expect(router.currentRoute.value.query).toEqual({})
+  })
+
+  it('shows the button as loading while logging out', async () => {
+    let release
+    server.use(...rhizome({
+      'POST /api/account/logout': () => new Promise((resolve) => {
+        release = () => resolve(HttpResponse.json({ authenticated: false }))
+      })
+    }))
+    const { router, wrapper } = await mountSettings()
+    await wrapper.find('[data-test="logout"]').trigger('click')
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'))
+    expect(wrapper.find('[data-test="logout"] .q-spinner').exists()).toBe(true)
+    release()
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/login'))
+  })
+
+  it('shows no notice when the node had already ended the session', async () => {
+    const { router, wrapper } = await mountSettings()
+    server.use(...rhizome({
+      'POST /api/account/logout': () => HttpResponse.json({ error: 'not logged in' }, { status: 401 })
+    }))
+    await wrapper.find('[data-test="logout"]').trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/login'))
+    expect(useSessionStore().lastError?.kind).toBe('auth')
+    expect(router.currentRoute.value.query).toEqual({})
+  })
+
+  it('ends at the notice, not the expiry redirect, when mounted under App', async () => {
+    rhizome.signIn('alice')
+    const router = memoryRouter([
+      { path: '/settings', component: SettingsPage, meta: { auth: true } },
+      { path: '/login', component: LoginPage }
+    ])
+    router.beforeEach(authGuard)
+    await router.push('/settings')
+    const wrapper = mount(App, { global: { plugins: plugins(router) } })
+    await vi.waitFor(() => expect(wrapper.find('[data-test="logout"]').exists()).toBe(true))
+    server.use(...rhizome({ 'POST /api/account/logout': () => HttpResponse.error() }))
+    const replace = vi.spyOn(router, 'replace')
+    await wrapper.find('[data-test="logout"]').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('[data-test="notice"]').exists()).toBe(true))
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/login?notice=local-logout')
+    expect(replace).toHaveBeenCalledTimes(1)
   })
 
   it('tells the login page when only the local session ended', async () => {

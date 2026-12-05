@@ -16,39 +16,55 @@ export const useSettingsStore = defineStore('settings', () => {
   const defaultDomain = ref('cognicism')
 
   let loading = null
-  // Bumped by every change; a `load()` that reads storage across a change
-  // drops what it read, since the change is newer and already persisted.
-  let epoch = 0
+  // Fields set since the running `load()` started. Their values are newer than
+  // the stored ones, so `read()` leaves them alone.
+  const dirty = new Set()
 
   /** Writes the current settings. Best-effort: a storage failure is ignored. */
   function persist () {
-    epoch++
     const value = { dark: dark.value, defaultTier: defaultTier.value, defaultDomain: defaultDomain.value }
     return getKV().set(KEYS.settings, value).then(() => {}, () => {})
   }
 
+  /** Resolves false when storage could not be read. */
   async function read () {
-    const started = epoch
+    dirty.clear()
     let saved
     try {
       saved = await getKV().get(KEYS.settings)
     } catch {
-      loading = null
-      return
+      return false
     }
-    if (epoch !== started || !saved || typeof saved !== 'object') return
-    if (DARK_MODES.includes(saved.dark)) dark.value = saved.dark
-    if (ALLOWED_TIERS.includes(saved.defaultTier)) defaultTier.value = saved.defaultTier
-    if (ALLOWED_DOMAINS.includes(saved.defaultDomain)) defaultDomain.value = saved.defaultDomain
+    if (!saved || typeof saved !== 'object') return true
+    const fields = [
+      [dark, 'dark', DARK_MODES],
+      [defaultTier, 'defaultTier', ALLOWED_TIERS],
+      [defaultDomain, 'defaultDomain', ALLOWED_DOMAINS]
+    ]
+    let applied = false
+    for (const [field, key, allowed] of fields) {
+      if (!dirty.has(key) && allowed.includes(saved[key])) {
+        field.value = saved[key]
+        applied = true
+      }
+    }
+    // A change made during the read persisted defaults for the other fields.
+    if (applied && dirty.size) await persist()
+    return true
   }
 
   /**
    * Reads the stored settings once. Concurrent and later calls share the first
    * call's promise; a call that could not read storage keeps the current
-   * values, is not kept, and never rejects.
+   * values, is not kept, and never rejects. Fields changed while the read is
+   * out keep their new values.
    */
   function load () {
-    if (!loading) loading = read()
+    if (!loading) {
+      loading = read().then((ok) => {
+        if (!ok) loading = null
+      })
+    }
     return loading
   }
 
@@ -57,6 +73,7 @@ export const useSettingsStore = defineStore('settings', () => {
     const value = mode === null ? 'auto' : mode
     if (!DARK_MODES.includes(value)) throw new RangeError(`dark must be one of auto, true, false`)
     dark.value = value
+    dirty.add('dark')
     return persist()
   }
 
@@ -73,8 +90,14 @@ export const useSettingsStore = defineStore('settings', () => {
     if (normalized === null) {
       throw new RangeError(`domain must be one of ${ALLOWED_DOMAINS.join(', ')}`)
     }
-    if (tier !== undefined) defaultTier.value = tier
-    if (normalized !== undefined) defaultDomain.value = normalized
+    if (tier !== undefined) {
+      defaultTier.value = tier
+      dirty.add('defaultTier')
+    }
+    if (normalized !== undefined) {
+      defaultDomain.value = normalized
+      dirty.add('defaultDomain')
+    }
     return persist()
   }
 

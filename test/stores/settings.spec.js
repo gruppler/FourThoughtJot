@@ -79,8 +79,31 @@ describe('useSettingsStore', () => {
     const loading = settings.load()
     await settings.setDark(false)
     await loading
-    expect(state(settings)).toEqual({ ...DEFAULTS, dark: false })
+    const expected = { dark: false, defaultTier: 'global', defaultDomain: 'cognicism' }
+    expect(state(settings)).toEqual(expected)
+    expect(await getKV().get(KEYS.settings)).toEqual(expected)
+  })
+
+  it('does not write back when a change during the load left nothing to apply', async () => {
+    await getKV().set(KEYS.settings, { dark: true })
+    const settings = useSettingsStore()
+    const set = vi.spyOn(getKV(), 'set')
+    const loading = settings.load()
+    await settings.setDark(false)
+    await loading
+    expect(set).toHaveBeenCalledTimes(1)
     expect(await getKV().get(KEYS.settings)).toEqual({ ...DEFAULTS, dark: false })
+  })
+
+  it('retries after storage throws synchronously', async () => {
+    await getKV().set(KEYS.settings, { defaultTier: 'private' })
+    const get = vi.spyOn(getKV(), 'get').mockImplementationOnce(() => { throw new Error('closed') })
+    const settings = useSettingsStore()
+    await expect(settings.load()).resolves.toBeUndefined()
+    expect(settings.defaultTier).toBe('local')
+    await settings.load()
+    expect(settings.defaultTier).toBe('private')
+    expect(get).toHaveBeenCalledTimes(2)
   })
 
   it('tries storage again after a failed load', async () => {

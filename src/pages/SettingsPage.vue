@@ -51,6 +51,7 @@
         color="negative"
         outline
         :label="t('Log Out')"
+        :loading="loggingOut"
         @click="logout"
       />
     </section>
@@ -58,11 +59,12 @@
 </template>
 
 <script>
-import { computed, defineComponent } from "vue";
+import { computed, defineComponent, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import { useSessionStore } from "stores/session";
 import { useSettingsStore } from "stores/settings";
+import { leavingSession } from "src/router/session-redirect.js";
 import { ALLOWED_DOMAINS, ALLOWED_TIERS } from "src/constants/fourthought.js";
 
 const capitalize = (word) => word[0].toUpperCase() + word.slice(1);
@@ -96,11 +98,23 @@ export default defineComponent({
     const cycleTheme = () => settings.setDark(NEXT_THEME.get(settings.dark));
     const resetTheme = () => settings.setDark(null);
 
-    // `logout()` reports a request that never reached the node in `lastError`.
+    const loggingOut = ref(false);
+
+    // `logout()` reports a logout request that failed for any reason in
+    // `lastError`; after an `auth` failure the node session is already gone.
     const logout = async () => {
-      await session.logout();
-      const query = session.lastError?.kind ? { notice: "local-logout" } : {};
-      await router.replace({ path: "/login", query });
+      if (loggingOut.value) return;
+      loggingOut.value = true;
+      try {
+        await leavingSession(async () => {
+          await session.logout();
+          const kind = session.lastError?.kind;
+          const query = kind && kind !== "auth" ? { notice: "local-logout" } : {};
+          await router.replace({ path: "/login", query });
+        });
+      } finally {
+        loggingOut.value = false;
+      }
     };
 
     return {
@@ -112,6 +126,7 @@ export default defineComponent({
       themeLabel,
       cycleTheme,
       resetTheme,
+      loggingOut,
       logout,
     };
   },
