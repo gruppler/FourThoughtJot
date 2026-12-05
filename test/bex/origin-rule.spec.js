@@ -1,11 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { installWebExt } from '../fakes/webext.js'
-import {
-  applyOriginRule,
-  buildOriginRule,
-  hasNodePermission,
-  requestNodePermission
-} from 'app/src-bex/origin-rule.js'
+import * as originRule from 'app/src-bex/origin-rule.js'
+
+const { applyOriginRule, buildOriginRule, hasNodePermission } = originRule
 
 const NODE = 'https://node.example.com'
 
@@ -81,30 +78,15 @@ describe('applyOriginRule', () => {
 })
 
 describe('node permission', () => {
+  it('offers no way to request permission from the background', () => {
+    expect(originRule).not.toHaveProperty('requestNodePermission')
+  })
+
   it('checks the <origin>/* host pattern', async () => {
     const fake = installWebExt()
     await expect(hasNodePermission(fake, NODE)).resolves.toBe(false)
     fake.state.permissions.origins.push(NODE + '/*')
     await expect(hasNodePermission(fake, NODE)).resolves.toBe(true)
     expect(fake.permissions.contains).toHaveBeenCalledWith({ origins: [NODE + '/*'] })
-  })
-
-  it('requests the <origin>/* host pattern', async () => {
-    const fake = installWebExt()
-    await expect(requestNodePermission(fake, NODE)).resolves.toBe(true)
-    expect(fake.permissions.request).toHaveBeenCalledWith({ origins: [NODE + '/*'] })
-    expect(fake.state.permissions.origins).toEqual([NODE + '/*'])
-  })
-
-  it('resolves false when the request is denied', async () => {
-    const fake = installWebExt()
-    fake.state.grantOnRequest = false
-    await expect(requestNodePermission(fake, NODE)).resolves.toBe(false)
-  })
-
-  it('resolves false when the browser refuses the request', async () => {
-    const fake = installWebExt()
-    fake.permissions.request.mockRejectedValueOnce(new Error('permissions.request may only be called from a user input handler'))
-    await expect(requestNodePermission(fake, NODE)).resolves.toBe(false)
   })
 })

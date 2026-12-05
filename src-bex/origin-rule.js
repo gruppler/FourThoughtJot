@@ -4,8 +4,10 @@ const hostPattern = (origin) => origin + '/*'
 
 /**
  * The declarativeNetRequest rule that sets `Origin` to `nodeOrigin` on the
- * extension's requests to that node's host. `initiatorDomains` limits it to
- * requests from the extension itself; only Chromium needs it.
+ * extension's requests to that node's host. With `extensionId` (Chromium),
+ * `initiatorDomains` limits it to requests the extension itself makes.
+ * Firefox has no `initiatorDomains`, so there the rule matches requests to the
+ * node from any initiator, gated only by the extension's host permission.
  *
  * @param {string} nodeOrigin
  * @param {{ extensionId?: string }} [options]
@@ -45,16 +47,4 @@ export async function applyOriginRule (api, nodeOrigin, options) {
 /** Whether host access to `<nodeOrigin>/*` is granted. */
 export function hasNodePermission (api, nodeOrigin) {
   return api.permissions.contains({ origins: [hostPattern(nodeOrigin)] })
-}
-
-/**
- * Asks for host access to `<nodeOrigin>/*`. Resolves false when the user
- * declines or the browser refuses, which it does outside a user gesture.
- */
-export async function requestNodePermission (api, nodeOrigin) {
-  try {
-    return await api.permissions.request({ origins: [hostPattern(nodeOrigin)] })
-  } catch {
-    return false
-  }
 }

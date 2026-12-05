@@ -121,30 +121,59 @@ describe('node.set message', () => {
     expect(fake.permissions.request).not.toHaveBeenCalled()
   })
 
-  it('saves the normalized origin, requests permission and applies the rule', async () => {
+  it('saves the normalized origin, checks permission and applies the rule', async () => {
     delete globalThis.browser
+    grant('https://node.example.com')
     const reply = await createRelay(fake).handle({ type: 'node.set', nodeUrl: ' Node.Example.com/some/path ' })
     expect(reply).toEqual({ ok: true, granted: true })
     expect(fake.state.storage[KEYS.nodeUrl]).toBe('https://node.example.com')
-    expect(fake.permissions.request).toHaveBeenCalledWith({ origins: ['https://node.example.com/*'] })
+    expect(fake.permissions.contains).toHaveBeenCalledWith({ origins: ['https://node.example.com/*'] })
     expect(fake.state.dynamicRules).toHaveLength(1)
     expect(fake.state.dynamicRules[0].action.requestHeaders[0].value).toBe('https://node.example.com')
     expect(fake.state.dynamicRules[0].condition.initiatorDomains).toEqual(['fake-extension-id'])
   })
 
   it('leaves out initiatorDomains when browser is defined', async () => {
+    grant()
     await createRelay(fake).handle({ type: 'node.set', nodeUrl: NODE })
     expect(fake.state.dynamicRules).toHaveLength(1)
     expect('initiatorDomains' in fake.state.dynamicRules[0].condition).toBe(false)
   })
 
-  it('saves the node and removes the rule when permission is denied', async () => {
-    fake.state.grantOnRequest = false
+  it('saves the node and removes the rule when permission is missing', async () => {
     fake.state.dynamicRules = [{ id: 1 }]
     const reply = await createRelay(fake).handle({ type: 'node.set', nodeUrl: NODE })
     expect(reply).toEqual({ ok: true, granted: false })
     expect(fake.state.storage[KEYS.nodeUrl]).toBe(NODE)
     expect(fake.state.dynamicRules).toEqual([])
+  })
+})
+
+describe('host permission', () => {
+  it('is never requested by any relay path', async () => {
+    saveNode()
+    const relay = createRelay(fake)
+    await relay.handle({ type: 'rhizome', req: { method: 'GET', path: '/api/account' } })
+    await relay.handle({ type: 'node.set', nodeUrl: NODE })
+    await relay.handle({ type: 'node.set', nodeUrl: 'ftp://x' })
+    await relay.handle({ type: 'selection.get' })
+    await relay.onInstalled()
+    await relay.onStartup()
+    await relay.reapplyRule()
+    await relay.onClicked({ menuItemId: 'jot-stake-selection', selectionText: 'x' }, {})
+    expect(fake.permissions.request).not.toHaveBeenCalled()
+  })
+})
+
+describe('reapplyRule', () => {
+  it('installs the rule once permission for the saved node is granted', async () => {
+    saveNode()
+    const relay = createRelay(fake)
+    await relay.reapplyRule()
+    expect(fake.state.dynamicRules).toEqual([])
+    grant()
+    await relay.reapplyRule()
+    expect(fake.state.dynamicRules[0].action.requestHeaders[0].value).toBe(NODE)
   })
 })
 
@@ -263,11 +292,34 @@ describe('onClicked', () => {
     expect(fake.state.storage[KEYS.popupPrefill]).toEqual({ text: '', url: '', title: '' })
   })
 
-  it('keeps the prefill when openPopup is unsupported', async () => {
+  it('opens the popup before the prefill write resolves', async () => {
+    let finish
+    fake.storage.local.set.mockImplementationOnce((items) => new Promise((resolve) => {
+      finish = () => { Object.assign(fake.state.storage, items); resolve() }
+    }))
+    const done = createRelay(fake).onClicked({ menuItemId: 'jot-stake-selection', selectionText: 'x' }, {})
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
+    expect(fake.action.openPopup).toHaveBeenCalledTimes(1)
+    expect(KEYS.popupPrefill in fake.state.storage).toBe(false)
+    finish()
+    await done
+    expect(fake.state.storage[KEYS.popupPrefill]).toEqual({ text: 'x', url: '', title: '' })
+  })
+
+  it('keeps the prefill when openPopup rejects', async () => {
     fake.action.openPopup.mockRejectedValueOnce(new Error('openPopup requires a user gesture'))
     await expect(createRelay(fake).onClicked({ menuItemId: 'jot-stake-selection', selectionText: 'x' }, {}))
       .resolves.toBeUndefined()
     expect(fake.state.storage[KEYS.popupPrefill]).toEqual({ text: 'x', url: '', title: '' })
+  })
+
+  it('keeps the prefill when openPopup throws or is missing', async () => {
+    fake.action.openPopup.mockImplementationOnce(() => { throw new Error('not a function') })
+    await createRelay(fake).onClicked({ menuItemId: 'jot-stake-selection', selectionText: 'a' }, {})
+    expect(fake.state.storage[KEYS.popupPrefill].text).toBe('a')
+    fake.action.openPopup.mockReturnValueOnce(undefined)
+    await createRelay(fake).onClicked({ menuItemId: 'jot-stake-selection', selectionText: 'b' }, {})
+    expect(fake.state.storage[KEYS.popupPrefill].text).toBe('b')
   })
 
   it('ignores other menu items', async () => {

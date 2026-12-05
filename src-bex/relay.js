@@ -2,7 +2,7 @@ import { KEYS, getKV } from '../src/persistence/index.js'
 import { RhizomeError } from '../src/services/rhizome/errors.js'
 import { fetchTransport } from '../src/services/rhizome/transport.js'
 import { normalizeNodeUrl } from '../src/services/rhizome/node-url.js'
-import { applyOriginRule, hasNodePermission, requestNodePermission } from './origin-rule.js'
+import { applyOriginRule, hasNodePermission } from './origin-rule.js'
 
 const MENU_ID = 'jot-stake-selection'
 
@@ -18,7 +18,11 @@ function serialize (err) {
 /**
  * The extension background's logic. `handle(message)` answers a runtime
  * message with a promise of its reply, or returns undefined for a message it
- * does not know. The other members are the browser event handlers.
+ * does not know. The other members are the browser event handlers;
+ * `reapplyRule` also serves `permissions.onAdded` and `onRemoved`.
+ *
+ * Host permission is only ever checked here, never requested: a request needs
+ * a live user gesture, which a message from an extension page does not carry.
  *
  * @param {object} api the WebExtension API (`browser` or `chrome`)
  */
@@ -43,7 +47,7 @@ export function createRelay (api) {
       return { ok: false, error: { kind: 'validation', message: 'Must be a valid http:// or https:// address' } }
     }
     await getKV().set(KEYS.nodeUrl, origin)
-    const granted = await requestNodePermission(api, origin)
+    const granted = await hasNodePermission(api, origin)
     await applyOriginRule(api, granted ? origin : null, ruleOptions())
     return { ok: true, granted }
   }
@@ -87,18 +91,23 @@ export function createRelay (api) {
 
     onStartup: reapplyRule,
 
+    reapplyRule,
+
     async onClicked (info, tab) {
       if (info.menuItemId !== MENU_ID) return
-      await getKV().set(KEYS.popupPrefill, {
+      const saved = getKV().set(KEYS.popupPrefill, {
         text: info.selectionText ?? '',
         url: tab?.url ?? '',
         title: tab?.title ?? ''
       })
+      // openPopup needs a live user gesture in Firefox, so it runs before any await;
+      // the popup still reads the prefill when opened manually.
+      let opened
       try {
-        await api.action.openPopup()
-      } catch {
-        // Some Firefox versions do not support openPopup; the popup reads the prefill when next opened.
-      }
+        opened = api.action.openPopup()
+      } catch {}
+      await saved
+      await opened?.catch(() => {})
     }
   }
 }

@@ -70,6 +70,42 @@ describe('background', () => {
     expect(fake.state.storage[KEYS.popupPrefill]).toEqual({ text: 'hi', url: 'https://a.example/', title: 'A' })
   })
 
+  it('answers a server error when a handler rejects', async () => {
+    await load()
+    fake.declarativeNetRequest.getDynamicRules.mockRejectedValueOnce(new Error('rules unavailable'))
+    const [listener] = fake.runtime.onMessage.listeners
+    const sendResponse = vi.fn()
+    expect(listener({ type: 'node.set', nodeUrl: 'https://node.example' }, {}, sendResponse)).toBe(true)
+    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({
+      ok: false,
+      error: { kind: 'server', status: 0, message: 'rules unavailable', data: null }
+    }))
+  })
+
+  it('stringifies a non-error rejection', async () => {
+    await load()
+    fake.declarativeNetRequest.getDynamicRules.mockReturnValueOnce(Promise.reject('gone')) // eslint-disable-line prefer-promise-reject-errors
+    const reply = await fake.runtime.sendMessage({ type: 'node.set', nodeUrl: 'https://node.example' })
+    expect(reply).toEqual({ ok: false, error: { kind: 'server', status: 0, message: 'gone', data: null } })
+  })
+
+  it('installs the rule when host permission is added', async () => {
+    fake.state.storage[KEYS.nodeUrl] = 'https://node.example'
+    await load()
+    fake.state.permissions.origins.push('https://node.example/*')
+    await Promise.all(fake.permissions.onAdded.dispatch({ origins: ['https://node.example/*'] }))
+    expect(fake.state.dynamicRules).toHaveLength(1)
+    expect(fake.state.dynamicRules[0].action.requestHeaders[0].value).toBe('https://node.example')
+  })
+
+  it('removes the rule when host permission is removed', async () => {
+    fake.state.storage[KEYS.nodeUrl] = 'https://node.example'
+    fake.state.dynamicRules = [{ id: 1 }]
+    await load()
+    await Promise.all(fake.permissions.onRemoved.dispatch({ origins: ['https://node.example/*'] }))
+    expect(fake.state.dynamicRules).toEqual([])
+  })
+
   it('uses chrome when browser is absent', async () => {
     delete globalThis.browser
     await load()

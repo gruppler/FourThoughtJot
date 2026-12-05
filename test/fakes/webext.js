@@ -124,7 +124,9 @@ export function installWebExt () {
         state.permissions.origins = state.permissions.origins.filter((o) => !origins.includes(o))
         state.permissions.permissions = state.permissions.permissions.filter((p) => !permissions.includes(p))
         return true
-      })
+      }),
+      onAdded: createEvent(),
+      onRemoved: createEvent()
     },
     declarativeNetRequest: {
       getDynamicRules: vi.fn(async () => clone(state.dynamicRules)),
