@@ -449,6 +449,17 @@ describe('useComposerStore', () => {
       expect(useOutboxStore().items).toEqual([])
     })
 
+    it('keeps the draft and shows the error when the outbox cannot be read', async () => {
+      const composer = await signedIn()
+      vi.spyOn(useRhizome(), 'stake').mockRejectedValue(new RhizomeError('network', { message: 'Failed to fetch' }))
+      vi.spyOn(getKV(), 'get').mockRejectedValue(new Error('storage gone'))
+      composer.update({ thought: 'Unsaved.' })
+      expect(await composer.stakeOne()).toBeNull()
+      expect(composer.fieldErrors).toEqual({ form: 'Failed to fetch' })
+      expect(composer.draft.thought).toBe('Unsaved.')
+      expect(useOutboxStore().items).toEqual([])
+    })
+
     it('Review Focus 2: never queues a validation rejection', async () => {
       const composer = await signedIn()
       composer.update({ thought: 'The river rose. The town flooded.' })
@@ -676,6 +687,22 @@ describe('useComposerStore', () => {
       expect(composer.mode).toBe('single')
       expect(composer.staking).toBe(false)
       expect(useOutboxStore().items.map((i) => i.payload.thought)).toEqual(['Two.'])
+    })
+
+    it('keeps a row that could not be queued, marks it and stops', async () => {
+      const composer = await signedIn()
+      await composer.distill('One. Two. Three.')
+      const stake = useRhizome().stake
+      vi.spyOn(useRhizome(), 'stake').mockImplementation((payload) =>
+        payload.thought === 'Two.' ? Promise.reject(new RhizomeError('network', { message: 'Failed to fetch' })) : stake(payload))
+      vi.spyOn(getKV(), 'get').mockRejectedValue(new Error('storage gone'))
+      const result = await composer.stakeMulti()
+      expect(result.staked.map((e) => e.thought)).toEqual(['One.'])
+      expect(result.queued).toBe(0)
+      expect(result.failed).toMatchObject({ thought: 'Two.', error: 'Failed to fetch' })
+      expect(composer.multi.map((r) => r.thought)).toEqual(['Two.', 'Three.'])
+      expect(composer.mode).toBe('multi')
+      expect(useOutboxStore().items).toEqual([])
     })
 
     it('Review Focus 2: never queues a failing row rejected as more than one claim', async () => {

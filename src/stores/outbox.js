@@ -68,8 +68,9 @@ export async function findExistingStake (client, payload, queuedAt, speakerId) {
  * rest queued. Items go oldest first. `sentAt` is written before each send;
  * the write is best-effort, so after a storage failure the marker may be
  * missing. A stake whose earlier send may have landed (`attempts > 0` or
- * `sentAt` set) is first looked up with `findExistingStake` and dropped if found. Votes are
- * resent as they are: Rhizome counts each speaker's latest vote.
+ * `sentAt` set) is first looked up with `findExistingStake` and dropped if
+ * found. Votes are resent as they are: Rhizome counts each speaker's latest
+ * vote.
  *
  * Outcomes of a send: success removes the item; `auth`, or `csrf` after the
  * session ended, stops with the item queued; `validation`, `forbidden`,
@@ -92,10 +93,11 @@ export const useOutboxStore = defineStore('outbox', () => {
    * Reads the stored list under the items lock, applies `change` to it and
    * writes it back (best-effort), then mirrors it in `items`. When storage
    * cannot be read, `change` applies to `items` only: a copy that may be
-   * stale must never overwrite what other contexts stored. Resolves
+   * stale must never overwrite what other contexts stored. With `mustStore`
+   * it rejects instead and leaves `items` unchanged. Resolves
    * `{ fresh, result }`: whether storage was read, and what `change` returned.
    */
-  function locked (change) {
+  function locked (change, { mustStore = false } = {}) {
     return withOutboxLock(async () => {
       let list = null
       try {
@@ -103,6 +105,7 @@ export const useOutboxStore = defineStore('outbox', () => {
         list = Array.isArray(saved) ? saved.filter(isItem) : []
       } catch {}
       const fresh = list !== null
+      if (!fresh && mustStore) throw new Error('The outbox could not be saved')
       if (!fresh) list = plain(items.value)
       const result = change?.(list)
       if (change && fresh) await getKV().set(KEYS.outbox, plain(list)).catch(() => {})
@@ -144,7 +147,8 @@ export const useOutboxStore = defineStore('outbox', () => {
    * speaker and node, and resolves the new item. A stake's IRIS receipt is
    * dropped: receipts expire and are never stored. `attempts` above 0 marks a
    * stake that may already have landed. Throws without an authenticated
-   * speaker.
+   * speaker, and when storage cannot be read: an item kept only in memory
+   * would be lost on the next read or reload.
    */
   async function enqueue (kind, payload, { attempts = 0 } = {}) {
     if (!ITEM_KINDS.includes(kind)) throw new Error(`unknown outbox kind: ${kind}`)
@@ -164,7 +168,7 @@ export const useOutboxStore = defineStore('outbox', () => {
       speakerId,
       nodeUrl: session.nodeUrl
     }
-    await locked((list) => list.push(plain(item)))
+    await locked((list) => list.push(plain(item)), { mustStore: true })
     registerOutboxSync()
     return item
   }
