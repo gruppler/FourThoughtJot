@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { HttpResponse } from 'msw'
+import { http, HttpResponse } from 'msw'
 import { NODE, server } from '../msw/server.js'
 import { rhizome } from '../msw/handlers.js'
 import { installWebExt } from '../fakes/webext.js'
@@ -443,6 +443,56 @@ describe('session store', () => {
       expect(await getKV().get(KEYS.account)).toBeUndefined()
     })
 
+    it('never hands a superseded refresh the next session\'s token', async () => {
+      const session = useSessionStore()
+      await session.login(...ALICE)
+      const held = holdAccount(await useRhizome().account())
+      const stale = session.refreshCsrf()
+      await vi.waitFor(() => expect(held.pending()).toBe(true))
+      await session.logout()
+      const reader = await session.login('reader', 'fictional reader password')
+      held.release()
+      expect(await stale).toBeNull()
+      expect(session.status).toBe('authenticated')
+      expect(session.displayName).toBe('Reader')
+      expect(session.csrfToken).toBe(reader.csrf_token)
+      expect(await getKV().get(KEYS.account)).toEqual({ account: reader.account, speaker: reader.speaker })
+    })
+
+    it('starts a fresh refresh for the new session instead of sharing the stale one', async () => {
+      const session = useSessionStore()
+      await session.login(...ALICE)
+      const held = holdAccount(await useRhizome().account())
+      const seen = vi.fn()
+      server.events.on('request:start', ({ request }) => {
+        if (new URL(request.url).pathname === '/api/account') seen()
+      })
+      const stale = session.refreshCsrf()
+      await vi.waitFor(() => expect(held.pending()).toBe(true))
+      await session.logout()
+      await session.login('reader', 'fictional reader password')
+      rhizome.state.session.csrf_token = 'reader-fresh'
+      const fresh = session.refreshCsrf()
+      expect(fresh).not.toBe(stale)
+      expect(await fresh).toBe('reader-fresh')
+      expect(seen).toHaveBeenCalledTimes(2)
+      held.release()
+      expect(await stale).toBeNull()
+      expect(session.csrfToken).toBe('reader-fresh')
+    })
+
+    it('drops a superseded refresh that fails', async () => {
+      const session = useSessionStore()
+      await session.login(...ALICE)
+      const held = holdAccount(new Error('dropped'))
+      const stale = session.refreshCsrf()
+      await vi.waitFor(() => expect(held.pending()).toBe(true))
+      session.expire()
+      held.release()
+      expect(await stale).toBeNull()
+      expect(session.status).toBe('anonymous')
+    })
+
     it('drops a refresh answered after expire', async () => {
       const session = useSessionStore()
       await session.login(...ALICE)
@@ -526,12 +576,17 @@ describe('session store', () => {
   })
 })
 
-/** Holds `GET /api/account` until `release()`, then answers `body`. */
+/**
+ * Holds the next `GET /api/account` until `release()`, then answers `body`
+ * (or fails like a dropped connection when `body` is an Error). Later
+ * requests reach the fake node.
+ */
 function holdAccount (body) {
   let release = null
-  server.use(...rhizome({
-    'GET /api/account': () => new Promise((resolve) => {
-      release = () => resolve(HttpResponse.json(body))
+  server.use(http.get(NODE + '/api/account', () => {
+    if (release) return undefined
+    return new Promise((resolve) => {
+      release = () => resolve(body instanceof Error ? HttpResponse.error() : HttpResponse.json(body))
     })
   }))
   return {

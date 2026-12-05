@@ -15,8 +15,10 @@ const isBex = () => process.env.MODE === 'bex'
  *
  * `status` is `unknown` until `init()` settles, then `anonymous` or
  * `authenticated`. `lastError` (`{ kind, message }`) is set when `init()`
- * could not reach the node, so the UI can tell offline or missing host access
- * apart from being logged out.
+ * could not reach the node or read storage (storage failures as kind
+ * `server`), and when a `logout()` request failed, so the UI can tell offline
+ * or missing host access apart from being logged out. Any answer from the
+ * node clears it.
  */
 export const useSessionStore = defineStore('session', () => {
   const nodeUrl = ref(isBex() ? null : window.location.origin)
@@ -34,8 +36,13 @@ export const useSessionStore = defineStore('session', () => {
 
   // Session generation. Ending a session (`clear`, `expire`, `setNode`) or
   // starting one (`login`) bumps it; an `account()` answer that arrives after
-  // a bump describes a superseded session and is dropped.
+  // a bump describes a superseded session and is dropped. A bump also detaches
+  // any refresh in flight, so the new session's callers start their own.
   let epoch = 0
+  function bump () {
+    epoch++
+    refreshing = null
+  }
 
   // Persistence is best-effort: a storage failure never fails a session change.
   async function apply (payload) {
@@ -48,7 +55,7 @@ export const useSessionStore = defineStore('session', () => {
   }
 
   async function clear () {
-    epoch++
+    bump()
     account.value = null
     access.value = null
     csrfToken.value = null
@@ -105,15 +112,16 @@ export const useSessionStore = defineStore('session', () => {
    * Fetches a fresh CSRF token. Concurrent callers share one request. Returns
    * null, after `expire()`, when the node no longer knows the session. When
    * the session changed while the request was out, the answer is dropped and
-   * the current session's token (null after a logout) is returned.
+   * null is returned.
    */
   function refreshCsrf () {
     if (!refreshing) {
-      refreshing = (async () => {
-        const started = epoch
+      const started = epoch
+      const run = (async () => {
         try {
           const payload = await useRhizome().account()
-          if (epoch !== started) return csrfToken.value
+          // A superseded session's write must not be retried under another session's token.
+          if (epoch !== started) return null
           if (!payload?.authenticated) {
             expire()
             return null
@@ -121,13 +129,15 @@ export const useSessionStore = defineStore('session', () => {
           await apply(payload)
           return csrfToken.value
         } catch (err) {
+          if (epoch !== started) return null
           if (err.kind !== 'auth') throw err
           expire()
           return null
         } finally {
-          refreshing = null
+          if (refreshing === run) refreshing = null
         }
       })()
+      refreshing = run
     }
     return refreshing
   }
@@ -135,7 +145,7 @@ export const useSessionStore = defineStore('session', () => {
   /** Logs in and resolves the login payload; a failure rethrows its `RhizomeError`. */
   async function login (name, password) {
     const payload = await useRhizome().login(name, password)
-    epoch++
+    bump()
     await apply(payload)
     return payload
   }
@@ -157,7 +167,7 @@ export const useSessionStore = defineStore('session', () => {
 
   /** Drops the credentials of a session the node rejected. Persisted data is untouched. */
   function expire () {
-    epoch++
+    bump()
     csrfToken.value = null
     access.value = null
     status.value = 'anonymous'
