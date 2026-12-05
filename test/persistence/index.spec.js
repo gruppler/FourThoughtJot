@@ -2,9 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { installWebExt } from '../fakes/webext.js'
 import { KEYS, getKV, resetKV } from 'src/persistence/index.js'
 
-afterEach(() => {
+afterEach(async () => {
   vi.unstubAllEnvs()
   resetKV()
+  await new Promise((resolve, reject) => {
+    const req = indexedDB.deleteDatabase('jot')
+    req.onsuccess = resolve
+    req.onerror = () => reject(req.error)
+  })
 })
 
 describe('KEYS', () => {
@@ -38,7 +43,6 @@ describe('getKV', () => {
     await kv.set(KEYS.draft, { text: 'hi' })
     expect(fake.storage.local.set).not.toHaveBeenCalled()
     await expect(kv.get(KEYS.draft)).resolves.toEqual({ text: 'hi' })
-    await kv.remove(KEYS.draft)
   })
 
   it('returns the same instance on a second call', () => {
@@ -48,10 +52,13 @@ describe('getKV', () => {
     expect(getKV()).toBe(first)
   })
 
-  it('picks again after resetKV', () => {
+  it('picks again after resetKV', async () => {
+    const fake = installWebExt()
     vi.stubEnv('MODE', 'bex')
-    const first = getKV()
+    getKV()
     resetKV()
-    expect(getKV()).not.toBe(first)
+    vi.stubEnv('MODE', 'pwa')
+    await getKV().set(KEYS.draft, 1)
+    expect(fake.storage.local.set).not.toHaveBeenCalled()
   })
 })

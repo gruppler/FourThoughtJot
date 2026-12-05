@@ -1,9 +1,50 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { idbKV } from 'src/persistence/idb.js'
 
 let n = 0
 /** Unique database name per test, so no state leaks between cases. */
 const uniqueName = () => `jot-test-${++n}-${Date.now()}`
+
+const settle = (req) => new Promise((resolve, reject) => {
+  req.onsuccess = () => resolve(req.result)
+  req.onerror = () => reject(req.error)
+})
+
+/** Opens `name` at `version` directly, recording whether the open was blocked. */
+async function openRaw (name, version) {
+  const req = indexedDB.open(name, version)
+  const blocked = vi.fn()
+  req.onblocked = blocked
+  const db = await settle(req)
+  db.close()
+  return { blocked }
+}
+
+/** Makes the next transaction abort right after its put request succeeds. */
+function abortNextTransaction (error) {
+  const original = IDBDatabase.prototype.transaction
+  return vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementationOnce(function (...args) {
+    const tx = original.apply(this, args)
+    if (error) Object.defineProperty(tx, 'error', { get: () => error })
+    const objectStore = tx.objectStore.bind(tx)
+    tx.objectStore = (name) => {
+      const store = objectStore(name)
+      const put = store.put.bind(store)
+      store.put = (...putArgs) => {
+        const req = put(...putArgs)
+        req.addEventListener('success', () => tx.abort())
+        return req
+      }
+      return store
+    }
+    return tx
+  })
+}
+
+afterEach(async () => {
+  vi.restoreAllMocks()
+  await settle(indexedDB.deleteDatabase('jot'))
+})
 
 describe('idbKV', () => {
   it('round-trips objects', async () => {
@@ -32,19 +73,39 @@ describe('idbKV', () => {
   })
 
   it('defaults to the "jot" database', async () => {
-    const kv = idbKV()
-    await kv.set('settings', 1)
-    await expect(kv.get('settings')).resolves.toBe(1)
-    await kv.remove('settings')
+    await idbKV().set('settings', 1)
+    await expect(idbKV('jot').get('settings')).resolves.toBe(1)
   })
 
-  it('rejects when the database cannot be opened', async () => {
+  it('rejects a write whose transaction aborts', async () => {
+    const kv = idbKV(uniqueName())
+    abortNextTransaction()
+    await expect(kv.set('draft', { text: 'lost' })).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(kv.get('draft')).resolves.toBeUndefined()
+  })
+
+  it('rejects with the transaction error when one is set', async () => {
+    const kv = idbKV(uniqueName())
+    const quota = new DOMException('full', 'QuotaExceededError')
+    abortNextTransaction(quota)
+    await expect(kv.set('draft', 1)).rejects.toBe(quota)
+  })
+
+  it('rejects when the database cannot be opened, then retries on the next call', async () => {
     const name = uniqueName()
-    await new Promise((resolve, reject) => {
-      const req = indexedDB.open(name, 2)
-      req.onsuccess = () => { req.result.close(); resolve() }
-      req.onerror = () => reject(req.error)
-    })
-    await expect(idbKV(name).get('draft')).rejects.toMatchObject({ name: 'VersionError' })
+    await openRaw(name, 2)
+    const kv = idbKV(name)
+    await expect(kv.get('draft')).rejects.toMatchObject({ name: 'VersionError' })
+    await settle(indexedDB.deleteDatabase(name))
+    await expect(kv.get('draft')).resolves.toBeUndefined()
+  })
+
+  it('closes its connection when another asks to upgrade, and opens afresh on the next call', async () => {
+    const name = uniqueName()
+    const kv = idbKV(name)
+    await kv.set('draft', 1)
+    const { blocked } = await openRaw(name, 2)
+    expect(blocked).not.toHaveBeenCalled()
+    await expect(kv.get('draft')).rejects.toMatchObject({ name: 'VersionError' })
   })
 })
