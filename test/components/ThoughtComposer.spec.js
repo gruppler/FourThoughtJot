@@ -8,6 +8,7 @@ import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, plugins, resetApp } from '../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { useComposerStore } from 'src/stores/composer.js'
+import { useOutboxStore } from 'src/stores/outbox.js'
 import ThoughtComposer from 'src/components/ThoughtComposer.vue'
 import MultiStakeEditor from 'src/components/MultiStakeEditor.vue'
 import ReferencePicker from 'src/components/ReferencePicker.vue'
@@ -174,13 +175,49 @@ describe('ThoughtComposer', () => {
     expect(wrapper.emitted('staked')).toBeUndefined()
   })
 
-  it('shows a form error and stays put when offline', async () => {
+  it('queues the thought when offline, says so and emits queued', async () => {
     const wrapper = await mountComposer()
     server.use(...rhizome({ 'POST /api/fourthought/stake': () => HttpResponse.error() }))
     await type(wrapper, 'Offline.')
     await find(wrapper, 'stake').trigger('click')
-    await vi.waitFor(() => expect(find(wrapper, 'form-error').exists()).toBe(true))
+    await vi.waitFor(() => expect(wrapper.emitted('queued')).toHaveLength(1))
     expect(wrapper.emitted('staked')).toBeUndefined()
+    expect(find(wrapper, 'form-error').exists()).toBe(false)
+    expect(find(wrapper, 'queued').text()).toBe('Saved to the outbox. It will be sent when you are back online.')
+    expect(useOutboxStore().items[0].payload.thought).toBe('Offline.')
+    await type(wrapper, 'Next.')
+    expect(find(wrapper, 'queued').exists()).toBe(false)
+  })
+
+  it('shows the queued notice after a multi run queued rows', async () => {
+    const wrapper = await mountComposer()
+    toggle(wrapper, 'mode').vm.$emit('update:modelValue', 'multi')
+    await flushPromises()
+    wrapper.findComponent(MultiStakeEditor).vm.$emit('done', { staked: [{ id: 4 }], queued: 2, failed: null })
+    await flushPromises()
+    expect(wrapper.emitted('staked')).toEqual([[{ id: 4 }]])
+    expect(wrapper.emitted('queued')).toHaveLength(1)
+    expect(find(wrapper, 'queued').exists()).toBe(true)
+  })
+
+  it('shows a form error and stays put when the node fails', async () => {
+    const wrapper = await mountComposer()
+    server.use(...rhizome({ 'POST /api/fourthought/stake': () => HttpResponse.json({ error: 'boom' }, { status: 500 }) }))
+    await type(wrapper, 'Server.')
+    await find(wrapper, 'stake').trigger('click')
+    await vi.waitFor(() => expect(find(wrapper, 'form-error').text()).toBe('boom'))
+    expect(wrapper.emitted('staked')).toBeUndefined()
+    expect(wrapper.emitted('queued')).toBeUndefined()
+  })
+
+  it('stays quiet for a stake that was not made', async () => {
+    const wrapper = await mountComposer()
+    vi.spyOn(useComposerStore(), 'stakeOne').mockRejectedValue(new Error('broken'))
+    await type(wrapper, 'Broken.')
+    await find(wrapper, 'stake').trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('staked')).toBeUndefined()
+    expect(wrapper.emitted('queued')).toBeUndefined()
   })
 
   it('applies a suggestion', async () => {

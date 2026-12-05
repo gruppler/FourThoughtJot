@@ -1,6 +1,9 @@
 <template>
   <div class="settings-page q-pa-md column q-gutter-lg">
-    <div class="text-h5">{{ t("Settings") }}</div>
+    <div class="row items-center q-gutter-sm">
+      <div class="text-h5">{{ t("Settings") }}</div>
+      <outbox-badge />
+    </div>
 
     <section data-test="account" class="column q-gutter-xs">
       <div class="text-subtitle1">{{ t("Account") }}</div>
@@ -25,7 +28,7 @@
     </section>
 
     <section data-test="outbox-slot">
-      <slot name="outbox" />
+      <outbox-list />
     </section>
 
     <section>
@@ -49,6 +52,8 @@ import { useSessionStore } from "stores/session";
 import { useSettingsStore } from "stores/settings";
 import { leavingSession } from "src/router/session-redirect.js";
 import DefaultsSelects from "components/DefaultsSelects.vue";
+import OutboxBadge from "components/OutboxBadge.vue";
+import OutboxList from "components/OutboxList.vue";
 
 const THEME_LABELS = new Map([
   ["auto", "Auto theme"],
@@ -64,7 +69,7 @@ const NEXT_THEME = new Map([
 
 export default defineComponent({
   name: "SettingsPage",
-  components: { DefaultsSelects },
+  components: { DefaultsSelects, OutboxBadge, OutboxList },
   setup() {
     const { t } = useI18n();
     const router = useRouter();

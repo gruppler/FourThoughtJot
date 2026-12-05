@@ -4,6 +4,8 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
 import { getActivePinia } from 'pinia'
 import { rhizome } from './msw/handlers.js'
+import { NODE, server } from './msw/server.js'
+import { useOutboxStore } from 'src/stores/outbox.js'
 import { atNodeOrigin, memoryRouter, plugins, resetApp } from './helpers/app.js'
 import { authGuard } from 'src/router/index.js'
 import { KEYS, getKV } from 'src/persistence/index.js'
@@ -83,6 +85,67 @@ describe('App', () => {
     expect(load).toHaveBeenCalledTimes(1)
     expect(wrapper.find('.home').exists()).toBe(true)
     expect(wrapper.vm.$q.dark.mode).toBe('auto')
+  })
+
+  describe('outbox', () => {
+    const queued = (thought) => ({
+      clientId: `c-${thought}`,
+      kind: 'stake',
+      payload: { thought, type: 'statement', domain: 'cognicism', verity: 0.5, valence: 0, tier: 'local', reply_to: null, references: [] },
+      queuedAt: '2026-12-05T10:00:00.000Z',
+      attempts: 0,
+      lastError: null,
+      state: 'queued',
+      speakerId: 'spk-alice',
+      nodeUrl: NODE
+    })
+
+    function countStakes () {
+      const seen = []
+      server.events.on('request:start', ({ request }) => {
+        if (new URL(request.url).pathname === '/api/fourthought/stake') seen.push(request)
+      })
+      return seen
+    }
+
+    it('loads and flushes the stored outbox once the session is authenticated', async () => {
+      await getKV().set(KEYS.outbox, [queued('Stored.')])
+      const stakes = countStakes()
+      await mountApp()
+      await vi.waitFor(() => expect(rhizome.state.entries.at(-1).thought).toBe('Stored.'))
+      await vi.waitFor(() => expect(useOutboxStore().items).toEqual([]))
+      expect(stakes).toHaveLength(1)
+      expect(rhizome.state.entries.at(-1).thought).toBe('Stored.')
+    })
+
+    it('flushes on the online event until unmounted', async () => {
+      const { wrapper } = await mountApp()
+      await vi.waitFor(() => expect(useSessionStore().status).toBe('authenticated'))
+      await flushPromises()
+      const outbox = useOutboxStore()
+      const flush = vi.spyOn(outbox, 'flush')
+      window.dispatchEvent(new Event('online'))
+      await vi.waitFor(() => expect(flush).toHaveBeenCalledTimes(1))
+      wrapper.unmount()
+      window.dispatchEvent(new Event('online'))
+      await flushPromises()
+      expect(flush).toHaveBeenCalledTimes(1)
+    })
+
+    it('flushes after a later login, but not while anonymous', async () => {
+      await getKV().set(KEYS.outbox, [queued('Later.')])
+      const stakes = countStakes()
+      const router = memoryRouter([{ path: '/', component: Home }])
+      mount(App, { global: { plugins: plugins(router) } })
+      const session = useSessionStore()
+      await vi.waitFor(() => expect(session.status).toBe('anonymous'))
+      await flushPromises()
+      expect(stakes).toHaveLength(0)
+      await session.login('alice', 'correct horse battery')
+      await vi.waitFor(() => expect(rhizome.state.entries.at(-1).thought).toBe('Later.'))
+      await vi.waitFor(() => expect(useOutboxStore().items).toEqual([]))
+      expect(stakes).toHaveLength(1)
+    })
   })
 
   it('maps icons', async () => {

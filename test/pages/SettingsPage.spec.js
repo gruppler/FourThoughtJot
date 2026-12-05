@@ -10,7 +10,10 @@ import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { useSettingsStore } from 'src/stores/settings.js'
+import { useOutboxStore } from 'src/stores/outbox.js'
 import SettingsPage from 'src/pages/SettingsPage.vue'
+import OutboxBadge from 'src/components/OutboxBadge.vue'
+import OutboxList from 'src/components/OutboxList.vue'
 import LoginPage from 'src/pages/LoginPage.vue'
 import App from 'src/App.vue'
 import { authGuard } from 'src/router/index.js'
@@ -95,9 +98,25 @@ describe('SettingsPage', () => {
     expect(tier.props('modelValue')).toBe('global')
   })
 
-  it('has a slot for the outbox', async () => {
+  it('shows the outbox list and badge', async () => {
+    const outbox = useOutboxStore()
+    outbox.items = [{
+      clientId: 'c1',
+      kind: 'stake',
+      payload: { thought: 'Waiting.' },
+      queuedAt: '2026-12-05T10:00:00.000Z',
+      attempts: 0,
+      lastError: null,
+      state: 'queued',
+      speakerId: 'spk-alice',
+      nodeUrl: NODE
+    }]
     const { wrapper } = await mountSettings()
-    expect(wrapper.find('[data-test="outbox-slot"]').exists()).toBe(true)
+    const slot = wrapper.find('[data-test="outbox-slot"]')
+    expect(slot.findComponent(OutboxList).exists()).toBe(true)
+    expect(slot.text()).toContain('Outbox')
+    expect(slot.text()).toContain('Waiting.')
+    expect(wrapper.findComponent(OutboxBadge).text()).toBe('1')
   })
 
   it('logs out and goes to login', async () => {

@@ -11,6 +11,7 @@ import { useQuasar } from "quasar";
 import { useRouter } from "vue-router";
 import { useSessionStore } from "stores/session";
 import { useSettingsStore } from "stores/settings";
+import { useOutboxStore } from "stores/outbox";
 import { watchSessionExpiry } from "src/router/session-redirect.js";
 import ICONS from "./icons";
 
@@ -32,6 +33,19 @@ export default defineComponent({
     onBeforeUnmount(watchSessionExpiry(useRouter(), session));
     session.init().catch(() => {});
     settings.load();
+
+    // Covers the session found at start and any later login.
+    const outbox = useOutboxStore();
+    const flushOutbox = () => outbox.load().then(() => outbox.flush());
+    watch(
+      () => session.status,
+      (status) => {
+        if (status === "authenticated") flushOutbox();
+      },
+      { immediate: true }
+    );
+    window.addEventListener("online", flushOutbox);
+    onBeforeUnmount(() => window.removeEventListener("online", flushOutbox));
 
     return { session };
   },

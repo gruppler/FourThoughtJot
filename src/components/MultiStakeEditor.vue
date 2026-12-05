@@ -88,8 +88,8 @@ const capitalize = (word) => word[0].toUpperCase() + word.slice(1);
 
 /**
  * Distills pasted text into rows, lets each row be edited, and stakes them in
- * order. Emits `done({ staked, failed })` after a stake run; a run that ended
- * offline marks its row and emits nothing.
+ * order. Emits `done({ staked, queued, failed })` after a stake run; rows
+ * that failed on the network went to the outbox and count in `queued`.
  */
 export default defineComponent({
   name: "MultiStakeEditor",

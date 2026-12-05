@@ -83,7 +83,7 @@ describe('MultiStakeEditor', () => {
     await vi.waitFor(() => expect(wrapper.text()).toContain(SINGLE_CLAIM_MESSAGE))
   })
 
-  it('emits nothing when the run ended offline', async () => {
+  it('reports rows queued offline as done', async () => {
     const wrapper = await mountEditor()
     const composer = useComposerStore()
     composer.addRow()
@@ -91,7 +91,20 @@ describe('MultiStakeEditor', () => {
     vi.spyOn(useRhizome(), 'stake').mockRejectedValue(new RhizomeError('network', { message: 'offline' }))
     await flushPromises()
     await find(wrapper, 'stake-all').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('offline'))
+    await vi.waitFor(() => expect(wrapper.emitted('done')).toHaveLength(1))
+    expect(wrapper.emitted('done')[0][0]).toEqual({ staked: [], queued: 1, failed: null })
+    expect(findAll(wrapper, 'row')).toHaveLength(0)
+  })
+
+  it('emits nothing when a stake run throws', async () => {
+    const wrapper = await mountEditor()
+    const composer = useComposerStore()
+    composer.addRow()
+    composer.updateRow(composer.multi[0].key, { thought: 'Broken.' })
+    vi.spyOn(composer, 'stakeMulti').mockRejectedValue(new Error('broken'))
+    await flushPromises()
+    await find(wrapper, 'stake-all').trigger('click')
+    await flushPromises()
     expect(wrapper.emitted('done')).toBeUndefined()
   })
 

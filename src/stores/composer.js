@@ -4,6 +4,7 @@ import { KEYS, getKV } from 'src/persistence/index.js'
 import { useRhizome } from 'src/services/rhizome/index.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { useSettingsStore } from 'src/stores/settings.js'
+import { isQueueable, useOutboxStore } from 'src/stores/outbox.js'
 import { ALLOWED_TIERS, ALLOWED_TYPES, normalizeDomain } from 'src/constants/fourthought.js'
 import { DRAFT_FIELDS, clamp, isThoughtId, nonEmpty, stakePayload } from 'src/services/rhizome/stake.js'
 
@@ -13,8 +14,8 @@ const PERSIST_MS = 500
  * The thought being written, persisted (debounced) under `KEYS.draft`, plus
  * the rows of a multi-thought stake. The IRIS receipt stays in memory only.
  * Stake failures land in `fieldErrors`:
- * validation messages on `thought`, everything else on `form`. A network
- * failure is rethrown after the draft is kept.
+ * validation messages on `thought`, everything else on `form`. A stake that
+ * fails on the network goes to the outbox instead.
  */
 export const useComposerStore = defineStore('composer', () => {
   const settings = useSettingsStore()
@@ -207,17 +208,26 @@ export const useComposerStore = defineStore('composer', () => {
   }
 
   /**
-   * Drops the receipt of a `validation` rejection whose payload carried one,
-   * since an expired or foreign receipt would fail every retry. Ends the
-   * session on `auth`; rethrows `network`, after the caller kept the draft.
+   * Queues `payload` in the outbox after a network failure and resolves true;
+   * without an authenticated speaker to queue it under, it resolves false.
+   * Otherwise drops the receipt of a `validation` rejection whose payload
+   * carried one, since an expired or foreign receipt would fail every retry,
+   * ends the session on `auth`, and resolves false.
    */
-  function handleStakeError (err, target, payload) {
+  async function handleStakeError (err, target, payload) {
+    if (isQueueable(err)) {
+      return useOutboxStore().enqueue('stake', payload).then(() => true, () => false)
+    }
     if (err.kind === 'validation' && payload.iris_assessment_receipt) target.iris_assessment_receipt = null
     expireOnAuth(err)
-    if (err.kind === 'network') throw err
+    return false
   }
 
-  /** Stakes `target` (the draft by default). Resolves the entry, or null when it was not staked. */
+  /**
+   * Stakes `target` (the draft by default). Resolves the entry; `{ queued:
+   * true }` when it went to the outbox, which resets the draft like a stake;
+   * or null when it was not staked.
+   */
   async function stakeOne (target = draft.value) {
     if (staking.value) return null
     staking.value = true
@@ -228,18 +238,26 @@ export const useComposerStore = defineStore('composer', () => {
       if (target === draft.value) await reset()
       return entry
     } catch (err) {
+      if (await handleStakeError(err, target, payload)) {
+        if (target === draft.value) await reset()
+        return { queued: true }
+      }
       fieldErrors.value = { [err.kind === 'validation' ? 'thought' : 'form']: err.message }
-      handleStakeError(err, target, payload)
       return null
     } finally {
       staking.value = false
     }
   }
 
-  /** Stakes the rows in order, removing each one staked; the first failure stops and stays, marked. */
+  /**
+   * Stakes the rows in order, removing each one staked or queued in the
+   * outbox. The first other failure stops the run and stays, marked.
+   * Resolves `{ staked, queued, failed }`.
+   */
   async function stakeMulti () {
     const staked = []
-    if (staking.value) return { staked, failed: null }
+    let queued = 0
+    if (staking.value) return { staked, queued, failed: null }
     staking.value = true
     fieldErrors.value = {}
     try {
@@ -247,15 +265,17 @@ export const useComposerStore = defineStore('composer', () => {
         const payload = stakePayload(current)
         try {
           staked.push(await useRhizome().stake(payload))
-          removeRow(current.key)
         } catch (err) {
-          current.error = err.message
-          handleStakeError(err, current, payload)
-          return { staked, failed: current }
+          if (!(await handleStakeError(err, current, payload))) {
+            current.error = err.message
+            return { staked, queued, failed: current }
+          }
+          queued++
         }
+        removeRow(current.key)
       }
       mode.value = 'single'
-      return { staked, failed: null }
+      return { staked, queued, failed: null }
     } finally {
       staking.value = false
     }

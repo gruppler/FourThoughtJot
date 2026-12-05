@@ -10,6 +10,7 @@ import { useRhizome } from 'src/services/rhizome/index.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { useSettingsStore } from 'src/stores/settings.js'
 import { useComposerStore } from 'src/stores/composer.js'
+import { useOutboxStore } from 'src/stores/outbox.js'
 
 beforeEach(() => atNodeOrigin())
 afterEach(resetApp)
@@ -367,15 +368,65 @@ describe('useComposerStore', () => {
       expect(composer.fieldErrors).toEqual({ form: 'boom' })
     })
 
-    it('rethrows a network error and keeps the draft', async () => {
+    it('queues the exact payload on a network error and resets the draft', async () => {
       const composer = await signedIn()
       server.use(...rhizome({ 'POST /api/fourthought/stake': () => HttpResponse.error() }))
-      composer.update({ thought: 'Offline.' })
-      const err = await composer.stakeOne().catch((e) => e)
-      expect(err.kind).toBe('network')
-      expect(composer.fieldErrors).toEqual({ form: err.message })
-      expect(composer.draft.thought).toBe('Offline.')
+      composer.update({ thought: ' Offline. ', valence: 0.3, iris_assessment_receipt: 'r' })
+      await getKV().set(KEYS.draft, { thought: 'Offline.' })
+      expect(await composer.stakeOne()).toEqual({ queued: true })
+      expect(composer.fieldErrors).toEqual({})
+      expect(composer.draft).toEqual(DEFAULTS)
       expect(composer.staking).toBe(false)
+      expect(await getKV().get(KEYS.draft)).toBeUndefined()
+      const outbox = useOutboxStore()
+      expect(outbox.items).toHaveLength(1)
+      expect(outbox.items[0]).toMatchObject({
+        kind: 'stake',
+        state: 'queued',
+        attempts: 0,
+        speakerId: 'spk-alice',
+        payload: {
+          thought: 'Offline.', type: 'statement', domain: 'cognicism', verity: 0.5, valence: 0.3,
+          tier: 'local', reply_to: null, references: [], iris_assessment_receipt: 'r'
+        }
+      })
+      expect((await getKV().get(KEYS.outbox))[0].payload.thought).toBe('Offline.')
+    })
+
+    it('queues a given draft without resetting the composer draft', async () => {
+      const composer = await signedIn()
+      vi.spyOn(useRhizome(), 'stake').mockRejectedValue(new RhizomeError('network', { message: 'offline' }))
+      composer.update({ thought: 'Mine.' })
+      expect(await composer.stakeOne({ ...DEFAULTS, thought: 'Other.' })).toEqual({ queued: true })
+      expect(composer.draft.thought).toBe('Mine.')
+      expect(useOutboxStore().items[0].payload.thought).toBe('Other.')
+    })
+
+    it('keeps the draft and shows the error when there is no speaker to queue it under', async () => {
+      const composer = await signedIn()
+      useSessionStore().expire()
+      vi.spyOn(useRhizome(), 'stake').mockRejectedValue(new RhizomeError('network', { message: 'offline' }))
+      composer.update({ thought: 'Nobody.' })
+      expect(await composer.stakeOne()).toBeNull()
+      expect(composer.fieldErrors).toEqual({ form: 'offline' })
+      expect(composer.draft.thought).toBe('Nobody.')
+      expect(useOutboxStore().items).toEqual([])
+    })
+
+    it('Review Focus 2: never queues a validation rejection', async () => {
+      const composer = await signedIn()
+      composer.update({ thought: 'The river rose. The town flooded.' })
+      expect(await composer.stakeOne()).toBeNull()
+      expect(useOutboxStore().items).toEqual([])
+      expect(await getKV().get(KEYS.outbox)).toBeUndefined()
+    })
+
+    it('does not queue other failures', async () => {
+      const composer = await signedIn()
+      fail('POST /api/fourthought/stake', 500, 'boom')
+      composer.update({ thought: 'Server.' })
+      await composer.stakeOne()
+      expect(useOutboxStore().items).toEqual([])
     })
 
     it('Review Focus 5: a reply to a peer thought sends reply_to and peer_id', async () => {
@@ -562,7 +613,7 @@ describe('useComposerStore', () => {
       const composer = await signedIn()
       await composer.distill('One.')
       const first = composer.stakeMulti()
-      expect(await composer.stakeMulti()).toEqual({ staked: [], failed: null })
+      expect(await composer.stakeMulti()).toEqual({ staked: [], queued: 0, failed: null })
       await first
     })
 
@@ -575,13 +626,29 @@ describe('useComposerStore', () => {
       expect(useSessionStore().status).toBe('anonymous')
     })
 
-    it('rethrows a network error after marking the row', async () => {
+    it('queues a row that fails offline, removes it and goes on', async () => {
+      const composer = await signedIn()
+      await composer.distill('One. Two. Three.')
+      const stake = useRhizome().stake
+      vi.spyOn(useRhizome(), 'stake').mockImplementation((payload) =>
+        payload.thought === 'Two.' ? Promise.reject(new RhizomeError('network', { message: 'offline' })) : stake(payload))
+      const result = await composer.stakeMulti()
+      expect(result.staked.map((e) => e.thought)).toEqual(['One.', 'Three.'])
+      expect(result.queued).toBe(1)
+      expect(result.failed).toBeNull()
+      expect(composer.multi).toEqual([])
+      expect(composer.mode).toBe('single')
+      expect(composer.staking).toBe(false)
+      expect(useOutboxStore().items.map((i) => i.payload.thought)).toEqual(['Two.'])
+    })
+
+    it('Review Focus 2: never queues a failing row rejected as more than one claim', async () => {
       const composer = await signedIn()
       await composer.distill('One.')
-      vi.spyOn(useRhizome(), 'stake').mockRejectedValue(new RhizomeError('network', { message: 'offline' }))
-      await expect(composer.stakeMulti()).rejects.toMatchObject({ kind: 'network' })
-      expect(composer.multi[0].error).toBe('offline')
-      expect(composer.staking).toBe(false)
+      composer.updateRow(composer.multi[0].key, { thought: 'Two. Three.' })
+      const result = await composer.stakeMulti()
+      expect(result).toMatchObject({ queued: 0, failed: { thought: 'Two. Three.' } })
+      expect(useOutboxStore().items).toEqual([])
     })
   })
 })

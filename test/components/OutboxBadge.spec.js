@@ -1,0 +1,64 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
+import { QBadge } from 'quasar'
+import { h } from 'vue'
+import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../helpers/app.js'
+import { useOutboxStore } from 'src/stores/outbox.js'
+import OutboxBadge from 'src/components/OutboxBadge.vue'
+
+installQuasarPlugin()
+
+beforeEach(() => atNodeOrigin())
+afterEach(resetApp)
+
+const entry = (state) => ({
+  clientId: `c-${state}-${Math.random()}`,
+  kind: 'vote',
+  payload: { id: 1, verity: 1, valence: 0 },
+  queuedAt: '2026-12-05T10:00:00.000Z',
+  attempts: 0,
+  lastError: null,
+  state,
+  speakerId: 'spk-alice',
+  nodeUrl: 'http://node.test'
+})
+
+async function mountBadge () {
+  const router = memoryRouter([
+    { path: '/', component: { render: () => h('p') } },
+    { path: '/settings', component: { render: () => h('p') } }
+  ])
+  await router.push('/')
+  const wrapper = mount(OutboxBadge, { global: { plugins: plugins(router) } })
+  return { router, wrapper }
+}
+
+describe('OutboxBadge', () => {
+  it('is hidden with nothing queued or failed', async () => {
+    const { wrapper } = await mountBadge()
+    expect(wrapper.findComponent(QBadge).exists()).toBe(false)
+  })
+
+  it('shows count plus failedCount, coloured by failures', async () => {
+    const outbox = useOutboxStore()
+    outbox.items = [entry('queued'), entry('queued')]
+    const { wrapper } = await mountBadge()
+    const badge = wrapper.findComponent(QBadge)
+    expect(badge.text()).toBe('2')
+    expect(badge.props('color')).toBe('primary')
+    expect(badge.attributes('aria-label')).toBe('Outbox: 2')
+    outbox.items.push(entry('failed'))
+    await flushPromises()
+    expect(badge.text()).toBe('3')
+    expect(badge.props('color')).toBe('negative')
+  })
+
+  it('routes to settings on click', async () => {
+    useOutboxStore().items = [entry('failed')]
+    const { router, wrapper } = await mountBadge()
+    await wrapper.findComponent(QBadge).trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/settings')
+  })
+})

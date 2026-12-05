@@ -188,6 +188,7 @@ const defaults = {
     if (tier && !TIERS.includes(tier)) return error(400, `tier must be one of ${pyList(TIERS)}`)
     const limit = clamp(parseInt(p.get('limit') || '100', 10) || 100, 1, 500)
     const q = (p.get('q') || '').toLowerCase()
+    const after = p.get('after') ? Date.parse(p.get('after')) : null
     const roots = ['1', 'true', 'yes'].includes((p.get('roots') || '').toLowerCase())
     const matches = rhizome.state.entries
       .filter((e) =>
@@ -197,6 +198,8 @@ const defaults = {
         (!p.get('speaker_id') || e.speaker_id === p.get('speaker_id')) &&
         (!p.get('reply_to') || String(e.reply_to) === p.get('reply_to')) &&
         (!roots || e.reply_to === null) &&
+        // Like Rhizome, `after` compares instants, strictly.
+        (after === null || Date.parse(e.timestamp) > after) &&
         (!q || e.thought.toLowerCase().includes(q)))
       .sort((a, b) => b.id - a.id)
     const cursor = p.get('cursor')
