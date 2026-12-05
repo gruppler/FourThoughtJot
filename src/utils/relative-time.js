@@ -10,8 +10,8 @@ const UNITS = [
 
 /**
  * `timestamp` relative to `now` in `locale`, such as "5 minutes ago" or
- * "yesterday", in the largest whole unit; an empty string for a missing or
- * unparseable timestamp.
+ * "yesterday", as the whole count of the largest unit that fits; an empty
+ * string for a missing or unparseable timestamp.
  */
 export function relativeTime (timestamp, locale, now = Date.now()) {
   const time = timestamp ? Date.parse(timestamp) : NaN
@@ -19,5 +19,6 @@ export function relativeTime (timestamp, locale, now = Date.now()) {
   const seconds = Math.round((time - now) / 1000)
   const format = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' })
   const [unit, size] = UNITS.find(([, size]) => Math.abs(seconds) >= size) ?? UNITS.at(-1)
-  return format.format(Math.round(seconds / size), unit)
+  // Truncated toward zero, so 90 minutes reads "1 hour ago".
+  return format.format(Math.trunc(seconds / size), unit)
 }

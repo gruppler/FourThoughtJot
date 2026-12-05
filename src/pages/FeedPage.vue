@@ -4,7 +4,7 @@
 
     <q-banner v-if="feed.offline" data-test="offline" rounded class="bg-warning text-dark" role="status">
       <template #avatar><q-icon :name="icons.offline" /></template>
-      {{ feed.ids.length ? t("offlineStale") : t("offlineEmpty") }}
+      {{ offlineMessage }}
     </q-banner>
 
     <q-banner v-if="feed.error" data-test="error" rounded class="bg-negative text-white" role="alert">
@@ -27,6 +27,7 @@
       v-for="entry in feed.entries"
       :key="entry.id"
       :entry="entry"
+      :peer-name="peerName(entry)"
       @open="open"
       @reply="reply"
       @vote="vote"
@@ -80,6 +81,13 @@ export default defineComponent({
       () => !feed.loading && !feed.ids.length && !feed.error && !feed.offline
     );
 
+    const offlineMessage = computed(() => {
+      if (feed.ids.length) return t("offlineStale");
+      return filtered.value ? t("offlineFiltered") : t("offlineEmpty");
+    });
+    const peerName = (entry) =>
+      entry.remote ? feed.peers.find((peer) => peer.node_id === entry.peer_id)?.name ?? "" : "";
+
     const thread = (entry, extra = {}) => ({
       path: `/t/${encodeURIComponent(entry.id)}`,
       query: { ...(entry.remote ? { peer: entry.peer_id } : {}), ...extra },
@@ -97,7 +105,7 @@ export default defineComponent({
       feed.load();
     });
 
-    return { t, icons: ICONS, feed, filtered, showEmpty, open, vote, reply };
+    return { t, icons: ICONS, feed, filtered, showEmpty, offlineMessage, peerName, open, vote, reply };
   },
 });
 </script>

@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { KEYS, getKV } from 'src/persistence/index.js'
 import { useRhizome } from 'src/services/rhizome/index.js'
+import { RhizomeError } from 'src/services/rhizome/errors.js'
 import { useSessionStore } from 'src/stores/session.js'
 
 export const DEFAULT_FILTERS = Object.freeze({ q: '', type: '', domain: '', tier: '', source: 'all' })
@@ -21,9 +22,12 @@ const isDefault = (filters) => Object.keys(DEFAULT_FILTERS).every((key) => filte
  *
  * Each `load()` supersedes any load or `loadMore()` still out: only the
  * latest one's answer is applied. The first page of the default filters is
- * saved under `KEYS.feedLastPage`; when the node cannot be reached, that page
- * is shown with `offline` set and no cursor. `auth` errors expire the
- * session; any other failure is kept in `error` as `{ kind, message }`.
+ * saved under `KEYS.feedLastPage` with its owner (`speakerId`, `nodeUrl`).
+ * When the node cannot be reached, `offline` is set and the list holds that
+ * page only for the default filters and the same owner, without a cursor;
+ * otherwise it is empty. `auth` errors expire the session, as does `'mine'`
+ * without a signed-in speaker; any other failure is kept in `error` as
+ * `{ kind, message }`. `reset()` forgets everything for a new session.
  */
 export const useFeedStore = defineStore('feed', () => {
   const filters = ref({ ...DEFAULT_FILTERS })
@@ -39,6 +43,9 @@ export const useFeedStore = defineStore('feed', () => {
   const entries = computed(() => ids.value.map((id) => byId.value[id]))
 
   let generation = 0
+  // Bumped by `reset()` only, so a peer list asked for by an earlier session is dropped.
+  let epoch = 0
+  let moreRun = 0
   // Whether `error` came from `loadMore()`, so `retry()` asks for that page again.
   let moreFailed = false
 
@@ -47,8 +54,22 @@ export const useFeedStore = defineStore('feed', () => {
     const sent = {}
     for (const key of TEXT_FILTERS) if (filters.value[key]) sent[key] = filters.value[key]
     if (source?.peer) return { ...sent, include_reply_counts: 1 }
-    if (source === 'mine') sent.speaker_id = useSessionStore().account?.speaker?.speaker_id
+    if (source === 'mine') {
+      const speaker = owner().speakerId
+      if (!speaker) throw new RhizomeError('auth', { message: 'not signed in' })
+      sent.speaker_id = speaker
+    }
     return { ...sent, roots: 1 }
+  }
+
+  function owner () {
+    const session = useSessionStore()
+    return { speakerId: session.account?.speaker?.speaker_id ?? null, nodeUrl: session.nodeUrl }
+  }
+
+  const ownedByCurrent = (saved) => {
+    const { speakerId, nodeUrl } = owner()
+    return Boolean(speakerId) && saved?.speakerId === speakerId && saved.nodeUrl === nodeUrl
   }
 
   async function fetchPage (cursor) {
@@ -85,12 +106,28 @@ export const useFeedStore = defineStore('feed', () => {
 
   async function showSaved (started) {
     let saved = null
-    try {
-      saved = await getKV().get(KEYS.feedLastPage)
-    } catch {}
-    if (started !== generation) return
+    if (isDefault(filters.value)) {
+      try {
+        saved = await getKV().get(KEYS.feedLastPage)
+      } catch {}
+      if (started !== generation) return
+    }
     offline.value = true
-    show(saved?.entries ?? [], null)
+    show(ownedByCurrent(saved) ? saved.entries : [], null)
+  }
+
+  function save (page) {
+    const { speakerId, nodeUrl } = owner()
+    if (!speakerId || !isDefault(filters.value)) return
+    const value = plain({
+      speakerId,
+      nodeUrl,
+      filters: filters.value,
+      entries: page.entries,
+      nextCursor: page.nextCursor,
+      savedAt: new Date().toISOString()
+    })
+    return getKV().set(KEYS.feedLastPage, value).catch(() => {})
   }
 
   /** Loads the first page for the current filters. Never rejects. */
@@ -105,10 +142,7 @@ export const useFeedStore = defineStore('feed', () => {
       offline.value = false
       error.value = null
       loading.value = false
-      if (isDefault(filters.value)) {
-        const value = plain({ filters: filters.value, entries: page.entries, nextCursor: page.nextCursor, savedAt: new Date().toISOString() })
-        await getKV().set(KEYS.feedLastPage, value).catch(() => {})
-      }
+      await save(page)
     } catch (err) {
       if (started !== generation) return
       if (err.kind === 'network') await showSaved(started)
@@ -129,6 +163,7 @@ export const useFeedStore = defineStore('feed', () => {
   async function loadMore () {
     if (!nextCursor.value || loading.value || loadingMore.value) return
     const started = generation
+    const run = ++moreRun
     loadingMore.value = true
     try {
       const page = await fetchPage(nextCursor.value)
@@ -143,7 +178,7 @@ export const useFeedStore = defineStore('feed', () => {
       moreFailed = true
       fail(err)
     } finally {
-      loadingMore.value = false
+      if (run === moreRun) loadingMore.value = false
     }
   }
 
@@ -163,12 +198,29 @@ export const useFeedStore = defineStore('feed', () => {
    * any other failure but `auth`, leaves the list empty.
    */
   async function loadPeers () {
+    const started = epoch
+    let list = []
     try {
-      peers.value = (await useRhizome().peers()).peers ?? []
+      list = (await useRhizome().peers()).peers ?? []
     } catch (err) {
-      if (err.kind === 'auth') useSessionStore().expire()
-      peers.value = []
+      if (err.kind === 'auth' && started === epoch) useSessionStore().expire()
     }
+    if (started === epoch) peers.value = list
+  }
+
+  /** Restores the initial state and drops every answer still out. */
+  function reset () {
+    generation++
+    epoch++
+    moreRun++
+    moreFailed = false
+    filters.value = { ...DEFAULT_FILTERS }
+    show([], null)
+    loading.value = false
+    loadingMore.value = false
+    offline.value = false
+    error.value = null
+    peers.value = []
   }
 
   return {
@@ -187,6 +239,7 @@ export const useFeedStore = defineStore('feed', () => {
     loadMore,
     retry,
     upsert,
-    loadPeers
+    loadPeers,
+    reset
   }
 })

@@ -121,8 +121,9 @@ export default {
   Source: "Source",
   "Could not load the feed": "Could not load the feed",
   remoteFrom: "Remote · {peer}",
-  offlineStale: "You are offline. These thoughts may be out of date.",
-  offlineEmpty: "You are offline, and no saved feed is available.",
+  offlineStale: "Can't reach your node. These thoughts may be out of date.",
+  offlineEmpty: "Can't reach your node, and no saved feed is available.",
+  offlineFiltered: "Can't reach your node. Filtered results aren't available offline.",
 
   labels: {
     valence: [

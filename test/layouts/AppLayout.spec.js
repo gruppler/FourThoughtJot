@@ -114,15 +114,27 @@ describe('AppLayout', () => {
     expect(router.currentRoute.value.path).toBe('/settings')
   })
 
-  it('logs out once and goes to login', async () => {
+  it('logs out from the menu and goes to login', async () => {
     const { router, wrapper } = await mountLayout()
     const logout = vi.spyOn(useSessionStore(), 'logout')
     const menu = await openMenu(wrapper)
     menu('menu-logout').click()
-    menu('menu-logout')?.click()
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/login'))
     expect(logout).toHaveBeenCalledTimes(1)
     expect(router.currentRoute.value.query).toEqual({})
+  })
+
+  it('logs out once when asked twice', async () => {
+    const { router, wrapper } = await mountLayout()
+    const logout = vi.spyOn(useSessionStore(), 'logout')
+    const layout = wrapper.findComponent(AppLayout).vm
+    const first = layout.logout()
+    expect(layout.loggingOut).toBe(true)
+    await layout.logout()
+    await first
+    expect(logout).toHaveBeenCalledTimes(1)
+    expect(router.currentRoute.value.path).toBe('/login')
+    expect(layout.loggingOut).toBe(false)
   })
 
   it('tells login when only the local session ended', async () => {

@@ -31,7 +31,7 @@
 </template>
 
 <script>
-import { computed, defineComponent, onBeforeUnmount, ref } from "vue";
+import { computed, defineComponent, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useFeedStore } from "stores/feed";
 import { ALLOWED_DOMAINS, ALLOWED_TIERS, ALLOWED_TYPES } from "src/constants/fourthought.js";
@@ -65,6 +65,14 @@ export default defineComponent({
       timer = setTimeout(() => emit("change", { q: q.value }), SEARCH_DELAY);
     };
     onBeforeUnmount(() => clearTimeout(timer));
+    // A search set from outside (such as a store reset) replaces any pending one.
+    watch(
+      () => props.filters.q,
+      (value) => {
+        clearTimeout(timer);
+        q.value = value;
+      }
+    );
 
     const options = (all, values) => [
       { value: "", label: t(all) },

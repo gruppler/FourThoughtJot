@@ -13,7 +13,18 @@ describe('relativeTime', () => {
     ['2026-11-20T12:00:00Z', '2 weeks ago'],
     ['2026-09-05T12:00:00Z', '3 months ago'],
     ['2024-12-05T12:00:00Z', '2 years ago'],
-    ['2026-12-05T12:10:00Z', 'in 10 minutes']
+    ['2026-12-05T12:10:00Z', 'in 10 minutes'],
+    ['2026-12-05T10:30:00Z', '1 hour ago'],
+    ['2026-12-05T11:00:01Z', '59 minutes ago'],
+    ['2026-12-05T11:00:00Z', '1 hour ago'],
+    ['2026-12-05T11:59:00Z', '1 minute ago'],
+    ['2026-12-05T11:58:01Z', '1 minute ago'],
+    ['2026-12-04T12:00:01Z', '23 hours ago'],
+    ['2026-12-03T00:00:00Z', '2 days ago'],
+    ['2026-11-28T12:00:01Z', '6 days ago'],
+    ['2025-12-05T12:00:01Z', '12 months ago'],
+    ['2025-12-05T12:00:00Z', 'last year'],
+    ['2026-12-05T13:30:00Z', 'in 1 hour']
   ])('%s → %s', (timestamp, expected) => {
     expect(relativeTime(timestamp, 'en-US', NOW)).toBe(expected)
   })

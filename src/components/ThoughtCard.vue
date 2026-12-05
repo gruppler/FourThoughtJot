@@ -40,7 +40,6 @@
 <script>
 import { computed, defineComponent } from "vue";
 import { useI18n } from "vue-i18n";
-import { useFeedStore } from "stores/feed";
 import { ALLOWED_DOMAINS, ALLOWED_TIERS, ALLOWED_TYPES } from "src/constants/fourthought.js";
 import { relativeTime } from "src/utils/relative-time.js";
 import ICONS from "src/icons.js";
@@ -54,17 +53,18 @@ const isScore = (value) => typeof value === "number" && Number.isFinite(value);
 /**
  * One thought in a list. The body opens the thread (click, Enter or Space);
  * Reply and Vote emit their own events without opening it. Questions carry no
- * verity, so theirs shows as a dash.
+ * verity, so theirs shows as a dash. A remote entry is labelled with
+ * `peerName`, or its `peer_id` without one.
  */
 export default defineComponent({
   name: "ThoughtCard",
   props: {
     entry: { type: Object, required: true },
+    peerName: { type: String, default: "" },
   },
   emits: ["open", "reply", "vote"],
   setup(props) {
     const { t, locale } = useI18n();
-    const feed = useFeedStore();
 
     const speaker = computed(() => {
       const { username, local_username: local, speaker_id: id = "" } = props.entry;
@@ -83,11 +83,7 @@ export default defineComponent({
       return `${value > 0 ? "+" : ""}${value.toFixed(2)}`;
     });
     const replies = computed(() => props.entry.reply_count ?? 0);
-    const remoteLabel = computed(() => {
-      const id = props.entry.peer_id;
-      const peer = feed.peers.find((p) => p.node_id === id);
-      return t("remoteFrom", { peer: peer?.name || id });
-    });
+    const remoteLabel = computed(() => t("remoteFrom", { peer: props.peerName || props.entry.peer_id }));
 
     return { t, icons: ICONS, speaker, time, label, verity, valence, replies, remoteLabel };
   },

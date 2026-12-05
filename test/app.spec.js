@@ -12,6 +12,7 @@ import { authGuard } from 'src/router/index.js'
 import { KEYS, getKV } from 'src/persistence/index.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { useSettingsStore } from 'src/stores/settings.js'
+import { useFeedStore } from 'src/stores/feed.js'
 import createStore from 'src/stores/index.js'
 import App from 'src/App.vue'
 
@@ -55,6 +56,19 @@ describe('App', () => {
     expect(router.currentRoute.value.query).toEqual({ next: '/' })
     await flushPromises()
     expect(wrapper.find('.login').exists()).toBe(true)
+  })
+
+  it('resets the feed when the session ends, and stops on unmount', async () => {
+    const { router, wrapper } = await mountApp()
+    await router.push('/')
+    await flushPromises()
+    const feed = useFeedStore()
+    const reset = vi.spyOn(feed, 'reset')
+    useSessionStore().expire()
+    expect(reset).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+    useSessionStore().nodeUrl = 'https://other.test'
+    expect(reset).toHaveBeenCalledTimes(1)
   })
 
   it('swallows a rejected init', async () => {

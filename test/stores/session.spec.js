@@ -275,6 +275,29 @@ describe('session store', () => {
       expect(await persisted()).toEqual({})
     })
 
+    it('removes the saved feed page, also when the request fails', async () => {
+      const session = useSessionStore()
+      await session.login(...ALICE)
+      await getKV().set(KEYS.feedLastPage, { entries: [{ id: 1 }] })
+      await session.logout()
+      expect(await getKV().get(KEYS.feedLastPage)).toBeUndefined()
+      await session.login(...ALICE)
+      await getKV().set(KEYS.feedLastPage, { entries: [{ id: 1 }] })
+      offline('POST /api/account/logout')
+      await session.logout()
+      expect(await getKV().get(KEYS.feedLastPage)).toBeUndefined()
+    })
+
+    it('logs out when the saved feed page cannot be removed', async () => {
+      const session = useSessionStore()
+      await session.login(...ALICE)
+      const remove = vi.spyOn(getKV(), 'remove')
+      remove.mockImplementation((key) => key === KEYS.feedLastPage ? Promise.reject(new Error('broken')) : Promise.resolve())
+      await expect(session.logout()).resolves.toBeUndefined()
+      expect(session.status).toBe('anonymous')
+      expect(remove).toHaveBeenCalledWith(KEYS.feedLastPage)
+    })
+
     it('clears a previous lastError when the request succeeds', async () => {
       const session = useSessionStore()
       await session.login(...ALICE)
@@ -292,6 +315,7 @@ describe('session store', () => {
       const session = useSessionStore()
       await session.login(...ALICE)
       await getKV().set(KEYS.draft, { thought: 'unsent' })
+      await getKV().set(KEYS.feedLastPage, { entries: [{ id: 1 }] })
       const before = await persisted()
       session.expire()
       expect(session.status).toBe('anonymous')

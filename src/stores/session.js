@@ -168,7 +168,8 @@ export const useSessionStore = defineStore('session', () => {
 
   /**
    * Logs out on the node if it can be reached; the local session ends either
-   * way. A failed request is reported in `lastError`, not thrown.
+   * way, and the saved feed page is removed (best-effort). A failed request
+   * is reported in `lastError`, not thrown.
    */
   async function logout () {
     let failure = null
@@ -179,6 +180,8 @@ export const useSessionStore = defineStore('session', () => {
     }
     await clear()
     lastError.value = failure
+    // The saved feed page belongs to the account that just left; an expiry keeps it.
+    await getKV().remove(KEYS.feedLastPage).catch(() => {})
   }
 
   /** Drops the credentials of a session the node rejected. Persisted data is untouched. */

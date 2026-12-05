@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
 import { atNodeOrigin, plugins, resetApp } from '../helpers/app.js'
-import { useFeedStore } from 'src/stores/feed.js'
 import ICONS from 'src/icons.js'
 import ThoughtCard from 'src/components/ThoughtCard.vue'
 
@@ -28,8 +27,8 @@ const ENTRY = {
   reply_count: 2
 }
 
-const mountCard = (fields = {}) =>
-  mount(ThoughtCard, { props: { entry: { ...ENTRY, ...fields } }, global: { plugins: plugins() } })
+const mountCard = (fields = {}, props = {}) =>
+  mount(ThoughtCard, { props: { entry: { ...ENTRY, ...fields }, ...props }, global: { plugins: plugins() } })
 
 const find = (wrapper, name) => wrapper.find(`[data-test="${name}"]`)
 
@@ -102,8 +101,7 @@ describe('ThoughtCard', () => {
   })
 
   it('marks remote entries with the peer name, or its id', () => {
-    useFeedStore().peers = [{ node_id: 'peer-1', name: 'Peer One' }]
-    expect(find(mountCard({ remote: true, peer_id: 'peer-1' }), 'remote').text()).toBe('Remote · Peer One')
+    expect(find(mountCard({ remote: true, peer_id: 'peer-1' }, { peerName: 'Peer One' }), 'remote').text()).toBe('Remote · Peer One')
     expect(find(mountCard({ remote: true, peer_id: 'peer-9' }), 'remote').text()).toBe('Remote · peer-9')
   })
 

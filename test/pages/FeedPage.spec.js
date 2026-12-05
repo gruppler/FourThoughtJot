@@ -4,15 +4,15 @@ import { RouterView } from 'vue-router'
 import { mount, flushPromises } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
 import { HttpResponse } from 'msw'
-import { server } from '../msw/server.js'
+import { NODE, server } from '../msw/server.js'
 import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../helpers/app.js'
 import { KEYS, getKV } from 'src/persistence/index.js'
-import { useRhizome } from 'src/services/rhizome/index.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { useComposerStore } from 'src/stores/composer.js'
 import { useFeedStore } from 'src/stores/feed.js'
 import FeedPage from 'src/pages/FeedPage.vue'
+import { resetOnSessionChange } from 'src/stores/reset-on-session.js'
 import FeedFilters from 'src/components/FeedFilters.vue'
 import ThoughtCard from 'src/components/ThoughtCard.vue'
 
@@ -112,11 +112,11 @@ describe('FeedPage', () => {
 
   describe('offline', () => {
     it('shows the saved page as possibly out of date', async () => {
-      await getKV().set(KEYS.feedLastPage, { entries: [{ id: 1, thought: 'Saved thought.' }], nextCursor: 'x' })
+      await getKV().set(KEYS.feedLastPage, { speakerId: 'spk-alice', nodeUrl: NODE, entries: [{ id: 1, thought: 'Saved thought.' }], nextCursor: 'x' })
       server.use(...rhizome({ 'GET /api/fourthought/list': () => HttpResponse.error() }))
       const { wrapper } = await mountFeed()
       await vi.waitFor(() => expect(find(wrapper, 'offline').exists()).toBe(true))
-      expect(find(wrapper, 'offline').text()).toContain('may be out of date')
+      expect(find(wrapper, 'offline').text()).toBe("Can't reach your node. These thoughts may be out of date.")
       expect(cards(wrapper).map((c) => c.props('entry').thought)).toEqual(['Saved thought.'])
       expect(find(wrapper, 'load-more').exists()).toBe(false)
       expect(find(wrapper, 'empty').exists()).toBe(false)
@@ -126,7 +126,18 @@ describe('FeedPage', () => {
       server.use(...rhizome({ 'GET /api/fourthought/list': () => HttpResponse.error() }))
       const { wrapper } = await mountFeed()
       await vi.waitFor(() => expect(find(wrapper, 'offline').exists()).toBe(true))
-      expect(find(wrapper, 'offline').text()).toBe('You are offline, and no saved feed is available.')
+      expect(find(wrapper, 'offline').text()).toBe("Can't reach your node, and no saved feed is available.")
+      expect(find(wrapper, 'empty').exists()).toBe(false)
+    })
+
+    it('says filtered results need the node', async () => {
+      await getKV().set(KEYS.feedLastPage, { speakerId: 'spk-alice', nodeUrl: NODE, entries: [{ id: 1, thought: 'Saved thought.' }] })
+      const { wrapper } = await mountFeed()
+      server.use(...rhizome({ 'GET /api/fourthought/list': () => HttpResponse.error() }))
+      wrapper.findComponent(FeedFilters).vm.$emit('change', { type: 'question' })
+      await vi.waitFor(() => expect(find(wrapper, 'offline').exists()).toBe(true))
+      expect(find(wrapper, 'offline').text()).toBe("Can't reach your node. Filtered results aren't available offline.")
+      expect(cards(wrapper)).toHaveLength(0)
       expect(find(wrapper, 'empty').exists()).toBe(false)
     })
   })
@@ -176,10 +187,49 @@ describe('FeedPage', () => {
   })
 
   it('loads the peers once per mount', async () => {
-    const peers = vi.spyOn(useRhizome(), 'peers')
-    const { wrapper } = await mountFeed()
+    const loadPeers = vi.spyOn(useFeedStore(), 'loadPeers')
+    const { router, wrapper } = await mountFeed()
+    expect(loadPeers).toHaveBeenCalledTimes(1)
     await useFeedStore().setFilters({ q: 'x' })
-    expect(peers).toHaveBeenCalledTimes(1)
+    await useFeedStore().load()
+    expect(loadPeers).toHaveBeenCalledTimes(1)
     wrapper.unmount()
+    mount({ render: () => h(RouterView) }, { global: { plugins: plugins(router) } })
+    await flushPromises()
+    expect(loadPeers).toHaveBeenCalledTimes(2)
+  })
+
+  it('names the peer of a remote card', async () => {
+    const { wrapper } = await mountFeed()
+    await useFeedStore().setFilters({ source: { peer: 'peer-1' } })
+    await flushPromises()
+    expect(cards(wrapper).map((c) => c.props('peerName'))).toEqual(['Peer One'])
+    useFeedStore().peers = []
+    await flushPromises()
+    expect(cards(wrapper)[0].props('peerName')).toBe('')
+    expect(cards(wrapper)[0].text()).toContain('Remote · peer-1')
+  })
+
+  it("shows skeletons, not the previous account's cards, after a re-login", async () => {
+    const { router, wrapper } = await mountFeed()
+    const stop = resetOnSessionChange()
+    expect(cards(wrapper)).toHaveLength(2)
+    const session = useSessionStore()
+    await session.logout()
+    let release
+    server.use(...rhizome({
+      'GET /api/fourthought/list': () => new Promise((resolve) => {
+        release = () => resolve(HttpResponse.json({ entries: [], next_cursor: null }))
+      })
+    }))
+    await session.login('reader', 'fictional reader password')
+    const again = mount({ render: () => h(RouterView) }, { global: { plugins: plugins(router) } })
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'))
+    wrapper.unmount()
+    expect(again.findAllComponents(ThoughtCard)).toHaveLength(0)
+    expect(again.find('[data-test="skeleton"]').exists()).toBe(true)
+    release()
+    await flushPromises()
+    stop()
   })
 })

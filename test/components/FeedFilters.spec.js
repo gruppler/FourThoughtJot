@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { nextTick } from 'vue'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
 import { QSelect } from 'quasar'
 import { atNodeOrigin, plugins, resetApp } from '../helpers/app.js'
@@ -37,6 +38,30 @@ describe('FeedFilters', () => {
     wrapper.findComponent({ name: 'QInput' }).vm.$emit('update:modelValue', null)
     vi.advanceTimersByTime(300)
     expect(wrapper.emitted('change')).toEqual([[{ q: '' }]])
+  })
+
+  it('follows the search set from outside, dropping a pending one', async () => {
+    vi.useFakeTimers()
+    const wrapper = mountFilters({ ...DEFAULT_FILTERS, q: 'river' })
+    await wrapper.find('[data-test="q"]').setValue('rive')
+    await wrapper.setProps({ filters: { ...DEFAULT_FILTERS } })
+    expect(wrapper.find('[data-test="q"]').element.value).toBe('')
+    vi.advanceTimersByTime(300)
+    expect(wrapper.emitted('change')).toBeUndefined()
+  })
+
+  it('clears the search after a feed reset', async () => {
+    const feed = useFeedStore()
+    feed.filters = { ...DEFAULT_FILTERS, q: 'river' }
+    const wrapper = mount({
+      components: { FeedFilters },
+      setup: () => ({ feed }),
+      template: '<feed-filters :filters="feed.filters" />'
+    }, { global: { plugins: plugins() } })
+    expect(wrapper.find('[data-test="q"]').element.value).toBe('river')
+    feed.reset()
+    await nextTick()
+    expect(wrapper.find('[data-test="q"]').element.value).toBe('')
   })
 
   it('drops a pending search on unmount', async () => {

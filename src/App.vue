@@ -13,6 +13,7 @@ import { useSessionStore } from "stores/session";
 import { useSettingsStore } from "stores/settings";
 import { useOutboxStore } from "stores/outbox";
 import { watchSessionExpiry } from "src/router/session-redirect.js";
+import { resetOnSessionChange } from "src/stores/reset-on-session.js";
 import ICONS from "./icons";
 
 export default defineComponent({
@@ -31,6 +32,7 @@ export default defineComponent({
     };
 
     onBeforeUnmount(watchSessionExpiry(useRouter(), session));
+    onBeforeUnmount(resetOnSessionChange());
     session.init().catch(() => {});
     settings.load();
 
