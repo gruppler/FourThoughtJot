@@ -149,11 +149,34 @@ describe('node.set message', () => {
   })
 })
 
+describe('node.status message', () => {
+  it('answers no node and not granted when none is saved', async () => {
+    const reply = await createRelay(fake).handle({ type: 'node.status' })
+    expect(reply).toEqual({ nodeUrl: null, granted: false })
+    expect(fake.permissions.contains).not.toHaveBeenCalled()
+  })
+
+  it('answers the saved node without host access', async () => {
+    saveNode()
+    const reply = await createRelay(fake).handle({ type: 'node.status' })
+    expect(reply).toEqual({ nodeUrl: NODE, granted: false })
+    expect(fake.permissions.contains).toHaveBeenCalledWith({ origins: [NODE + '/*'] })
+  })
+
+  it('answers the saved node with host access', async () => {
+    saveNode()
+    grant()
+    const reply = await createRelay(fake).handle({ type: 'node.status' })
+    expect(reply).toEqual({ nodeUrl: NODE, granted: true })
+  })
+})
+
 describe('host permission', () => {
   it('is never requested by any relay path', async () => {
     saveNode()
     const relay = createRelay(fake)
     await relay.handle({ type: 'rhizome', req: { method: 'GET', path: '/api/account' } })
+    await relay.handle({ type: 'node.status' })
     await relay.handle({ type: 'node.set', nodeUrl: NODE })
     await relay.handle({ type: 'node.set', nodeUrl: 'ftp://x' })
     await relay.handle({ type: 'selection.get' })

@@ -63,6 +63,12 @@ export function createRelay (api) {
     })
   }
 
+  async function nodeStatus () {
+    const nodeUrl = (await getKV().get(KEYS.nodeUrl)) ?? null
+    const granted = nodeUrl ? await hasNodePermission(api, nodeUrl) : false
+    return { nodeUrl, granted }
+  }
+
   async function getSelection () {
     let tab
     try {
@@ -91,6 +97,7 @@ export function createRelay (api) {
       switch (message?.type) {
         case 'rhizome': return rhizome(message.req)
         case 'node.set': return setNode(message.nodeUrl)
+        case 'node.status': return nodeStatus()
         case 'selection.get': return getSelection()
         default: return undefined
       }

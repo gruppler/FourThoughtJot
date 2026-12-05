@@ -7,7 +7,6 @@ export const legacyExclude = [
   'src/stores/main.js', // T14
   'src/services/fourthought.js', // T14
   'src/pages/Popup.vue', // T9
-  'src/pages/Options.vue', // T8
   'src/pages/Error404.vue', // T14
   'src/layouts/MainLayout.vue', // T11
   'src/constants/fourthought.js', // T14

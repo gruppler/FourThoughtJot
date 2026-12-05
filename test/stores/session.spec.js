@@ -411,6 +411,44 @@ describe('session store', () => {
     })
   })
 
+  describe('nodeStatus', () => {
+    function bexWithStatus (reply) {
+      vi.stubEnv('MODE', 'bex')
+      const fake = installWebExt()
+      fake.runtime.onMessage.addListener(async (message) =>
+        message.type === 'node.status'
+          ? reply
+          : { ok: true, res: { status: 200, data: rhizome.signIn('alice') } })
+      return fake
+    }
+
+    it('returns the background reply and syncs only nodeUrl', async () => {
+      const fake = bexWithStatus({ nodeUrl: NODE, granted: true })
+      const session = useSessionStore()
+      await session.login(...ALICE)
+      const before = { account: session.account, status: session.status, csrfToken: session.csrfToken }
+      expect(await session.nodeStatus()).toEqual({ nodeUrl: NODE, granted: true })
+      expect(fake.runtime.sendMessage).toHaveBeenCalledWith({ type: 'node.status' })
+      expect(session.nodeUrl).toBe(NODE)
+      expect({ account: session.account, status: session.status, csrfToken: session.csrfToken }).toEqual(before)
+      expect(fake.permissions.request).not.toHaveBeenCalled()
+    })
+
+    it('syncs a missing node as null', async () => {
+      bexWithStatus({ nodeUrl: null, granted: false })
+      const session = useSessionStore()
+      expect(await session.nodeStatus()).toEqual({ nodeUrl: null, granted: false })
+      expect(session.nodeUrl).toBeNull()
+    })
+
+    it('uses chrome when there is no browser global', async () => {
+      const fake = bexWithStatus({ nodeUrl: null, granted: false })
+      delete globalThis.browser
+      await useSessionStore().nodeStatus()
+      expect(fake.runtime.sendMessage).toHaveBeenCalledTimes(1)
+    })
+  })
+
   it('keeps the draft through an auth error, expiry and login (Review Focus 1)', async () => {
     const draft = { thought: 'Half-written claim', tier: 'local' }
     const session = useSessionStore()

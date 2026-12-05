@@ -206,6 +206,18 @@ export const useSessionStore = defineStore('session', () => {
     return { granted: reply.granted }
   }
 
+  /**
+   * Extension only: asks the background for the saved home node and whether
+   * host access to it is granted, and resolves `{ nodeUrl, granted }`.
+   * Only `nodeUrl` is synced from the answer; the session is untouched.
+   */
+  async function nodeStatus () {
+    const api = globalThis.browser ?? globalThis.chrome
+    const reply = await api.runtime.sendMessage({ type: 'node.status' })
+    nodeUrl.value = reply.nodeUrl
+    return reply
+  }
+
   return {
     nodeUrl,
     account,
@@ -220,6 +232,7 @@ export const useSessionStore = defineStore('session', () => {
     login,
     logout,
     expire,
-    setNode
+    setNode,
+    nodeStatus
   }
 })
