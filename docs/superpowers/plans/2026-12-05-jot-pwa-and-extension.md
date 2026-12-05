@@ -60,7 +60,7 @@
 
 **Files:**
 - Modify: `package.json`, `quasar.config.js`, `.env-template`, `.eslintrc.js`, `.gitignore`
-- Create: `.nvmrc`, `vitest.config.js`, `test/setup.js`, `test/fakes/webext.js`, `test/msw/server.js`, `test/msw/handlers.js`, `test/smoke.spec.js`
+- Create: `.nvmrc`, `vitest.config.mjs`, `test/setup.js`, `test/fakes/webext.js`, `test/msw/server.js`, `test/msw/handlers.js`, `test/smoke.spec.js`
 
 **Interfaces:**
 - Produces:
@@ -83,7 +83,7 @@
   - Remove `vuedraggable`, after `grep` confirms it has no imports.
   - Remove `CLIENT_ID` from `.env-template` and keep `RHIZOME_URL`.
   - Add `/coverage`, `/test-results` and `/playwright-report` to `.gitignore`.
-- [ ] **Step 3: Write `vitest.config.js`.** Use `@vitejs/plugin-vue` and `quasar({ sassVariables: 'src/css/quasar.variables.scss' })` from `@quasar/vite-plugin`, with the aliases from `jsconfig.json`. Settings:
+- [ ] **Step 3: Write `vitest.config.mjs`.** Use `@vitejs/plugin-vue` and `quasar({ sassVariables: 'src/css/quasar.variables.scss' })` from `@quasar/vite-plugin`, with the aliases from `jsconfig.json`. Settings:
   - `environment: 'happy-dom'`
   - `setupFiles: ['test/setup.js']`
   - Coverage `provider: 'v8'`, with `include` and `exclude` and `thresholds: { 100: true }` as in Global Constraints
