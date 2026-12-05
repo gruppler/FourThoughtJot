@@ -1,0 +1,42 @@
+/**
+ * Kinds: auth, csrf, origin, forbidden, validation, notFound, rateLimited,
+ * network, permission, server.
+ */
+export class RhizomeError extends Error {
+  constructor (kind, { status = 0, message, data = null } = {}) {
+    super(message ?? dataMessage(data) ?? `HTTP ${status}`)
+    this.name = 'RhizomeError'
+    this.kind = kind
+    this.status = status
+    this.data = data
+  }
+}
+
+/** The server's error text: `data.error`, then `data.message`, if either is a string. */
+function dataMessage (data) {
+  if (data === null || typeof data !== 'object') return null
+  if (typeof data.error === 'string') return data.error
+  if (typeof data.message === 'string') return data.message
+  return null
+}
+
+/**
+ * Maps an HTTP status to an error kind. Rhizome answers CSRF failures,
+ * cross-origin operator rejections and missing access all with 403, so the
+ * message separates them.
+ */
+export function classify (status, data) {
+  switch (status) {
+    case 401: return 'auth'
+    case 403: {
+      const message = dataMessage(data) ?? ''
+      if (/csrf/i.test(message)) return 'csrf'
+      if (/cross-origin/i.test(message)) return 'origin'
+      return 'forbidden'
+    }
+    case 400: return 'validation'
+    case 404: return 'notFound'
+    case 429: return 'rateLimited'
+    default: return 'server'
+  }
+}

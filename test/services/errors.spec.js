@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest'
+import { RhizomeError, classify } from 'src/services/rhizome/errors.js'
+
+describe('classify', () => {
+  it.each([
+    [401, {}, 'auth'],
+    [403, { error: 'invalid CSRF token' }, 'csrf'],
+    [403, { error: 'Invalid CSRF token' }, 'csrf'],
+    [403, { error: 'cross-origin operator requests are not allowed' }, 'origin'],
+    [403, { error: 'staking is not enabled for this account' }, 'forbidden'],
+    [403, { message: 'CSRF check failed' }, 'csrf'],
+    [403, null, 'forbidden'],
+    [403, 'csrf', 'forbidden'],
+    [403, { error: 42 }, 'forbidden'],
+    [400, { error: 'thought is required' }, 'validation'],
+    [404, { error: 'not found' }, 'notFound'],
+    [429, { error: 'slow down' }, 'rateLimited'],
+    [500, { error: 'boom' }, 'server'],
+    [502, null, 'server'],
+    [418, { error: 'teapot' }, 'server']
+  ])('(%i, %j) is %s', (status, data, kind) => {
+    expect(classify(status, data)).toBe(kind)
+  })
+})
+
+describe('RhizomeError', () => {
+  it('is an Error carrying kind, status and data', () => {
+    const data = { error: 'invalid CSRF token' }
+    const err = new RhizomeError('csrf', { status: 403, data })
+    expect(err).toBeInstanceOf(Error)
+    expect(err.name).toBe('RhizomeError')
+    expect(err).toMatchObject({ kind: 'csrf', status: 403, data, message: 'invalid CSRF token' })
+  })
+
+  it('takes the message from data.message when data.error is absent', () => {
+    expect(new RhizomeError('server', { status: 500, data: { message: 'oops' } }).message).toBe('oops')
+  })
+
+  it('falls back to HTTP <status> without a usable data message', () => {
+    expect(new RhizomeError('server', { status: 502, data: null }).message).toBe('HTTP 502')
+    expect(new RhizomeError('server', { status: 500, data: 'text' }).message).toBe('HTTP 500')
+  })
+
+  it('prefers an explicit message', () => {
+    expect(new RhizomeError('network', { message: 'offline' })).toMatchObject({
+      kind: 'network', status: 0, data: null, message: 'offline'
+    })
+  })
+
+  it('defaults every option', () => {
+    expect(new RhizomeError('network')).toMatchObject({ kind: 'network', status: 0, data: null, message: 'HTTP 0' })
+  })
+})
