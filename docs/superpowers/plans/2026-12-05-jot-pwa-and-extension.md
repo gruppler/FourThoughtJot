@@ -328,7 +328,9 @@
 - Test: `test/pages/OptionsPage.spec.js`, `test/bex/relay.spec.js` (`node.status` cases)
 
 **Interfaces:**
-- Consumes: `useSessionStore` (`setNode`, `login`, `logout`), `LoginForm`, `normalizeNodeUrl`, `hasNodePermission` through a `{type:'node.status'}` message. Add that message to the relay: it answers `{ nodeUrl, granted }`.
+- Consumes: `useSessionStore` (`setNode`, `login`, `logout`), `LoginForm`, `normalizeNodeUrl`, and `requestNodePermission(api, origin)` from `src/services/rhizome/node-permission.js`, which Task 5's fix round created. It is the only caller of `permissions.request`.
+  - The node status comes from a `{type:'node.status'}` message. Add that message to the relay: it answers `{ nodeUrl, granted }`.
+  - **User gesture (binding).** In the Save and Grant access click handlers, the first async call is `requestNodePermission(api, origin)`, called synchronously with no `await` before it. `origin` comes from the synchronous `normalizeNodeUrl(input)`. Only then does the handler send `node.set`, or `node.status` to refresh. `session.setNode(url)` must not request permission itself.
 - Layout, top to bottom:
   1. Home node field
   2. Save
@@ -338,7 +340,7 @@
 
 - [ ] **Step 1: Write the failing tests.**
   - Review Focus 4: typing `node.example.com/x/` and pressing Save shows `https://node.example.com` as the saved node. `ftp://x` shows the validation text `Must be a valid http:// or https:// address` and sends no message.
-  - Denied permission shows Grant access, and clicking it re-sends `node.set`.
+  - Denied permission shows Grant access. Clicking it calls `permissions.request` before anything is awaited: assert the order with a spy that records the call against the first `await` of the handler. Then it sends `node.set`.
   - With access granted, the login form is shown. After login, the account summary is shown.
   - An `origin` error from login shows Grant access.
 - [ ] **Step 2: Confirm they fail.** Run `yarn vitest run test/pages/OptionsPage.spec.js`. Expected: FAIL.

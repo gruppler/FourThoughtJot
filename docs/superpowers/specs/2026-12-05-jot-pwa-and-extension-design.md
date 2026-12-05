@@ -134,11 +134,12 @@ Routes (hash router in the extension, history router in the PWA):
 - **Options** (`/options`): home node URL, login and logout, default tier and domain.
 - **Context menu**: Stake selection in Jot opens the popup composer pre-filled.
 - **Background script**: performs every Rhizome request for the extension's pages. Popup and options call it through a message relay. Running requests from one context keeps header-rule and cookie behaviour the same across browsers.
-- **Origin rule**: when the home node is saved, the background script:
-  1. requests host permission for `<node-origin>/*` (`permissions.request`; `optional_host_permissions` in the manifest)
-  2. replaces its single dynamic `declarativeNetRequest` rule with one that sets `Origin` to the node origin for `xmlhttprequest` and `other` requests to that origin
-
-  If permission is missing, Options shows a Grant access button, and API calls fail with `kind: 'permission'`.
+- **Host permission**: `permissions.request` only works during a user gesture. In Firefox it must be called synchronously inside the click handler, before any `await`. A `runtime.sendMessage` hop never carries the gesture, so the background script cannot request permission.
+  - The Options page requests `<node-origin>/*` itself, from the Save and Grant access click handlers, with `optional_host_permissions` in the manifest.
+  - Only after that does Options tell the background about the node.
+- **Origin rule**: the background script keeps its single dynamic `declarativeNetRequest` rule in sync with the saved node and the current host permission. The rule sets `Origin` to the node origin for `xmlhttprequest` and `other` requests to that origin.
+  - The background re-applies the rule on install, on startup, when the node changes, and on `permissions.onAdded` and `onRemoved`.
+  - While permission is missing, the background removes the rule, Options shows a Grant access button, and API calls fail with `kind: 'permission'`.
 - **Manifest**:
   - permissions: `storage`, `contextMenus`, `activeTab`, `declarativeNetRequestWithHostAccess`
   - `optional_host_permissions`: `https://*/*`, `http://*/*`
