@@ -56,6 +56,17 @@ describe('rhizome message', () => {
     expect(reply.res.data.account.login_name).toBe('alice')
   })
 
+  it('relays a pre-flight offline error with its unsent flag', async () => {
+    saveNode()
+    grant()
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    const reply = await createRelay(fake).handle({ type: 'rhizome', req: { method: 'POST', path: '/api/fourthought/stake', body: {} } })
+    expect(reply).toEqual({
+      ok: false,
+      error: { kind: 'network', status: 0, message: 'offline', data: { unsent: true } }
+    })
+  })
+
   it('passes HTTP error statuses through as a response', async () => {
     saveNode()
     grant()

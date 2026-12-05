@@ -163,7 +163,7 @@ describe('useOutboxStore', () => {
       expect((await stored())[0].attempts).toBe(1)
     })
 
-    it('keeps the item in memory when storage fails', async () => {
+    it('keeps the item in memory when storage cannot be written', async () => {
       const outbox = await signedIn()
       await outbox.load()
       vi.spyOn(getKV(), 'set').mockRejectedValue(new Error('full'))
@@ -631,7 +631,7 @@ describe('useOutboxStore', () => {
       return [useOutboxStore(a), useOutboxStore(b)]
     }
 
-    it('Review Focus 3: two contexts flushing at once post each stake once', async () => {
+    it('two contexts flushing at once post each stake once', async () => {
       const names = stubLocks()
       const [a, b] = await twoApps([item()])
       const stakes = requestsTo('/api/fourthought/stake')
@@ -655,6 +655,23 @@ describe('useOutboxStore', () => {
       expect(b.items.map((i) => i.payload.thought)).toEqual(['New.'])
       await b.flush()
       expect(rhizome.state.entries.filter((e) => e.thought === 'Queued thought.')).toHaveLength(1)
+    })
+
+    it('never writes over storage it could not read', async () => {
+      stubLocks()
+      const sent = item({ payload: { ...STAKE, thought: 'Sent elsewhere.' } })
+      const [a, b] = await twoApps([sent])
+      await b.load()
+      expect(b.items).toHaveLength(1)
+      await a.flush()
+      const kept = await stored()
+      vi.spyOn(getKV(), 'get').mockRejectedValue(new Error('locked'))
+      const queued = await b.enqueue('stake', { ...STAKE, thought: 'Mine.' })
+      await b.discard(sent.clientId)
+      vi.restoreAllMocks()
+      expect(await stored()).toEqual(kept)
+      expect(kept).toEqual([])
+      expect(b.items).toEqual([queued])
     })
 
     it('serializes contexts in one window without navigator.locks', async () => {

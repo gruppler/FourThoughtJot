@@ -415,10 +415,18 @@ describe('useComposerStore', () => {
 
     it('queues with no attempts when the transport knew it was offline', async () => {
       const composer = await signedIn()
-      vi.spyOn(useRhizome(), 'stake').mockRejectedValueOnce(new RhizomeError('network', { message: 'offline' }))
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
       composer.update({ thought: 'Unsent.' })
       await composer.stakeOne()
       expect(useOutboxStore().items[0].attempts).toBe(0)
+    })
+
+    it('counts an attempt for any network error not flagged unsent, whatever its message', async () => {
+      const composer = await signedIn()
+      vi.spyOn(useRhizome(), 'stake').mockRejectedValueOnce(new RhizomeError('network', { message: 'offline' }))
+      composer.update({ thought: 'Maybe sent.' })
+      await composer.stakeOne()
+      expect(useOutboxStore().items[0].attempts).toBe(1)
     })
 
     it('queues a given draft without resetting the composer draft', async () => {

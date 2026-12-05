@@ -65,9 +65,10 @@ export async function findExistingStake (client, payload, queuedAt, speakerId) {
  *
  * An item is bound to the speaker and node it was queued under; `flush()`
  * sends only the items of the current authenticated session and leaves the
- * rest queued. Items go oldest first. `sentAt` is stored before each send. A
- * stake whose earlier send may have landed (`attempts > 0` or `sentAt` set)
- * is first looked up with `findExistingStake` and dropped if found. Votes are
+ * rest queued. Items go oldest first. `sentAt` is written before each send;
+ * the write is best-effort, so after a storage failure the marker may be
+ * missing. A stake whose earlier send may have landed (`attempts > 0` or
+ * `sentAt` set) is first looked up with `findExistingStake` and dropped if found. Votes are
  * resent as they are: Rhizome counts each speaker's latest vote.
  *
  * Outcomes of a send: success removes the item; `auth`, or `csrf` after the
@@ -89,9 +90,10 @@ export const useOutboxStore = defineStore('outbox', () => {
 
   /**
    * Reads the stored list under the items lock, applies `change` to it and
-   * writes it back (best-effort), then mirrors it in `items`. Without
-   * readable storage it works on `items`. Resolves `{ fresh, result }`:
-   * whether storage was read, and what `change` returned.
+   * writes it back (best-effort), then mirrors it in `items`. When storage
+   * cannot be read, `change` applies to `items` only: a copy that may be
+   * stale must never overwrite what other contexts stored. Resolves
+   * `{ fresh, result }`: whether storage was read, and what `change` returned.
    */
   function locked (change) {
     return withOutboxLock(async () => {
@@ -103,7 +105,7 @@ export const useOutboxStore = defineStore('outbox', () => {
       const fresh = list !== null
       if (!fresh) list = plain(items.value)
       const result = change?.(list)
-      if (change) await getKV().set(KEYS.outbox, plain(list)).catch(() => {})
+      if (change && fresh) await getKV().set(KEYS.outbox, plain(list)).catch(() => {})
       items.value = list
       return { fresh, result }
     }, ITEMS_LOCK)

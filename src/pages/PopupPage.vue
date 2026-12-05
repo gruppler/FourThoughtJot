@@ -99,7 +99,9 @@ export default defineComponent({
     });
 
     // `success` is false, "staked" or "queued".
+    // A multi run can report several stakes and a queue; the first counts.
     function done(kind) {
+      if (success.value) return;
       success.value = kind;
       closeTimer = setTimeout(() => window.close(), CLOSE_MS);
     }

@@ -44,7 +44,13 @@ export default defineComponent({
       await router.replace({ path: route.path, query: rest, hash: route.hash });
     });
 
-    const staked = () => router.push("/");
+    // A multi run can report several stakes and a queue; the first navigates.
+    let leaving = false;
+    const staked = () => {
+      if (leaving) return;
+      leaving = true;
+      router.push("/");
+    };
 
     return { staked };
   },

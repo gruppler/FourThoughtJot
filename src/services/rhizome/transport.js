@@ -3,12 +3,14 @@ import { RhizomeError } from './errors.js'
 /**
  * Transport over `fetch` for a node at `base` (an origin without a trailing
  * slash). Resolves `{ status, data }` for every HTTP status and throws
- * `RhizomeError('network')` only when offline or when `fetch` rejects.
+ * `RhizomeError('network')` only when offline or when `fetch` rejects. The
+ * offline error is raised before any request and carries
+ * `data: { unsent: true }`.
  */
 export function fetchTransport (base) {
   return async ({ method, path, query, body, headers }) => {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      throw new RhizomeError('network', { message: 'offline' })
+      throw new RhizomeError('network', { message: 'offline', data: { unsent: true } })
     }
 
     const h = new Headers(headers)

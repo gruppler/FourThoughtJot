@@ -76,6 +76,17 @@ describe('ComposePage', () => {
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/'))
   })
 
+  it('navigates once for a run that stakes several and queues some', async () => {
+    const { router, wrapper } = await mountCompose('/compose')
+    const push = vi.spyOn(router, 'push')
+    const composer = wrapper.findComponent(ThoughtComposer)
+    composer.vm.$emit('staked', { id: 4 })
+    composer.vm.$emit('staked', { id: 5 })
+    composer.vm.$emit('queued')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/'))
+    expect(push).toHaveBeenCalledTimes(1)
+  })
+
   it('goes to the feed after staking', async () => {
     const { router, wrapper } = await mountCompose('/compose')
     wrapper.findComponent(ThoughtComposer).vm.$emit('staked', { id: 4 })

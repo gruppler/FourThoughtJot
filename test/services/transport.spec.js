@@ -98,6 +98,7 @@ describe('fetchTransport', () => {
     expect(err.kind).toBe('network')
     expect(err.status).toBe(0)
     expect(err.message).toBeTruthy()
+    expect(err.data).toBeNull()
   })
 
   it('throws offline without calling fetch when navigator.onLine is false', async () => {
@@ -105,7 +106,7 @@ describe('fetchTransport', () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     const err = await fetchTransport(NODE)({ method: 'GET', path: '/x' }).catch((e) => e)
     expect(err).toBeInstanceOf(RhizomeError)
-    expect(err).toMatchObject({ kind: 'network', message: 'offline' })
+    expect(err).toMatchObject({ kind: 'network', message: 'offline', data: { unsent: true } })
     expect(spy).not.toHaveBeenCalled()
   })
 

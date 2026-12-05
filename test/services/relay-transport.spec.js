@@ -24,6 +24,16 @@ describe('relayTransport', () => {
     expect(err).toMatchObject({ kind: 'permission', status: 0, message: 'No home node set', data: null })
   })
 
+  it('keeps the unsent flag of a relayed offline error', async () => {
+    const fake = installWebExt()
+    fake.runtime.onMessage.addListener(async () => ({
+      ok: false,
+      error: { kind: 'network', status: 0, message: 'offline', data: { unsent: true } }
+    }))
+    const err = await relayTransport(fake)({ method: 'POST', path: '/x' }).catch((e) => e)
+    expect(err).toMatchObject({ kind: 'network', data: { unsent: true } })
+  })
+
   it('keeps the status and data of a relayed error', async () => {
     const fake = installWebExt()
     fake.runtime.onMessage.addListener(async () => ({

@@ -151,6 +151,22 @@ describe('PopupPage', () => {
     expect(close).toHaveBeenCalledTimes(1)
   })
 
+  it('starts one close timer for a run that stakes several and queues some', async () => {
+    const close = vi.spyOn(window, 'close').mockImplementation(() => {})
+    const wrapper = await mountPopup()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const timer = vi.spyOn(globalThis, 'setTimeout')
+    const composer = wrapper.findComponent(ThoughtComposer)
+    composer.vm.$emit('staked', { id: 4 })
+    composer.vm.$emit('staked', { id: 5 })
+    composer.vm.$emit('queued')
+    await flushPromises()
+    expect(timer.mock.calls.filter(([, ms]) => ms === 1500)).toHaveLength(1)
+    expect(find(wrapper, 'success').text()).toBe('Staked')
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(close).toHaveBeenCalledTimes(1)
+  })
+
   it('hides the composer during the success window, so a second Ctrl+Enter sends nothing', async () => {
     vi.spyOn(window, 'close').mockImplementation(() => {})
     prefill({ text: 'Once.', url: '', title: '' })
