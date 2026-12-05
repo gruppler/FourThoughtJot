@@ -14,8 +14,5 @@ export const legacyExclude = [
   'src/router/**', // T6
   'src/constants/fourthought.js', // T14
   'src/icons.js', // T14
-  'src/stores/index.js', // T6
-  'src-bex/background.js', // T5
-  'src-bex/content-script.js', // T5
-  'src-bex/js/**' // T5
+  'src/stores/index.js' // T6
 ]

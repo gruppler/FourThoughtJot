@@ -14,29 +14,17 @@
       "page": "index.html#/options",
       "open_in_tab": true
     },
-    "permissions": ["storage", "tabs", "activeTab", "contextMenus"],
-    "host_permissions": [
-      "http://127.0.0.1/*",
-      "http://localhost/*",
-      "https://*/*",
-      "http://*/*"
+    "permissions": [
+      "storage",
+      "contextMenus",
+      "activeTab",
+      "scripting",
+      "declarativeNetRequestWithHostAccess"
     ],
-    "web_accessible_resources": [
-      {
-        "resources": ["www/*", "assets/*"],
-        "matches": ["<all_urls>"]
-      }
-    ],
+    "optional_host_permissions": ["https://*/*", "http://*/*"],
     "content_security_policy": {
       "extension_pages": "script-src 'self'; object-src 'self';"
-    },
-    "content_scripts": [
-      {
-        "matches": ["<all_urls>"],
-        "js": ["content-script.js"],
-        "css": ["assets/content.css"]
-      }
-    ]
+    }
   },
   "chrome": {
     "background": {
@@ -46,6 +34,11 @@
   "firefox": {
     "background": {
       "scripts": ["background.js"]
+    },
+    "browser_specific_settings": {
+      "gecko": {
+        "id": "jot@fourthought.invalid"
+      }
     },
     "action": {
       "default_popup": "www/index.html#/popup"

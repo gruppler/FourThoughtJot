@@ -91,8 +91,6 @@ export default configure(function (ctx) {
     },
 
     bex: {
-      contentScripts: ['content-script'],
-
       extendBexManifestJson (manifest) {
         manifest.manifest_version = 3
         return manifest

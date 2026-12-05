@@ -92,6 +92,7 @@ export function installWebExt () {
       })),
       onMessage,
       onInstalled: createEvent(),
+      onStartup: createEvent(),
       openOptionsPage: vi.fn(async () => {})
     },
     storage: {
