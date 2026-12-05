@@ -31,6 +31,8 @@ export function buildOriginRule (nodeOrigin, { extensionId } = {}) {
 
 /**
  * Removes every dynamic rule, then adds the rule for `nodeOrigin` unless it is null.
+ * Rule id 1 is always among the removed ids, so the add cannot collide with
+ * a rule the read missed.
  *
  * @param {object} api the WebExtension API
  * @param {string | null} nodeOrigin
@@ -39,7 +41,7 @@ export function buildOriginRule (nodeOrigin, { extensionId } = {}) {
 export async function applyOriginRule (api, nodeOrigin, options) {
   const existing = await api.declarativeNetRequest.getDynamicRules()
   await api.declarativeNetRequest.updateDynamicRules({
-    removeRuleIds: existing.map((rule) => rule.id),
+    removeRuleIds: [...new Set([RULE_ID, ...existing.map((rule) => rule.id)])],
     addRules: nodeOrigin ? [buildOriginRule(nodeOrigin, options)] : []
   })
 }

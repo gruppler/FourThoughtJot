@@ -30,6 +30,15 @@ export function createRelay (api) {
   // Chromium has no `browser` global and needs the rule limited to the extension's own requests.
   const ruleOptions = () => (typeof globalThis.browser === 'undefined' ? { extensionId: api.runtime.id } : {})
 
+  // Rule updates read then write the dynamic rules, so they run one at a time.
+  // Each step starts after the previous one settles, whether or not it failed.
+  let ruleQueue = Promise.resolve()
+  function queueRuleStep (step) {
+    const run = ruleQueue.catch(() => {}).then(step)
+    ruleQueue = run
+    return run
+  }
+
   async function rhizome (req) {
     const node = await getKV().get(KEYS.nodeUrl)
     if (!node) return permissionError('No home node set')
@@ -47,9 +56,11 @@ export function createRelay (api) {
       return { ok: false, error: { kind: 'validation', message: 'Must be a valid http:// or https:// address' } }
     }
     await getKV().set(KEYS.nodeUrl, origin)
-    const granted = await hasNodePermission(api, origin)
-    await applyOriginRule(api, granted ? origin : null, ruleOptions())
-    return { ok: true, granted }
+    return queueRuleStep(async () => {
+      const granted = await hasNodePermission(api, origin)
+      await applyOriginRule(api, granted ? origin : null, ruleOptions())
+      return { ok: true, granted }
+    })
   }
 
   async function getSelection () {
@@ -67,10 +78,12 @@ export function createRelay (api) {
     return { text: '', url: tab?.url ?? '', title: tab?.title ?? '' }
   }
 
-  async function reapplyRule () {
-    const node = await getKV().get(KEYS.nodeUrl)
-    const granted = Boolean(node) && await hasNodePermission(api, node)
-    await applyOriginRule(api, granted ? node : null, ruleOptions())
+  function reapplyRule () {
+    return queueRuleStep(async () => {
+      const node = await getKV().get(KEYS.nodeUrl)
+      const granted = Boolean(node) && await hasNodePermission(api, node)
+      await applyOriginRule(api, granted ? node : null, ruleOptions())
+    })
   }
 
   return {
@@ -104,10 +117,10 @@ export function createRelay (api) {
       // the popup still reads the prefill when opened manually.
       let opened
       try {
-        opened = api.action.openPopup()
+        opened = api.action.openPopup()?.catch(() => {})
       } catch {}
       await saved
-      await opened?.catch(() => {})
+      await opened
     }
   }
 }

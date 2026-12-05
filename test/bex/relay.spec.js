@@ -165,6 +165,55 @@ describe('host permission', () => {
   })
 })
 
+describe('rule serialization', () => {
+  it('ends with one rule for the new node when onAdded and node.set overlap', async () => {
+    saveNode('https://old.example')
+    grant('https://old.example')
+    const relay = createRelay(fake)
+    await relay.reapplyRule()
+    grant('https://new.example')
+    fake.declarativeNetRequest.getDynamicRules.mockImplementationOnce(() => new Promise((resolve) => {
+      setTimeout(() => resolve(structuredClone(fake.state.dynamicRules)), 5)
+    }))
+    const [, reply] = await Promise.all([
+      relay.reapplyRule(),
+      relay.handle({ type: 'node.set', nodeUrl: 'https://new.example' })
+    ])
+    expect(reply).toEqual({ ok: true, granted: true })
+    expect(fake.state.dynamicRules).toHaveLength(1)
+    expect(fake.state.dynamicRules[0].action.requestHeaders[0].value).toBe('https://new.example')
+  })
+
+  it('runs each rule update only after the previous one settles', async () => {
+    saveNode()
+    grant()
+    const relay = createRelay(fake)
+    let release
+    fake.declarativeNetRequest.getDynamicRules.mockImplementationOnce(() => new Promise((resolve) => { release = () => resolve([]) }))
+    const first = relay.reapplyRule()
+    const second = relay.handle({ type: 'node.set', nodeUrl: NODE })
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(fake.declarativeNetRequest.getDynamicRules).toHaveBeenCalledTimes(1)
+    release()
+    await expect(second).resolves.toEqual({ ok: true, granted: true })
+    await first
+    expect(fake.declarativeNetRequest.getDynamicRules).toHaveBeenCalledTimes(2)
+  })
+
+  it('runs the next step after a failed one, and the failure reaches its caller', async () => {
+    saveNode()
+    grant()
+    const relay = createRelay(fake)
+    fake.declarativeNetRequest.getDynamicRules.mockRejectedValueOnce(new Error('rules unavailable'))
+    const failed = relay.reapplyRule()
+    const next = relay.handle({ type: 'node.set', nodeUrl: NODE })
+    await expect(failed).rejects.toThrow('rules unavailable')
+    await expect(next).resolves.toEqual({ ok: true, granted: true })
+    expect(fake.state.dynamicRules).toHaveLength(1)
+  })
+})
+
 describe('reapplyRule', () => {
   it('installs the rule once permission for the saved node is granted', async () => {
     saveNode()
@@ -311,6 +360,23 @@ describe('onClicked', () => {
     await expect(createRelay(fake).onClicked({ menuItemId: 'jot-stake-selection', selectionText: 'x' }, {}))
       .resolves.toBeUndefined()
     expect(fake.state.storage[KEYS.popupPrefill]).toEqual({ text: 'x', url: '', title: '' })
+  })
+
+  it('rejects with the storage error and leaves no unhandled openPopup rejection', async () => {
+    fake.storage.local.set.mockRejectedValueOnce(new Error('quota exceeded'))
+    // A plain function: vi.fn tracks settled results, which handles the rejection itself.
+    fake.action.openPopup = () => Promise.reject(new Error('openPopup requires a user gesture'))
+    const unhandled = []
+    const record = (reason) => unhandled.push(reason)
+    process.on('unhandledRejection', record)
+    try {
+      await expect(createRelay(fake).onClicked({ menuItemId: 'jot-stake-selection', selectionText: 'x' }, {}))
+        .rejects.toThrow('quota exceeded')
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    } finally {
+      process.off('unhandledRejection', record)
+    }
+    expect(unhandled).toEqual([])
   })
 
   it('keeps the prefill when openPopup throws or is missing', async () => {

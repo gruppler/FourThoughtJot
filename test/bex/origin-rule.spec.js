@@ -45,7 +45,7 @@ describe('applyOriginRule', () => {
     fake.state.dynamicRules = [{ id: 3 }, { id: 7 }]
     await applyOriginRule(fake, NODE)
     expect(fake.declarativeNetRequest.updateDynamicRules).toHaveBeenCalledWith({
-      removeRuleIds: [3, 7],
+      removeRuleIds: [1, 3, 7],
       addRules: [rule()]
     })
     expect(fake.state.dynamicRules).toEqual([rule()])
@@ -62,10 +62,33 @@ describe('applyOriginRule', () => {
     fake.state.dynamicRules = [{ id: 3 }, { id: 7 }]
     await applyOriginRule(fake, null)
     expect(fake.declarativeNetRequest.updateDynamicRules).toHaveBeenCalledWith({
-      removeRuleIds: [3, 7],
+      removeRuleIds: [1, 3, 7],
       addRules: []
     })
     expect(fake.state.dynamicRules).toEqual([])
+  })
+
+  it('always removes rule id 1, once, even with no existing rules', async () => {
+    const fake = installWebExt()
+    await applyOriginRule(fake, NODE)
+    expect(fake.declarativeNetRequest.updateDynamicRules).toHaveBeenLastCalledWith({
+      removeRuleIds: [1],
+      addRules: [rule()]
+    })
+    fake.state.dynamicRules = [{ id: 1 }, { id: 4 }]
+    await applyOriginRule(fake, null)
+    expect(fake.declarativeNetRequest.updateDynamicRules).toHaveBeenLastCalledWith({
+      removeRuleIds: [1, 4],
+      addRules: []
+    })
+  })
+
+  it('adds the rule even when a stale read misses the existing one', async () => {
+    const fake = installWebExt()
+    fake.state.dynamicRules = [rule()]
+    fake.declarativeNetRequest.getDynamicRules.mockResolvedValueOnce([])
+    await applyOriginRule(fake, NODE)
+    expect(fake.state.dynamicRules).toEqual([rule()])
   })
 
   it('can be re-applied without a duplicate id', async () => {
