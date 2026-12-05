@@ -3,9 +3,33 @@ import { http, HttpResponse } from 'msw'
 /** Origin of the fake Rhizome node that the default handlers answer for. */
 export const NODE = 'http://node.test'
 
-const MULTI_SENTENCE = /[.!?]\s+\S/
 const TIERS = ['private', 'local', 'global']
+const TYPES = ['statement', 'reflection', 'prediction', 'question']
 const MAX_DISTILL = 50000
+
+/** Python's `str(sorted(values))`, as Rhizome puts it in its error messages. */
+const pyList = (values) => `[${[...values].sort().map((v) => `'${v}'`).join(', ')}]`
+
+/** Rhizome's `SINGLE_CLAIM_MESSAGE` (rhizome/fourthought_validation.py). */
+export const SINGLE_CLAIM_MESSAGE =
+  'Please split this into separate stakes. Each stake should contain one ' +
+  'sentence that makes one claim. A connection between things can be one claim.'
+
+const PROTECTED_DOT = '\u2024'
+const protect = (match) => match.replaceAll('.', PROTECTED_DOT)
+
+/**
+ * Port of Rhizome's `validate_stake_sentence` boundary check: abbreviations,
+ * initials before a capitalised word, and dots inside words (decimals, URLs)
+ * are not sentence boundaries.
+ */
+export function isMultiClaim (thought) {
+  const text = String(thought).trim()
+    .replace(/\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|e\.g|i\.e)\./gi, protect)
+    .replace(/\b[A-Z]\.(?=\s+[A-Z]\w*\b)/g, protect)
+    .replace(/(?<=\w)\.(?=\w)/g, PROTECTED_DOT)
+  return /[.!?]+["'’”)\]]*\s+\S/.test(text)
+}
 
 function createState () {
   const accounts = [
@@ -161,7 +185,7 @@ const defaults = {
   'GET /api/fourthought/list': ({ request }) => {
     const p = new URL(request.url).searchParams
     const tier = (p.get('tier') || '').toLowerCase()
-    if (tier && !TIERS.includes(tier)) return error(400, `tier must be one of ${JSON.stringify([...TIERS].sort())}`)
+    if (tier && !TIERS.includes(tier)) return error(400, `tier must be one of ${pyList(TIERS)}`)
     const limit = clamp(parseInt(p.get('limit') || '100', 10) || 100, 1, 500)
     const q = (p.get('q') || '').toLowerCase()
     const roots = ['1', 'true', 'yes'].includes((p.get('roots') || '').toLowerCase())
@@ -176,8 +200,7 @@ const defaults = {
         (!q || e.thought.toLowerCase().includes(q)))
       .sort((a, b) => b.id - a.id)
     const cursor = p.get('cursor')
-    const start = cursor ? matches.findIndex((e) => String(e.id) === cursor) + 1 : 0
-    let entries = matches.slice(start, start + limit)
+    let entries = matches.filter((e) => !cursor || e.id < Number(cursor)).slice(0, limit)
     if (p.get('include_reply_counts') === '1') {
       entries = entries.map((e) => ({ ...e, reply_count: rhizome.state.entries.filter((r) => r.reply_to === e.id).length }))
     }
@@ -243,19 +266,23 @@ const defaults = {
     const data = await body(request)
     const thought = String(data.thought || '').trim()
     if (!thought) return error(400, 'thought required')
-    if (MULTI_SENTENCE.test(thought)) return error(400, 'Stake one claim at a time')
+    if (isMultiClaim(thought)) return error(400, SINGLE_CLAIM_MESSAGE)
+    const type = String(data.type || 'statement').trim().toLowerCase()
+    if (!TYPES.includes(type)) return error(400, `type must be one of ${pyList(TYPES)}`)
+    const tier = String(data.tier || 'local').trim().toLowerCase()
+    if (!TIERS.includes(tier)) return error(400, `tier must be one of ${pyList(TIERS)}`)
     if (data.reply_to != null && !data.peer_id && !findEntry(data.reply_to)) {
       return error(400, `thought ${data.reply_to} not found`)
     }
     const entry = {
       id: rhizome.state.nextId++,
       thought,
-      type: data.type || 'statement',
+      type,
       domain: data.domain || 'cognicism',
-      tier: data.tier || 'local',
+      tier,
       verity: clamp(Number(data.verity ?? 0.5), 0, 1),
       valence: clamp(Number(data.valence ?? 0), -1, 1),
-      reply_to: data.reply_to ?? null,
+      reply_to: data.reply_to == null ? null : Number(data.reply_to),
       references: data.references || [],
       speaker_id: acct.speaker.speaker_id,
       username: acct.speaker.display_name,
@@ -294,8 +321,10 @@ const defaults = {
     if (rejected) return rejected
     const thought = String(data.thought || '').trim()
     if (!thought) return error(400, 'thought required')
-    if (MULTI_SENTENCE.test(thought)) return error(400, 'Stake one claim at a time')
-    return HttpResponse.json({ ...rhizome.state.suggestion, ...(data.provided_type ? { type: data.provided_type } : {}) })
+    const providedType = String(data.provided_type || '').trim().toLowerCase()
+    if (providedType && !TYPES.includes(providedType)) return error(400, 'invalid provided thought type')
+    if (isMultiClaim(thought)) return error(400, SINGLE_CLAIM_MESSAGE)
+    return HttpResponse.json({ ...rhizome.state.suggestion, ...(providedType ? { type: providedType } : {}) })
   },
 
   'POST /api/fourthought/distill': async ({ request }) => {
@@ -354,6 +383,9 @@ rhizome.reset = () => {
  * login payload, including `csrf_token`.
  */
 rhizome.signIn = (login_name = 'alice') => {
+  if (!rhizome.state.accounts.some((a) => a.account.login_name === login_name)) {
+    throw new Error(`no seed account ${login_name}`)
+  }
   rhizome.state.session = { login_name, csrf_token: `csrf-${rhizome.state.nextCsrf++}` }
   return payload(currentAccount())
 }

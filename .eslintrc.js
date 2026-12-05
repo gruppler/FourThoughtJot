@@ -13,7 +13,7 @@ module.exports = {
   ignorePatterns: ['/coverage', '/test-results', '/playwright-report'],
   overrides: [
     {
-      files: ['test/**/*.js', 'vitest.config.js'],
+      files: ['test/**/*.js', 'vitest.config.mjs'],
       env: { node: true }
     }
   ],

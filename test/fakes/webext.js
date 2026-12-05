@@ -41,11 +41,13 @@ function pick (store, keys) {
  *   - `menus`: created context menu items
  *   - `tabs`: open tabs (`tabs.create` appends)
  *   - `scriptResult`: the `result` each `scripting.executeScript` frame returns
- *   - `sendMessageResponse`: value `runtime.sendMessage` resolves with when no
- *     `onMessage` listener responds
+ *   - `sendMessageResponse`: value `runtime.sendMessage` resolves with when
+ *     listeners exist but none responds
  *
  * `runtime.sendMessage` dispatches to `runtime.onMessage` listeners and resolves
  * with the first listener's response (a returned promise, or a `sendResponse` call).
+ * Like browsers, it rejects when there is no listener, and when a listener's
+ * returned promise rejects.
  *
  * @returns {object} the fake, with a `state` property and an `uninstall()` method
  */
@@ -68,7 +70,11 @@ export function installWebExt () {
       id: 'fake-extension-id',
       lastError: undefined,
       getURL: vi.fn((path = '') => `chrome-extension://fake-extension-id/${String(path).replace(/^\//, '')}`),
-      sendMessage: vi.fn((message) => new Promise((resolve) => {
+      sendMessage: vi.fn((message) => new Promise((resolve, reject) => {
+        if (!onMessage.listeners.length) {
+          reject(new Error('Could not establish connection. Receiving end does not exist.'))
+          return
+        }
         const sender = { id: 'fake-extension-id' }
         let responded = false
         const sendResponse = (value) => {
@@ -77,7 +83,7 @@ export function installWebExt () {
         for (const fn of onMessage.listeners) {
           const result = fn(message, sender, sendResponse)
           if (result && typeof result.then === 'function') {
-            result.then(sendResponse)
+            result.then(sendResponse, reject)
             return
           }
           if (result === true || responded) return
