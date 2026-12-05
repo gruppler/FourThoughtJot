@@ -481,6 +481,50 @@ describe('session store', () => {
       expect(session.csrfToken).toBe('reader-fresh')
     })
 
+    it('never hands the next session\'s token to a refresh superseded while saving', async () => {
+      const session = useSessionStore()
+      await session.login(...ALICE)
+      const kv = getKV()
+      const realSet = kv.set.bind(kv)
+      let releaseSet = null
+      vi.spyOn(kv, 'set').mockImplementation((key, value) => {
+        if (releaseSet || value?.account?.login_name !== 'alice') return realSet(key, value)
+        return new Promise((resolve) => {
+          releaseSet = () => realSet(key, value).then(resolve)
+        })
+      })
+      const refresh = session.refreshCsrf()
+      await vi.waitFor(() => expect(releaseSet).toBeTypeOf('function'))
+      await session.logout()
+      const reader = await session.login('reader', 'fictional reader password')
+      releaseSet()
+      expect(await refresh).toBeNull()
+      expect(session.status).toBe('authenticated')
+      expect(session.displayName).toBe('Reader')
+      expect(session.csrfToken).toBe(reader.csrf_token)
+      expect(await getKV().get(KEYS.account)).toEqual({ account: reader.account, speaker: reader.speaker })
+    })
+
+    it('rewrites the newer session when an older save lands last', async () => {
+      const session = useSessionStore()
+      const kv = getKV()
+      const realSet = kv.set.bind(kv)
+      let releaseSet = null
+      vi.spyOn(kv, 'set').mockImplementation((key, value) => {
+        if (releaseSet) return realSet(key, value)
+        return new Promise((resolve) => {
+          releaseSet = () => realSet(key, value).then(resolve)
+        })
+      })
+      const alice = session.login(...ALICE)
+      await vi.waitFor(() => expect(releaseSet).toBeTypeOf('function'))
+      await session.logout()
+      releaseSet()
+      await alice
+      expect(session.status).toBe('anonymous')
+      expect(await getKV().get(KEYS.account)).toBeUndefined()
+    })
+
     it('drops a superseded refresh that fails', async () => {
       const session = useSessionStore()
       await session.login(...ALICE)

@@ -257,13 +257,16 @@ describe('createClient: CSRF', () => {
     expect(requests[1].body).toEqual(requests[0].body)
   })
 
-  it('retries without the header when the refresh returns no token', async () => {
+  it.each([null, ''])('throws the original csrf error without resending when the refresh returns %j', async (refreshed) => {
     rhizome.signIn('alice')
-    const { client, requests, refreshCsrf } = setup({ csrf: 'stale', refreshed: null })
+    const { client, requests, refreshCsrf } = setup({ csrf: 'stale', refreshed })
+    const original = new RhizomeError('csrf', { status: 403, message: 'invalid CSRF token' })
     const err = await client.vote({ id: 1, verity: 0.5, valence: 0 }).catch((e) => e)
     expect(refreshCsrf).toHaveBeenCalledTimes(1)
-    expect(requests.map((r) => r.csrf)).toEqual(['stale', null])
-    expect(err).toMatchObject({ kind: 'csrf', status: 403 })
+    expect(requests.map((r) => r.csrf)).toEqual(['stale'])
+    expect(err).toBeInstanceOf(RhizomeError)
+    expect(err).toMatchObject({ kind: original.kind, status: original.status, message: original.message })
+    expect(rhizome.state.votes).toEqual([])
   })
 
   it('throws the second csrf error without refreshing again', async () => {

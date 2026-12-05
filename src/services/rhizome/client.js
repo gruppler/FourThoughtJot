@@ -12,7 +12,8 @@ const clamp = (value, lo, hi) => Math.max(lo, Math.min(hi, value))
  * Writes (any non-GET) send `X-Rhizome-CSRF` from `getCsrf()` when it is a
  * non-empty string. A write rejected with kind `csrf` awaits `refreshCsrf()`
  * once and is retried once with the returned token; the retry's outcome is
- * final.
+ * final. When the refresh yields no token, the write is not resent and the
+ * original `csrf` error is thrown.
  *
  * @param {{
  *   transport: (req: { method: string, path: string, query?: object, body?: any, headers?: object }) => Promise<{ status: number, data: any }>,
@@ -32,12 +33,16 @@ export function createClient ({ transport, getCsrf, refreshCsrf }) {
 
   async function post (path, body) {
     const req = { method: 'POST', path, body }
+    let rejected
     try {
       return await send(req, getCsrf())
     } catch (err) {
       if (err.kind !== 'csrf') throw err
+      rejected = err
     }
-    return send(req, await refreshCsrf())
+    const token = await refreshCsrf()
+    if (!token) throw rejected
+    return send(req, token)
   }
 
   return {

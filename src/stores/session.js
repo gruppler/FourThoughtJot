@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, toRaw } from 'vue'
 import { KEYS, getKV } from 'src/persistence/index.js'
 import { RhizomeError } from 'src/services/rhizome/errors.js'
 import { normalizeNodeUrl } from 'src/services/rhizome/node-url.js'
@@ -17,8 +17,8 @@ const isBex = () => process.env.MODE === 'bex'
  * `authenticated`. `lastError` (`{ kind, message }`) is set when `init()`
  * could not reach the node or read storage (storage failures as kind
  * `server`), and when a `logout()` request failed, so the UI can tell offline
- * or missing host access apart from being logged out. Any answer from the
- * node clears it.
+ * or missing host access apart from being logged out. A successful `init()`,
+ * `login()`, refresh or `logout()` clears it, as does `setNode()`.
  */
 export const useSessionStore = defineStore('session', () => {
   const nodeUrl = ref(isBex() ? null : window.location.origin)
@@ -44,14 +44,30 @@ export const useSessionStore = defineStore('session', () => {
     refreshing = null
   }
 
-  // Persistence is best-effort: a storage failure never fails a session change.
+  /**
+   * Writes `account.value` to `KEYS.account`, or removes the key when it is
+   * null. Best-effort: a storage failure never fails a session change. When
+   * the session changed while the write was out, that write may have landed
+   * after the newer session's, so the newer state is written again.
+   */
+  async function persistAccount () {
+    const started = epoch
+    // Storage can't clone reactive proxies.
+    const value = toRaw(account.value)
+    const kv = getKV()
+    await (value ? kv.set(KEYS.account, value) : kv.remove(KEYS.account)).catch(() => {})
+    if (epoch !== started) await persistAccount()
+  }
+
+  // Callers check `epoch` right before calling: the state is assigned
+  // synchronously, so only the awaited write can outlive the session.
   async function apply (payload) {
     account.value = { account: payload.account, speaker: payload.speaker }
     access.value = payload.access
     csrfToken.value = payload.csrf_token
     status.value = 'authenticated'
     lastError.value = null
-    await getKV().set(KEYS.account, { account: payload.account, speaker: payload.speaker }).catch(() => {})
+    await persistAccount()
   }
 
   async function clear () {
@@ -60,7 +76,7 @@ export const useSessionStore = defineStore('session', () => {
     access.value = null
     csrfToken.value = null
     status.value = 'anonymous'
-    await getKV().remove(KEYS.account).catch(() => {})
+    await persistAccount()
   }
 
   /**
@@ -127,7 +143,7 @@ export const useSessionStore = defineStore('session', () => {
             return null
           }
           await apply(payload)
-          return csrfToken.value
+          return epoch === started ? payload.csrf_token : null
         } catch (err) {
           if (epoch !== started) return null
           if (err.kind !== 'auth') throw err
