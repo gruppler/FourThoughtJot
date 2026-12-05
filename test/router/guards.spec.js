@@ -1,0 +1,160 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
+import { rhizome } from '../msw/handlers.js'
+import { atNodeOrigin, memoryRouter, resetApp } from '../helpers/app.js'
+import createAppRouter, { authGuard } from 'src/router/index.js'
+import routes from 'src/router/routes.js'
+import { watchSessionExpiry } from 'src/router/session-redirect.js'
+import { useSessionStore } from 'src/stores/session.js'
+
+beforeEach(() => atNodeOrigin())
+afterEach(resetApp)
+
+const Stub = { render: () => null }
+const testRoutes = [
+  { path: '/', component: Stub, meta: { auth: true } },
+  { path: '/t/:id', component: Stub, meta: { auth: true } },
+  { path: '/login', component: Stub },
+  { path: '/options', component: Stub }
+]
+
+async function routerWithGuard () {
+  const router = memoryRouter(testRoutes)
+  router.beforeEach(authGuard)
+  return router
+}
+
+describe('authGuard', () => {
+  it('sends an anonymous visitor to login with the full path as next', async () => {
+    const router = await routerWithGuard()
+    await router.push('/t/5?peer=x')
+    expect(router.currentRoute.value.path).toBe('/login')
+    expect(router.currentRoute.value.query).toEqual({ next: '/t/5?peer=x' })
+    // vue-router leaves `/` and `?` unescaped in query values (RFC 3986 allows both).
+    const url = new URL(router.currentRoute.value.fullPath, 'http://app.test')
+    expect(url.searchParams.get('next')).toBe('/t/5?peer=x')
+    expect(router.resolve('/login?next=%2Ft%2F5%3Fpeer%3Dx').query).toEqual({ next: '/t/5?peer=x' })
+  })
+
+  it('lets an authenticated user through', async () => {
+    rhizome.signIn('alice')
+    const router = await routerWithGuard()
+    await router.push('/t/5?peer=x')
+    expect(router.currentRoute.value.fullPath).toBe('/t/5?peer=x')
+  })
+
+  it('lets anyone reach routes without meta.auth', async () => {
+    const router = await routerWithGuard()
+    await router.push('/options')
+    expect(router.currentRoute.value.path).toBe('/options')
+  })
+
+  it('waits for init and returns true or a redirect', async () => {
+    const session = useSessionStore()
+    const allowed = await authGuard({ meta: {}, fullPath: '/options' })
+    expect(allowed).toBe(true)
+    expect(session.status).toBe('anonymous')
+    expect(await authGuard({ meta: { auth: true }, fullPath: '/' })).toEqual({ path: '/login', query: { next: '/' } })
+  })
+})
+
+describe('routes', () => {
+  const find = (path) => routes.find((r) => r.path === path)
+  const child = (path) => find('/').children.find((r) => r.path === path)
+
+  it('nests the app pages in the main layout', () => {
+    expect(find('/').children.map((r) => [r.path, Boolean(r.meta?.auth)])).toEqual([
+      ['', true],
+      ['t/:id', true],
+      ['compose', true],
+      ['settings', true],
+      ['options', false]
+    ])
+  })
+
+  it('keeps login and popup outside the layout, and the catch-all last', () => {
+    expect(find('/login').meta).toBeUndefined()
+    expect(find('/popup').meta).toEqual({ auth: true })
+    expect(routes.at(-1).path).toBe('/:catchAll(.*)*')
+  })
+
+  it('loads every page lazily', async () => {
+    const loaders = [
+      find('/').component, find('/login').component, find('/popup').component, routes.at(-1).component,
+      ...['', 't/:id', 'compose', 'settings', 'options'].map((p) => child(p).component)
+    ]
+    const modules = await Promise.all(loaders.map((load) => load()))
+    expect(modules.map((m) => m.default.name)).toEqual([
+      'MainLayout', 'LoginPage', 'PopupPage', 'Error404',
+      'FeedPage', 'ThreadPage', 'ComposePage', 'SettingsPage', 'OptionsPage'
+    ])
+  })
+})
+
+describe('app router', () => {
+  it('uses history mode outside bex', () => {
+    vi.stubEnv('MODE', 'spa')
+    const router = createAppRouter()
+    expect(router.options.history.base).toBe('')
+    expect(router.options.scrollBehavior()).toEqual({ left: 0, top: 0 })
+  })
+
+  it('uses hash history in bex', () => {
+    vi.stubEnv('MODE', 'bex')
+    const router = createAppRouter()
+    expect(router.options.history.base).toBe('/#')
+  })
+
+  it('guards navigation', async () => {
+    vi.stubEnv('MODE', 'spa')
+    const router = createAppRouter()
+    await router.push('/compose')
+    expect(router.currentRoute.value.path).toBe('/login')
+    expect(router.currentRoute.value.query).toEqual({ next: '/compose' })
+  })
+})
+
+describe('watchSessionExpiry', () => {
+  async function signedInAt (path) {
+    rhizome.signIn('alice')
+    const router = await routerWithGuard()
+    await router.push(path)
+    const session = useSessionStore()
+    const stop = watchSessionExpiry(router, session)
+    return { router, session, stop }
+  }
+
+  it('sends an expired session on an auth route to login, keeping the route', async () => {
+    const { router, session } = await signedInAt('/t/7?peer=p')
+    session.expire()
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/login'))
+    expect(router.currentRoute.value.query).toEqual({ next: '/t/7?peer=p' })
+  })
+
+  it('stays on a public route', async () => {
+    const { router, session } = await signedInAt('/options')
+    session.expire()
+    await nextTick()
+    await nextTick()
+    expect(router.currentRoute.value.path).toBe('/options')
+  })
+
+  it('ignores the first anonymous status from init', async () => {
+    const router = await routerWithGuard()
+    const session = useSessionStore()
+    const replace = vi.spyOn(router, 'replace')
+    watchSessionExpiry(router, session)
+    await session.init()
+    await nextTick()
+    expect(replace).not.toHaveBeenCalled()
+  })
+
+  it('stops watching when asked', async () => {
+    const { router, session, stop } = await signedInAt('/')
+    stop()
+    session.expire()
+    await nextTick()
+    await nextTick()
+    expect(router.currentRoute.value.path).toBe('/')
+  })
+})

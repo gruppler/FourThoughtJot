@@ -1,39 +1,29 @@
-import { route } from "quasar/wrappers";
-import {
-  createRouter,
-  createMemoryHistory,
-  createWebHistory,
-  createWebHashHistory,
-} from "vue-router";
-import routes from "./routes";
+import { route } from 'quasar/wrappers'
+import { createRouter, createWebHashHistory, createWebHistory } from 'vue-router'
+import routes from './routes'
+import { useSessionStore } from 'src/stores/session.js'
 
-/*
- * If not building with SSR mode, you can
- * directly export the Router instantiation;
- *
- * The function below can be async too; either use
- * async/await or return a Promise which resolves
- * with the Router instance.
+/**
+ * Waits for the session to be known, then sends an anonymous visitor of a
+ * `meta.auth` route to `/login`, with the requested route as `next`.
  */
+export async function authGuard (to) {
+  const session = useSessionStore()
+  await session.init()
+  if (to.meta.auth && session.status === 'anonymous') {
+    return { path: '/login', query: { next: to.fullPath } }
+  }
+  return true
+}
 
-export default route(function (/* { store, ssrContext } */) {
-  const createHistory = process.env.SERVER
-    ? createMemoryHistory
-    : process.env.VUE_ROUTER_MODE === "history"
-    ? createWebHistory
-    : createWebHashHistory;
-
-  const Router = createRouter({
+/** Hash history in the extension, whose pages are files; history mode elsewhere. */
+export default route(function () {
+  const createHistory = process.env.MODE === 'bex' ? createWebHashHistory : createWebHistory
+  const router = createRouter({
     scrollBehavior: () => ({ left: 0, top: 0 }),
     routes,
-
-    // Leave this as is and make changes in quasar.conf.js instead!
-    // quasar.conf.js -> build -> vueRouterMode
-    // quasar.conf.js -> build -> publicPath
-    history: createHistory(
-      process.env.MODE === "ssr" ? void 0 : process.env.VUE_ROUTER_BASE
-    ),
-  });
-
-  return Router;
-});
+    history: createHistory(process.env.VUE_ROUTER_BASE)
+  })
+  router.beforeEach(authGuard)
+  return router
+})

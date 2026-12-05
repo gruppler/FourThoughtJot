@@ -1,0 +1,390 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { http, HttpResponse } from 'msw'
+import { NODE, server } from '../msw/server.js'
+import { rhizome } from '../msw/handlers.js'
+import { installWebExt } from '../fakes/webext.js'
+import { atNodeOrigin, resetApp } from '../helpers/app.js'
+import { KEYS, getKV } from 'src/persistence/index.js'
+import { RhizomeError } from 'src/services/rhizome/errors.js'
+import { resetRhizome, useRhizome } from 'src/services/rhizome/index.js'
+import { useSessionStore } from 'src/stores/session.js'
+
+const ALICE = ['alice', 'correct horse battery']
+
+beforeEach(() => atNodeOrigin())
+afterEach(resetApp)
+
+/** Every IndexedDB key and value, so tests can assert what was persisted. */
+async function persisted () {
+  const kv = getKV()
+  const out = {}
+  for (const key of Object.values(KEYS)) {
+    const value = await kv.get(key)
+    if (value !== undefined) out[key] = value
+  }
+  return out
+}
+
+const failWith = (route, status, error) =>
+  server.use(...rhizome({ [route]: () => HttpResponse.json({ error }, { status }) }))
+
+const offline = (route) => server.use(...rhizome({ [route]: () => HttpResponse.error() }))
+
+describe('useRhizome', () => {
+  it('is a singleton until resetRhizome()', () => {
+    const a = useRhizome()
+    expect(useRhizome()).toBe(a)
+    resetRhizome()
+    expect(useRhizome()).not.toBe(a)
+  })
+
+  it('talks to the page origin outside bex mode', async () => {
+    expect(await useRhizome().account()).toEqual({ authenticated: false })
+  })
+
+  it('relays through the background in bex mode', async () => {
+    vi.stubEnv('MODE', 'bex')
+    const fake = installWebExt()
+    fake.runtime.onMessage.addListener(async () => ({ ok: true, res: { status: 200, data: { relayed: true } } }))
+    expect(await useRhizome().account()).toEqual({ relayed: true })
+    expect(fake.runtime.sendMessage).toHaveBeenCalledWith({
+      type: 'rhizome',
+      req: expect.objectContaining({ method: 'GET', path: '/api/account' })
+    })
+  })
+
+  it('prefers chrome when there is no browser global', async () => {
+    vi.stubEnv('MODE', 'bex')
+    const fake = installWebExt()
+    delete globalThis.browser
+    fake.runtime.onMessage.addListener(async () => ({ ok: true, res: { status: 200, data: { via: 'chrome' } } }))
+    expect(await useRhizome().account()).toEqual({ via: 'chrome' })
+  })
+
+  it('sends the session csrf token and refreshes it through the store', async () => {
+    const session = useSessionStore()
+    await session.login(...ALICE)
+    rhizome.state.session.csrf_token = 'rotated'
+    const entry = await useRhizome().stake({ thought: 'One claim.', tier: 'local' })
+    expect(entry.thought).toBe('One claim.')
+    expect(session.csrfToken).toBe('rotated')
+  })
+})
+
+describe('session store', () => {
+  it('starts unknown and empty', () => {
+    const session = useSessionStore()
+    expect(session.status).toBe('unknown')
+    expect(session.account).toBeNull()
+    expect(session.access).toBeNull()
+    expect(session.csrfToken).toBeNull()
+    expect(session.canStake).toBe(false)
+    expect(session.displayName).toBe('')
+    expect(session.lastError).toBeNull()
+  })
+
+  describe('init', () => {
+    it('loads an authenticated account', async () => {
+      const signed = rhizome.signIn('alice')
+      const session = useSessionStore()
+      await session.init()
+      expect(session.status).toBe('authenticated')
+      expect(session.account).toEqual({ account: signed.account, speaker: signed.speaker })
+      expect(session.access).toEqual(signed.access)
+      expect(session.csrfToken).toBe(signed.csrf_token)
+      expect(session.canStake).toBe(true)
+      expect(session.displayName).toBe('Alice')
+      expect(session.nodeUrl).toBe(NODE)
+    })
+
+    it('is anonymous when the node says so', async () => {
+      const session = useSessionStore()
+      await session.init()
+      expect(session.status).toBe('anonymous')
+      expect(session.lastError).toBeNull()
+    })
+
+    it('is anonymous on an auth error', async () => {
+      failWith('GET /api/account', 401, 'authentication required')
+      const session = useSessionStore()
+      await session.init()
+      expect(session.status).toBe('anonymous')
+      expect(session.lastError).toBeNull()
+    })
+
+    it('keeps the persisted display account and reports a network error', async () => {
+      const display = { account: { login_name: 'alice' }, speaker: { display_name: 'Alice' } }
+      await getKV().set(KEYS.account, display)
+      offline('GET /api/account')
+      const session = useSessionStore()
+      await session.init()
+      expect(session.status).toBe('anonymous')
+      expect(session.account).toEqual(display)
+      expect(session.displayName).toBe('Alice')
+      expect(session.lastError).toEqual({ kind: 'network', message: expect.any(String) })
+    })
+
+    it('reports a permission error from the background', async () => {
+      vi.stubEnv('MODE', 'bex')
+      const fake = installWebExt()
+      fake.state.storage[KEYS.nodeUrl] = NODE
+      fake.runtime.onMessage.addListener(async () => ({
+        ok: false,
+        error: { kind: 'permission', status: 0, message: 'Grant access', data: null }
+      }))
+      const session = useSessionStore()
+      await session.init()
+      expect(session.nodeUrl).toBe(NODE)
+      expect(session.status).toBe('anonymous')
+      expect(session.lastError).toEqual({ kind: 'permission', message: 'Grant access' })
+    })
+
+    it('reports a server error without throwing', async () => {
+      failWith('GET /api/account', 500, 'boom')
+      const session = useSessionStore()
+      await session.init()
+      expect(session.status).toBe('anonymous')
+      expect(session.lastError).toEqual({ kind: 'server', message: 'boom' })
+    })
+
+    it('asks the node again after failing to reach it', async () => {
+      offline('GET /api/account')
+      const session = useSessionStore()
+      await session.init()
+      server.resetHandlers()
+      rhizome.signIn('alice')
+      await session.init()
+      expect(session.status).toBe('authenticated')
+      expect(session.lastError).toBeNull()
+    })
+
+    it('clears lastError once the node answers', async () => {
+      offline('GET /api/account')
+      const session = useSessionStore()
+      await session.init()
+      expect(session.lastError).not.toBeNull()
+      server.resetHandlers()
+      await session.login(...ALICE)
+      expect(session.lastError).toBeNull()
+    })
+
+    it('is anonymous in bex mode without a saved node, without a request', async () => {
+      vi.stubEnv('MODE', 'bex')
+      const fake = installWebExt()
+      const session = useSessionStore()
+      await session.init()
+      expect(session.status).toBe('anonymous')
+      expect(session.nodeUrl).toBeNull()
+      expect(fake.runtime.sendMessage).not.toHaveBeenCalled()
+    })
+
+    it('shares one request between concurrent and later calls', async () => {
+      const seen = vi.fn()
+      server.events.on('request:start', seen)
+      const session = useSessionStore()
+      await Promise.all([session.init(), session.init()])
+      await session.init()
+      expect(seen).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('login', () => {
+    it('sets the state and persists only display data', async () => {
+      const session = useSessionStore()
+      const payload = await session.login(...ALICE)
+      expect(payload.authenticated).toBe(true)
+      expect(session.status).toBe('authenticated')
+      expect(session.csrfToken).toBe(payload.csrf_token)
+      expect(session.access).toEqual(payload.access)
+      expect(session.lastError).toBeNull()
+      const stored = await persisted()
+      expect(stored).toEqual({ [KEYS.account]: { account: payload.account, speaker: payload.speaker } })
+      expect(Object.keys(stored).some((k) => /csrf/i.test(k))).toBe(false)
+      expect(JSON.stringify(stored)).not.toContain(payload.csrf_token)
+      expect(JSON.stringify(stored)).not.toContain('correct horse battery')
+    })
+
+    it('throws auth on a wrong password and stays anonymous', async () => {
+      const session = useSessionStore()
+      await session.init()
+      const err = await session.login('alice', 'nope').catch((e) => e)
+      expect(err).toBeInstanceOf(RhizomeError)
+      expect(err.kind).toBe('auth')
+      expect(err.message).toBe('invalid login name or password')
+      expect(session.status).toBe('anonymous')
+      expect(await persisted()).toEqual({})
+    })
+
+    it('throws rateLimited on 429', async () => {
+      failWith('POST /api/account/login', 429, 'too many login attempts; try again later')
+      const session = useSessionStore()
+      await expect(session.login(...ALICE)).rejects.toMatchObject({ kind: 'rateLimited' })
+    })
+
+    it('can stake only with the stake grant', async () => {
+      const session = useSessionStore()
+      await session.login('reader', 'fictional reader password')
+      expect(session.canStake).toBe(false)
+      expect(session.displayName).toBe('Reader')
+    })
+  })
+
+  describe('logout', () => {
+    it('clears the state and the persisted account', async () => {
+      const session = useSessionStore()
+      await session.login(...ALICE)
+      await session.logout()
+      expect(session.status).toBe('anonymous')
+      expect(session.account).toBeNull()
+      expect(session.access).toBeNull()
+      expect(session.csrfToken).toBeNull()
+      expect(rhizome.state.session).toBeNull()
+      expect(await persisted()).toEqual({})
+    })
+
+    it('clears the state even when the request fails', async () => {
+      const session = useSessionStore()
+      await session.login(...ALICE)
+      offline('POST /api/account/logout')
+      await expect(session.logout()).resolves.toBeUndefined()
+      expect(session.status).toBe('anonymous')
+      expect(session.account).toBeNull()
+      expect(await persisted()).toEqual({})
+    })
+  })
+
+  describe('expire', () => {
+    it('drops the credentials but keeps every persisted key', async () => {
+      const session = useSessionStore()
+      await session.login(...ALICE)
+      await getKV().set(KEYS.draft, { thought: 'unsent' })
+      const before = await persisted()
+      session.expire()
+      expect(session.status).toBe('anonymous')
+      expect(session.csrfToken).toBeNull()
+      expect(session.access).toBeNull()
+      expect(await persisted()).toEqual(before)
+    })
+  })
+
+  describe('refreshCsrf', () => {
+    it('fetches the account and returns the new token', async () => {
+      const session = useSessionStore()
+      await session.login(...ALICE)
+      rhizome.state.session.csrf_token = 'fresh'
+      rhizome.state.accounts[0].access.stake = false
+      expect(await session.refreshCsrf()).toBe('fresh')
+      expect(session.csrfToken).toBe('fresh')
+      expect(session.canStake).toBe(false)
+    })
+
+    it('expires and returns null when the session is gone', async () => {
+      const session = useSessionStore()
+      await session.login(...ALICE)
+      rhizome.state.session = null
+      expect(await session.refreshCsrf()).toBeNull()
+      expect(session.status).toBe('anonymous')
+      expect(session.csrfToken).toBeNull()
+    })
+
+    it('shares one request between concurrent callers', async () => {
+      const session = useSessionStore()
+      await session.login(...ALICE)
+      const seen = vi.fn()
+      server.events.on('request:start', seen)
+      const [a, b] = await Promise.all([session.refreshCsrf(), session.refreshCsrf()])
+      expect(a).toBe(b)
+      expect(seen).toHaveBeenCalledTimes(1)
+      await session.refreshCsrf()
+      expect(seen).toHaveBeenCalledTimes(2)
+    })
+  })
+
+  describe('setNode', () => {
+    function bexWithBackground (reply) {
+      vi.stubEnv('MODE', 'bex')
+      const fake = installWebExt()
+      fake.runtime.onMessage.addListener(async (message) => reply(message))
+      return fake
+    }
+
+    it('saves the node, clears the session and resets the client', async () => {
+      const fake = bexWithBackground((message) =>
+        message.type === 'node.set'
+          ? { ok: true, granted: false }
+          : { ok: true, res: { status: 200, data: rhizome.signIn('alice') } })
+      const session = useSessionStore()
+      await session.login(...ALICE)
+      const client = useRhizome()
+      expect(await session.setNode('Node.Example/path')).toEqual({ granted: false })
+      expect(fake.runtime.sendMessage).toHaveBeenCalledWith({ type: 'node.set', nodeUrl: 'Node.Example/path' })
+      expect(session.nodeUrl).toBe('https://node.example')
+      expect(session.status).toBe('anonymous')
+      expect(session.account).toBeNull()
+      expect(session.access).toBeNull()
+      expect(session.csrfToken).toBeNull()
+      expect(useRhizome()).not.toBe(client)
+      expect(fake.permissions.request).not.toHaveBeenCalled()
+    })
+
+    it('makes the next init ask the new node', async () => {
+      const fake = bexWithBackground((message) =>
+        message.type === 'node.set'
+          ? { ok: true, granted: true }
+          : { ok: true, res: { status: 200, data: { authenticated: false } } })
+      fake.state.storage[KEYS.nodeUrl] = NODE
+      const session = useSessionStore()
+      await session.init()
+      await session.setNode('https://other.test')
+      fake.state.storage[KEYS.nodeUrl] = 'https://other.test'
+      await session.init()
+      const relayed = fake.runtime.sendMessage.mock.calls.filter(([m]) => m.type === 'rhizome')
+      expect(relayed).toHaveLength(2)
+      expect(session.nodeUrl).toBe('https://other.test')
+    })
+
+    it('uses chrome when there is no browser global', async () => {
+      const fake = bexWithBackground(() => ({ ok: true, granted: true }))
+      delete globalThis.browser
+      expect(await useSessionStore().setNode('https://node.example')).toEqual({ granted: true })
+      expect(fake.runtime.sendMessage).toHaveBeenCalledTimes(1)
+    })
+
+    it('throws the background error', async () => {
+      bexWithBackground(() => ({ ok: false, error: { kind: 'validation', message: 'Must be a valid http:// or https:// address' } }))
+      const session = useSessionStore()
+      const err = await session.setNode('ftp://x').catch((e) => e)
+      expect(err).toBeInstanceOf(RhizomeError)
+      expect(err).toMatchObject({ kind: 'validation', message: 'Must be a valid http:// or https:// address' })
+      expect(session.nodeUrl).toBeNull()
+    })
+  })
+
+  it('keeps the draft through an auth error, expiry and login (Review Focus 1)', async () => {
+    const draft = { thought: 'Half-written claim', tier: 'local' }
+    const session = useSessionStore()
+    await session.login(...ALICE)
+    await getKV().set(KEYS.draft, draft)
+
+    rhizome.state.session = null
+    const err = await useRhizome().stake({ thought: 'Half-written claim', tier: 'local' }).catch((e) => e)
+    expect(err.kind).toBe('auth')
+    session.expire()
+    await session.login(...ALICE)
+
+    expect(session.status).toBe('authenticated')
+    expect(await getKV().get(KEYS.draft)).toEqual(draft)
+  })
+})
+
+describe('http transport', () => {
+  it('is only reached through the page origin', async () => {
+    let origin
+    server.use(http.get(NODE + '/api/account', ({ request }) => {
+      origin = new URL(request.url).origin
+      return HttpResponse.json({ authenticated: false })
+    }))
+    await useSessionStore().init()
+    expect(origin).toBe(NODE)
+  })
+})

@@ -23,7 +23,7 @@ export default configure(function (ctx) {
         browser: ['es2022', 'firefox115', 'chrome115', 'safari16'],
         node: 'node20'
       },
-      vueRouterMode: 'hash',
+      vueRouterMode: 'history',
       env: envParsed,
 
       vitePlugins: [

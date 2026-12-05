@@ -21,6 +21,7 @@ export default defineConfig({
       { find: 'assets', replacement: root('./src/assets') },
       { find: 'boot', replacement: root('./src/boot') },
       { find: 'stores', replacement: root('./src/stores') },
+      { find: '#q-app/wrappers', replacement: '@quasar/app-vite/wrappers' },
       { find: /^vue$/, replacement: 'vue/dist/vue.runtime.esm-bundler.js' }
     ]
   },
