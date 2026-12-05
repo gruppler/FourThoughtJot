@@ -1,7 +1,9 @@
-/**
- * Kinds: auth, csrf, origin, forbidden, validation, notFound, rateLimited,
- * network, permission, server.
- */
+export const KINDS = Object.freeze([
+  'auth', 'csrf', 'origin', 'forbidden', 'validation',
+  'notFound', 'rateLimited', 'network', 'permission', 'server'
+])
+
+/** `kind` is one of `KINDS`. */
 export class RhizomeError extends Error {
   constructor (kind, { status = 0, message, data = null } = {}) {
     super(message ?? dataMessage(data) ?? `HTTP ${status}`)

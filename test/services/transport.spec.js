@@ -110,9 +110,55 @@ describe('fetchTransport', () => {
   })
 
   it('still fetches where navigator is undefined', async () => {
+    server.use(http.get(NODE + '/x', () => HttpResponse.json({ ok: true })))
     vi.stubGlobal('navigator', undefined)
-    expect(await fetchTransport(NODE)({ method: 'GET', path: '/api/account' })).toEqual({
-      status: 200, data: { authenticated: false }
-    })
+    expect(await fetchTransport(NODE)({ method: 'GET', path: '/x' })).toEqual({ status: 200, data: { ok: true } })
+  })
+
+  it("maps a failed body read to kind:'network'", async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      status: 200,
+      text: () => Promise.reject(new TypeError('aborted'))
+    }))
+    const err = await fetchTransport(NODE)({ method: 'GET', path: '/x' }).catch((e) => e)
+    expect(err).toBeInstanceOf(RhizomeError)
+    expect(err).toMatchObject({ kind: 'network', message: 'aborted' })
+  })
+
+  it("maps a non-Error rejection to kind:'network'", async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue('boom'))
+    const err = await fetchTransport(NODE)({ method: 'GET', path: '/x' }).catch((e) => e)
+    expect(err).toBeInstanceOf(RhizomeError)
+    expect(err).toMatchObject({ kind: 'network', message: 'boom' })
+  })
+
+  it('accepts a null query', async () => {
+    let url
+    server.use(http.get(NODE + '/x', ({ request }) => {
+      url = request.url
+      return HttpResponse.json({})
+    }))
+    await fetchTransport(NODE)({ method: 'GET', path: '/x', query: null })
+    expect(url).toBe(NODE + '/x')
+  })
+
+  it('lets a lowercase content-type override the default', async () => {
+    let type
+    server.use(http.post(NODE + '/x', ({ request }) => {
+      type = request.headers.get('content-type')
+      return HttpResponse.json({})
+    }))
+    await fetchTransport(NODE)({ method: 'POST', path: '/x', body: {}, headers: { 'content-type': 'text/plain' } })
+    expect(type).toBe('text/plain')
+  })
+
+  it('accepts a Headers instance', async () => {
+    let seen
+    server.use(http.post(NODE + '/x', ({ request }) => {
+      seen = { type: request.headers.get('content-type'), csrf: request.headers.get('x-rhizome-csrf') }
+      return HttpResponse.json({})
+    }))
+    await fetchTransport(NODE)({ method: 'POST', path: '/x', body: {}, headers: new Headers({ 'X-Rhizome-CSRF': 'tok' }) })
+    expect(seen).toEqual({ type: 'application/json', csrf: 'tok' })
   })
 })

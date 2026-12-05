@@ -11,30 +11,29 @@ export function fetchTransport (base) {
       throw new RhizomeError('network', { message: 'offline' })
     }
 
-    const init = {
-      method,
-      credentials: 'include',
-      headers: {
-        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-        ...headers
-      }
+    const h = new Headers(headers)
+    const init = { method, credentials: 'include', headers: h }
+    if (body !== undefined) {
+      if (!h.has('content-type')) h.set('content-type', 'application/json')
+      init.body = JSON.stringify(body)
     }
-    if (body !== undefined) init.body = JSON.stringify(body)
 
-    let res
+    let status, text
     try {
-      res = await fetch(base + path + queryString(query), init)
+      const res = await fetch(base + path + queryString(query), init)
+      status = res.status
+      text = await res.text()
     } catch (err) {
-      throw new RhizomeError('network', { message: err.message })
+      throw new RhizomeError('network', { message: err?.message ?? String(err) })
     }
 
-    return { status: res.status, data: parse(await res.text()) }
+    return { status, data: parse(text) }
   }
 }
 
-function queryString (query = {}) {
+function queryString (query) {
   const params = new URLSearchParams()
-  for (const [key, value] of Object.entries(query)) {
+  for (const [key, value] of Object.entries(query ?? {})) {
     if (value !== null && value !== undefined && value !== '') params.append(key, value)
   }
   const encoded = params.toString()
