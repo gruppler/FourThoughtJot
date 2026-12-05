@@ -77,7 +77,7 @@ function createState () {
     peers: [{ node_id: 'peer-1', name: 'Peer One', url: 'https://peer.test' }],
     /** Entries served by `/peers/:node_id/search`, keyed by node_id. */
     peerEntries: {
-      'peer-1': [entry(101, { thought: 'A peer observation.', remote: true, peer_id: 'peer-1', speaker_id: 'spk-peer', username: 'Peer Speaker' })]
+      'peer-1': [entry(101, { stake_id: 'fourthought:stake:peer.test:101', thought: 'A peer observation.', remote: true, peer_id: 'peer-1', speaker_id: 'spk-peer', username: 'Peer Speaker' })]
     },
     suggestion: {
       type: 'statement',

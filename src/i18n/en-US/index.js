@@ -105,6 +105,25 @@ export default {
   Vote: "Vote",
   "Write one concise, independently evaluable thought.": "Write one concise, independently evaluable thought.",
 
+  All: "All",
+  "All domains": "All domains",
+  "All tiers": "All tiers",
+  "All types": "All types",
+  "Account menu": "Account menu",
+  "Load more": "Load more",
+  Mine: "Mine",
+  Navigation: "Navigation",
+  "No thoughts yet": "No thoughts yet",
+  "No thoughts match these filters": "No thoughts match these filters",
+  Reply: "Reply",
+  Replies: "Replies",
+  Search: "Search",
+  Source: "Source",
+  "Could not load the feed": "Could not load the feed",
+  remoteFrom: "Remote · {peer}",
+  offlineStale: "You are offline. These thoughts may be out of date.",
+  offlineEmpty: "You are offline, and no saved feed is available.",
+
   labels: {
     valence: [
       "Very Bad",

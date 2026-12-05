@@ -85,7 +85,7 @@ describe('routes', () => {
     ]
     const modules = await Promise.all(loaders.map((load) => load()))
     expect(modules.map((m) => m.default.name)).toEqual([
-      'MainLayout', 'LoginPage', 'PopupPage', 'Error404',
+      'AppLayout', 'LoginPage', 'PopupPage', 'Error404',
       'FeedPage', 'ThreadPage', 'ComposePage', 'SettingsPage', 'OptionsPage'
     ])
   })

@@ -1,16 +1,110 @@
 <template>
-  <div class="q-pa-md text-h5">{{ t("Feed") }}</div>
+  <q-page class="feed-page q-pa-md column q-gutter-md">
+    <feed-filters :filters="feed.filters" @change="(patch) => feed.setFilters(patch)" />
+
+    <q-banner v-if="feed.offline" data-test="offline" rounded class="bg-warning text-dark" role="status">
+      <template #avatar><q-icon :name="icons.offline" /></template>
+      {{ feed.ids.length ? t("offlineStale") : t("offlineEmpty") }}
+    </q-banner>
+
+    <q-banner v-if="feed.error" data-test="error" rounded class="bg-negative text-white" role="alert">
+      <div class="text-weight-medium">{{ t("Could not load the feed") }}</div>
+      <div>{{ feed.error.message }}</div>
+      <template #action>
+        <q-btn data-test="retry" flat color="white" :label="t('Retry')" @click="feed.retry()" />
+      </template>
+    </q-banner>
+
+    <template v-if="feed.loading && !feed.ids.length">
+      <q-card v-for="n in 3" :key="n" data-test="skeleton" flat bordered class="q-pa-md">
+        <q-skeleton type="text" width="40%" />
+        <q-skeleton type="text" />
+        <q-skeleton type="text" width="70%" />
+      </q-card>
+    </template>
+
+    <thought-card
+      v-for="entry in feed.entries"
+      :key="entry.id"
+      :entry="entry"
+      @open="open"
+      @reply="reply"
+      @vote="vote"
+    />
+
+    <div v-if="showEmpty" data-test="empty" class="text-center text-grey q-pa-lg">
+      {{ filtered ? t("No thoughts match these filters") : t("No thoughts yet") }}
+    </div>
+
+    <div v-if="feed.nextCursor && !feed.loading" class="row justify-center">
+      <q-btn
+        data-test="load-more"
+        flat
+        color="primary"
+        :label="t('Load more')"
+        :loading="feed.loadingMore"
+        @click="feed.loadMore()"
+      />
+    </div>
+  </q-page>
 </template>
 
 <script>
-import { defineComponent } from "vue";
+import { computed, defineComponent, onMounted } from "vue";
 import { useI18n } from "vue-i18n";
+import { useRouter } from "vue-router";
+import { DEFAULT_FILTERS, useFeedStore } from "stores/feed";
+import { useComposerStore } from "stores/composer";
+import FeedFilters from "components/FeedFilters.vue";
+import ThoughtCard from "components/ThoughtCard.vue";
+import ICONS from "src/icons.js";
 
+/**
+ * The browse page: filters, the thought list with paging, and the loading,
+ * empty, error and offline states. Opening a card goes to its thread, with
+ * `?peer=` for a peer's thought; Vote opens the thread with `?vote=1`.
+ */
 export default defineComponent({
   name: "FeedPage",
+  components: { FeedFilters, ThoughtCard },
   setup() {
     const { t } = useI18n();
-    return { t };
+    const router = useRouter();
+    const feed = useFeedStore();
+    const composer = useComposerStore();
+
+    const filtered = computed(() =>
+      Object.keys(DEFAULT_FILTERS).some((key) => feed.filters[key] !== DEFAULT_FILTERS[key])
+    );
+    const showEmpty = computed(
+      () => !feed.loading && !feed.ids.length && !feed.error && !feed.offline
+    );
+
+    const thread = (entry, extra = {}) => ({
+      path: `/t/${encodeURIComponent(entry.id)}`,
+      query: { ...(entry.remote ? { peer: entry.peer_id } : {}), ...extra },
+    });
+
+    const open = (entry) => router.push(thread(entry));
+    const vote = (entry) => router.push(thread(entry, { vote: "1" }));
+    const reply = (entry) => {
+      composer.setReplyTarget(entry);
+      return router.push("/compose");
+    };
+
+    onMounted(() => {
+      feed.loadPeers();
+      feed.load();
+    });
+
+    return { t, icons: ICONS, feed, filtered, showEmpty, open, vote, reply };
   },
 });
 </script>
+
+<style scoped>
+.feed-page {
+  max-width: 720px;
+  margin: 0 auto;
+}
+</style>

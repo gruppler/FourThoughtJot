@@ -1,7 +1,7 @@
 <template>
-  <div class="compose-page q-pa-md">
+  <q-page class="compose-page q-pa-md">
     <thought-composer @staked="staked" @queued="staked" />
-  </div>
+  </q-page>
 </template>
 
 <script>

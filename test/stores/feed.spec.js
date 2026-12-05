@@ -1,0 +1,523 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { isProxy } from 'vue'
+import { HttpResponse } from 'msw'
+import { server } from '../msw/server.js'
+import { rhizome } from '../msw/handlers.js'
+import { atNodeOrigin, resetApp } from '../helpers/app.js'
+import { KEYS, getKV } from 'src/persistence/index.js'
+import { useRhizome } from 'src/services/rhizome/index.js'
+import { RhizomeError } from 'src/services/rhizome/errors.js'
+import { useSessionStore } from 'src/stores/session.js'
+import { DEFAULT_FILTERS, useFeedStore } from 'src/stores/feed.js'
+
+beforeEach(() => atNodeOrigin())
+afterEach(resetApp)
+
+async function signedIn () {
+  rhizome.signIn('alice')
+  await useSessionStore().init()
+  return useFeedStore()
+}
+
+/** Every request whose path is `path`, as the parsed URL. */
+function requestsTo (path) {
+  const seen = []
+  server.events.on('request:start', ({ request }) => {
+    const url = new URL(request.url)
+    if (url.pathname === path) seen.push(url)
+  })
+  return seen
+}
+
+const params = (url) => Object.fromEntries(url.searchParams)
+
+const fail = (route, status, error) =>
+  server.use(...rhizome({ [route]: () => HttpResponse.json({ error }, { status }) }))
+
+const offline = (route) => server.use(...rhizome({ [route]: () => HttpResponse.error() }))
+
+describe('useFeedStore', () => {
+  it('starts empty with the default filters', () => {
+    const feed = useFeedStore()
+    expect(feed.filters).toEqual({ q: '', type: '', domain: '', tier: '', source: 'all' })
+    expect(DEFAULT_FILTERS).toEqual(feed.filters)
+    expect(feed.entries).toEqual([])
+    expect(feed.nextCursor).toBeNull()
+    expect(feed.loading).toBe(false)
+    expect(feed.offline).toBe(false)
+    expect(feed.error).toBeNull()
+    expect(feed.peers).toEqual([])
+  })
+
+  describe('load', () => {
+    it('loads root thoughts with reply counts and keeps the cursor', async () => {
+      const feed = await signedIn()
+      const seen = requestsTo('/api/fourthought/list')
+      await feed.load()
+      expect(params(seen[0])).toEqual({ roots: '1', include_reply_counts: '1', include_origin: '1' })
+      expect(feed.ids).toEqual([3, 1])
+      expect(feed.byId[1]).toMatchObject({ thought: 'The river is rising.', reply_count: 1 })
+      expect(feed.entries.map((e) => e.id)).toEqual([3, 1])
+      expect(feed.nextCursor).toBe('1')
+      expect(feed.loading).toBe(false)
+    })
+
+    it('is loading while the request is out', async () => {
+      const feed = await signedIn()
+      const done = feed.load()
+      expect(feed.loading).toBe(true)
+      await done
+      expect(feed.loading).toBe(false)
+    })
+
+    it('applies only the latest of overlapping loads', async () => {
+      const feed = await signedIn()
+      const releases = []
+      vi.spyOn(useRhizome(), 'list').mockImplementation(() => new Promise((resolve) => releases.push(resolve)))
+      const first = feed.load()
+      const second = feed.load()
+      releases[1]({ entries: [{ id: 9 }], next_cursor: 'b' })
+      await second
+      releases[0]({ entries: [{ id: 8 }], next_cursor: 'a' })
+      await first
+      expect(feed.ids).toEqual([9])
+      expect(feed.nextCursor).toBe('b')
+      expect(feed.loading).toBe(false)
+    })
+
+    it('drops a superseded failure', async () => {
+      const feed = await signedIn()
+      const calls = []
+      vi.spyOn(useRhizome(), 'list').mockImplementation(() => new Promise((resolve, reject) => calls.push({ resolve, reject })))
+      const first = feed.load()
+      const second = feed.load()
+      calls[1].resolve({ entries: [{ id: 9 }], next_cursor: null })
+      await second
+      calls[0].reject(new RhizomeError('server', { message: 'late' }))
+      await first
+      expect(feed.error).toBeNull()
+      expect(feed.ids).toEqual([9])
+    })
+
+    it('saves the default first page as plain data', async () => {
+      const feed = await signedIn()
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-05T10:00:00Z') })
+      await feed.load()
+      const saved = await getKV().get(KEYS.feedLastPage)
+      expect(isProxy(saved)).toBe(false)
+      expect(saved).toEqual({
+        filters: DEFAULT_FILTERS,
+        entries: feed.entries.map((e) => ({ ...e })),
+        nextCursor: '1',
+        savedAt: '2026-12-05T10:00:00.000Z'
+      })
+    })
+
+    it('does not save a filtered page', async () => {
+      const feed = await signedIn()
+      await feed.setFilters({ type: 'question' })
+      expect(await getKV().get(KEYS.feedLastPage)).toBeUndefined()
+    })
+
+    it('still shows the page when saving fails', async () => {
+      const feed = await signedIn()
+      vi.spyOn(getKV(), 'set').mockRejectedValue(new Error('full'))
+      await feed.load()
+      expect(feed.ids).toEqual([3, 1])
+    })
+
+    it('treats a page without a cursor as the last', async () => {
+      const feed = await signedIn()
+      vi.spyOn(useRhizome(), 'list').mockResolvedValue({ entries: [] })
+      await feed.load()
+      expect(feed.nextCursor).toBeNull()
+    })
+
+    it('expires the session on auth', async () => {
+      const feed = await signedIn()
+      fail('GET /api/fourthought/list', 401, 'log in')
+      await feed.load()
+      expect(useSessionStore().status).toBe('anonymous')
+      expect(feed.error).toBeNull()
+      expect(feed.loading).toBe(false)
+    })
+
+    it('reports other errors', async () => {
+      const feed = await signedIn()
+      fail('GET /api/fourthought/list', 400, 'tier must be one of')
+      await feed.load()
+      expect(feed.error).toEqual({ kind: 'validation', message: 'tier must be one of' })
+      expect(feed.offline).toBe(false)
+    })
+
+    it('clears the error and offline state on success', async () => {
+      const feed = await signedIn()
+      fail('GET /api/fourthought/list', 500, 'boom')
+      await feed.load()
+      expect(feed.error).not.toBeNull()
+      server.resetHandlers()
+      feed.offline = true
+      await feed.load()
+      expect(feed.error).toBeNull()
+      expect(feed.offline).toBe(false)
+    })
+
+    describe('offline', () => {
+      it('shows the saved page', async () => {
+        const feed = await signedIn()
+        await feed.load()
+        offline('GET /api/fourthought/list')
+        await feed.setFilters({ q: 'nothing matches this' })
+        expect(feed.offline).toBe(true)
+        expect(feed.ids).toEqual([3, 1])
+        expect(feed.byId[3]).toMatchObject({ thought: 'Will it flood the town?' })
+        expect(feed.nextCursor).toBeNull()
+        expect(feed.error).toBeNull()
+      })
+
+      it('shows nothing when no page was saved', async () => {
+        const feed = await signedIn()
+        offline('GET /api/fourthought/list')
+        await feed.load()
+        expect(feed.offline).toBe(true)
+        expect(feed.ids).toEqual([])
+      })
+
+      it('shows nothing when storage cannot be read', async () => {
+        const feed = await signedIn()
+        offline('GET /api/fourthought/list')
+        vi.spyOn(getKV(), 'get').mockRejectedValue(new Error('broken'))
+        await feed.load()
+        expect(feed.offline).toBe(true)
+        expect(feed.ids).toEqual([])
+      })
+
+      it('ignores a saved page that a newer load superseded', async () => {
+        const feed = await signedIn()
+        await getKV().set(KEYS.feedLastPage, { entries: [{ id: 7 }], nextCursor: null })
+        let release
+        vi.spyOn(getKV(), 'get').mockImplementation(() => new Promise((resolve) => { release = resolve }))
+        const list = vi.spyOn(useRhizome(), 'list')
+        list.mockRejectedValueOnce(new RhizomeError('network', { message: 'offline' }))
+        const first = feed.load()
+        await vi.waitFor(() => expect(release).toBeTypeOf('function'))
+        await feed.load()
+        release({ entries: [{ id: 7 }], nextCursor: null })
+        await first
+        expect(feed.offline).toBe(false)
+        expect(feed.ids).toEqual([3, 1])
+      })
+    })
+  })
+
+  describe('setFilters', () => {
+    it('resets the list and cursor, then loads with the new filters', async () => {
+      const feed = await signedIn()
+      await feed.load()
+      const seen = requestsTo('/api/fourthought/list')
+      const done = feed.setFilters({ q: 'river', tier: 'local' })
+      expect(feed.ids).toEqual([])
+      expect(feed.nextCursor).toBeNull()
+      await done
+      expect(feed.filters).toEqual({ ...DEFAULT_FILTERS, q: 'river', tier: 'local' })
+      expect(params(seen[0])).toEqual({ q: 'river', tier: 'local', roots: '1', include_reply_counts: '1', include_origin: '1' })
+      expect(feed.ids).toEqual([1])
+    })
+
+    it('sends type and domain and drops cleared filters', async () => {
+      const feed = await signedIn()
+      await feed.setFilters({ type: 'question', domain: 'cognicism' })
+      const seen = requestsTo('/api/fourthought/list')
+      await feed.setFilters({ type: '' })
+      expect(params(seen[0])).toEqual({ domain: 'cognicism', roots: '1', include_reply_counts: '1', include_origin: '1' })
+    })
+
+    it('sends speaker_id for mine', async () => {
+      const feed = await signedIn()
+      const seen = requestsTo('/api/fourthought/list')
+      await feed.setFilters({ source: 'mine' })
+      expect(params(seen[0])).toMatchObject({ speaker_id: 'spk-alice', roots: '1' })
+      expect(feed.ids).toEqual([1])
+    })
+
+    describe('peer source', () => {
+      const PEER = 'rhizome:peer'
+      const stakeId = 'fourthought:stake:peer.test:abc'
+
+      function seedPeer () {
+        rhizome.state.peers = [{ node_id: PEER, name: 'Colon Peer', url: 'https://peer.test' }]
+        rhizome.state.peerEntries = { [PEER]: [{ stake_id: stakeId, thought: 'Over there.', type: 'statement', speaker_id: 'spk-far' }] }
+      }
+
+      it('searches the peer and marks its entries remote', async () => {
+        seedPeer()
+        server.use(...rhizome({
+          'GET /api/rhizome/v1/peers/:node_id/search': ({ request, params: p }) => {
+            const query = Object.fromEntries(new URL(request.url).searchParams)
+            return HttpResponse.json({
+              entries: rhizome.state.peerEntries[p.node_id],
+              next_cursor: 'opaque==',
+              reply_counts: { [stakeId]: 2 },
+              local_names: { [stakeId]: 'Far Speaker' },
+              echoed: query
+            })
+          }
+        }))
+        const seen = []
+        server.events.on('request:start', ({ request }) => seen.push(request.url))
+        const feed = await signedIn()
+        await feed.setFilters({ source: { peer: PEER }, q: 'over' })
+        const url = seen.find((u) => u.includes('/peers/'))
+        expect(url).toContain('/api/rhizome/v1/peers/rhizome%3Apeer/search')
+        expect(params(new URL(url))).toEqual({ q: 'over', include_reply_counts: '1' })
+        expect(feed.ids).toEqual([stakeId])
+        expect(feed.byId[stakeId]).toEqual({
+          stake_id: stakeId,
+          thought: 'Over there.',
+          type: 'statement',
+          speaker_id: 'spk-far',
+          id: stakeId,
+          remote: true,
+          peer_id: PEER,
+          reply_count: 2,
+          local_username: 'Far Speaker'
+        })
+        expect(feed.nextCursor).toBe('opaque==')
+      })
+
+      it('defaults the reply count to 0', async () => {
+        seedPeer()
+        const feed = await signedIn()
+        await feed.setFilters({ source: { peer: PEER } })
+        expect(feed.byId[stakeId]).toMatchObject({ reply_count: 0, local_username: undefined })
+      })
+
+      it.each([
+        [404, 'peer is not approved', 'notFound'],
+        [403, 'admin surface disabled', 'forbidden'],
+        [502, 'peer unreachable', 'server']
+      ])('reports %i and keeps the source', async (status, message, kind) => {
+        const feed = await signedIn()
+        fail('GET /api/rhizome/v1/peers/:node_id/search', status, message)
+        const lists = requestsTo('/api/fourthought/list')
+        await feed.setFilters({ source: { peer: 'peer-1' } })
+        expect(feed.error).toEqual({ kind, message })
+        expect(feed.filters.source).toEqual({ peer: 'peer-1' })
+        expect(feed.ids).toEqual([])
+        expect(lists).toEqual([])
+      })
+
+      it('does not save a peer page', async () => {
+        const feed = await signedIn()
+        await feed.setFilters({ source: { peer: 'peer-1' } })
+        expect(feed.ids).toEqual(['fourthought:stake:peer.test:101'])
+        expect(await getKV().get(KEYS.feedLastPage)).toBeUndefined()
+      })
+    })
+  })
+
+  describe('loadMore', () => {
+    it('sends the cursor unchanged and appends new entries only', async () => {
+      const feed = await signedIn()
+      await feed.setFilters({ q: 'i' })
+      expect(feed.ids).toEqual([3, 1])
+      feed.nextCursor = 'cursor/with+base64=='
+      const list = vi.spyOn(useRhizome(), 'list').mockResolvedValue({
+        entries: [{ id: 1, thought: 'dup' }, { id: 7, thought: 'Older.' }],
+        next_cursor: 'next=='
+      })
+      await feed.loadMore()
+      expect(list).toHaveBeenCalledWith({ q: 'i', roots: 1, cursor: 'cursor/with+base64==' })
+      expect(feed.ids).toEqual([3, 1, 7])
+      expect(feed.byId[1].thought).toBe('The river is rising.')
+      expect(feed.nextCursor).toBe('next==')
+    })
+
+
+    it('reaches the end through the fake node', async () => {
+      const feed = await signedIn()
+      await feed.load()
+      const seen = requestsTo('/api/fourthought/list')
+      await feed.loadMore()
+      expect(params(seen[0])).toMatchObject({ cursor: '1', roots: '1' })
+      expect(feed.ids).toEqual([3, 1])
+      expect(feed.nextCursor).toBeNull()
+    })
+
+    it('does nothing without a cursor', async () => {
+      const feed = await signedIn()
+      const list = vi.spyOn(useRhizome(), 'list')
+      await feed.loadMore()
+      expect(list).not.toHaveBeenCalled()
+    })
+
+    it('does nothing while a load runs', async () => {
+      const feed = await signedIn()
+      await feed.load()
+      const pending = feed.load()
+      const list = vi.spyOn(useRhizome(), 'list')
+      await feed.loadMore()
+      expect(list).not.toHaveBeenCalled()
+      await pending
+    })
+
+    it('runs one at a time', async () => {
+      const feed = await signedIn()
+      await feed.load()
+      const list = vi.spyOn(useRhizome(), 'list')
+      const first = feed.loadMore()
+      expect(feed.loadingMore).toBe(true)
+      await feed.loadMore()
+      await first
+      expect(list).toHaveBeenCalledTimes(1)
+      expect(feed.loadingMore).toBe(false)
+    })
+
+    it('pages a peer source', async () => {
+      const feed = await signedIn()
+      await feed.setFilters({ source: { peer: 'peer-1' } })
+      feed.nextCursor = 'p2'
+      const search = vi.spyOn(useRhizome(), 'peerSearch').mockResolvedValue({ entries: [{ stake_id: 's2' }] })
+      await feed.loadMore()
+      expect(search).toHaveBeenCalledWith('peer-1', { include_reply_counts: 1, cursor: 'p2' })
+      expect(feed.ids).toEqual(['fourthought:stake:peer.test:101', 's2'])
+      expect(feed.nextCursor).toBeNull()
+    })
+
+    it('keeps the entries and reports an error', async () => {
+      const feed = await signedIn()
+      await feed.load()
+      fail('GET /api/fourthought/list', 500, 'boom')
+      await feed.loadMore()
+      expect(feed.ids).toEqual([3, 1])
+      expect(feed.nextCursor).toBe('1')
+      expect(feed.error).toEqual({ kind: 'server', message: 'boom' })
+      expect(feed.loadingMore).toBe(false)
+    })
+
+    it('expires the session on auth', async () => {
+      const feed = await signedIn()
+      await feed.load()
+      fail('GET /api/fourthought/list', 401, 'log in')
+      await feed.loadMore()
+      expect(useSessionStore().status).toBe('anonymous')
+      expect(feed.error).toBeNull()
+    })
+
+    it('drops a page that a new load superseded', async () => {
+      const feed = await signedIn()
+      await feed.load()
+      let release
+      vi.spyOn(useRhizome(), 'list')
+        .mockImplementationOnce(() => new Promise((resolve) => { release = resolve }))
+      const more = feed.loadMore()
+      const fresh = feed.setFilters({ q: 'river' })
+      release({ entries: [{ id: 42 }], next_cursor: 'x' })
+      await Promise.all([more, fresh])
+      expect(feed.ids).toEqual([1])
+    })
+
+    it('drops a failure that a new load superseded', async () => {
+      const feed = await signedIn()
+      await feed.load()
+      let reject
+      vi.spyOn(useRhizome(), 'list')
+        .mockImplementationOnce(() => new Promise((resolve, no) => { reject = no }))
+      const more = feed.loadMore()
+      const fresh = feed.load()
+      reject(new RhizomeError('server', { message: 'late' }))
+      await Promise.all([more, fresh])
+      expect(feed.error).toBeNull()
+    })
+  })
+
+  describe('retry', () => {
+    it('reloads the first page after a failed load', async () => {
+      const feed = await signedIn()
+      fail('GET /api/fourthought/list', 500, 'boom')
+      await feed.load()
+      server.resetHandlers()
+      const seen = requestsTo('/api/fourthought/list')
+      await feed.retry()
+      expect(params(seen[0])).not.toHaveProperty('cursor')
+      expect(feed.ids).toEqual([3, 1])
+      expect(feed.error).toBeNull()
+    })
+
+    it('fetches the next page again after a failed loadMore', async () => {
+      const feed = await signedIn()
+      await feed.load()
+      fail('GET /api/fourthought/list', 500, 'boom')
+      await feed.loadMore()
+      server.resetHandlers()
+      const seen = requestsTo('/api/fourthought/list')
+      await feed.retry()
+      expect(params(seen[0])).toMatchObject({ cursor: '1' })
+      expect(feed.ids).toEqual([3, 1])
+      expect(feed.error).toBeNull()
+      expect(feed.nextCursor).toBeNull()
+    })
+
+    it('reloads after a failed loadMore that a load superseded', async () => {
+      const feed = await signedIn()
+      await feed.load()
+      fail('GET /api/fourthought/list', 500, 'boom')
+      await feed.loadMore()
+      await feed.load()
+      expect(feed.error).toEqual({ kind: 'server', message: 'boom' })
+      server.resetHandlers()
+      const seen = requestsTo('/api/fourthought/list')
+      await feed.retry()
+      expect(params(seen[0])).not.toHaveProperty('cursor')
+    })
+  })
+
+  describe('upsert', () => {
+    it('replaces an entry in place', async () => {
+      const feed = await signedIn()
+      await feed.load()
+      feed.upsert({ id: 1, thought: 'Edited.' })
+      expect(feed.ids).toEqual([3, 1])
+      expect(feed.byId[1]).toEqual({ id: 1, thought: 'Edited.' })
+    })
+
+    it('prepends a new entry', async () => {
+      const feed = await signedIn()
+      await feed.load()
+      feed.upsert({ id: 10, thought: 'New.' })
+      expect(feed.ids).toEqual([10, 3, 1])
+    })
+  })
+
+  describe('loadPeers', () => {
+    it('stores the peers', async () => {
+      const feed = await signedIn()
+      await feed.loadPeers()
+      expect(feed.peers).toEqual([{ node_id: 'peer-1', name: 'Peer One', url: 'https://peer.test' }])
+    })
+
+    it('treats a missing list as none', async () => {
+      const feed = await signedIn()
+      vi.spyOn(useRhizome(), 'peers').mockResolvedValue({})
+      await feed.loadPeers()
+      expect(feed.peers).toEqual([])
+    })
+
+    it.each([[403, 'admin surface disabled'], [404, 'not found'], [500, 'boom']])('has none on %i', async (status, message) => {
+      const feed = await signedIn()
+      feed.peers = [{ node_id: 'old' }]
+      fail('GET /api/rhizome/v1/peers', status, message)
+      await feed.loadPeers()
+      expect(feed.peers).toEqual([])
+      expect(feed.error).toBeNull()
+      expect(useSessionStore().status).toBe('authenticated')
+    })
+
+    it('expires the session on auth', async () => {
+      const feed = await signedIn()
+      fail('GET /api/rhizome/v1/peers', 401, 'log in')
+      await feed.loadPeers()
+      expect(useSessionStore().status).toBe('anonymous')
+    })
+  })
+})

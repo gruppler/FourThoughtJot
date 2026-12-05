@@ -1,7 +1,7 @@
 const routes = [
   {
     path: '/',
-    component: () => import('layouts/MainLayout.vue'),
+    component: () => import('layouts/AppLayout.vue'),
     children: [
       { path: '', component: () => import('pages/FeedPage.vue'), meta: { auth: true } },
       { path: 't/:id', component: () => import('pages/ThreadPage.vue'), meta: { auth: true } },

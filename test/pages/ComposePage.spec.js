@@ -33,6 +33,11 @@ async function mountCompose (path, beforeMount = () => {}) {
 }
 
 describe('ComposePage', () => {
+  it('is a q-page', async () => {
+    const { wrapper } = await mountCompose('/compose')
+    expect(wrapper.find('.q-page').exists()).toBe(true)
+  })
+
   it('prefills from the query, then drops those keys from the URL', async () => {
     const { router } = await mountCompose(`/compose?text=Hello%20there&ref=${encodeURIComponent(NODE + '/t/2')}&reply=1&keep=y#h`)
     await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/compose?keep=y#h'))

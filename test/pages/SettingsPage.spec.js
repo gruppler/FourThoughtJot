@@ -42,6 +42,7 @@ const selects = (wrapper) => wrapper.findAllComponents(QSelect)
 describe('SettingsPage', () => {
   it('shows the account and the node', async () => {
     const { wrapper } = await mountSettings()
+    expect(wrapper.find('.q-page').exists()).toBe(true)
     const account = wrapper.find('[data-test="account"]')
     expect(account.text()).toContain('Alice')
     expect(account.text()).toContain(NODE)
@@ -98,7 +99,7 @@ describe('SettingsPage', () => {
     expect(tier.props('modelValue')).toBe('global')
   })
 
-  it('shows the outbox list and badge', async () => {
+  it('shows the outbox list, leaving the badge to the layout', async () => {
     const outbox = useOutboxStore()
     outbox.items = [{
       clientId: 'c1',
@@ -116,7 +117,7 @@ describe('SettingsPage', () => {
     expect(slot.findComponent(OutboxList).exists()).toBe(true)
     expect(slot.text()).toContain('Outbox')
     expect(slot.text()).toContain('Waiting.')
-    expect(wrapper.findComponent(OutboxBadge).text()).toBe('1')
+    expect(wrapper.findComponent(OutboxBadge).exists()).toBe(false)
   })
 
   it('logs out and goes to login', async () => {

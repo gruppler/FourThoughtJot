@@ -7,7 +7,6 @@ import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../helpers/app.js
 import { RhizomeError } from 'src/services/rhizome/errors.js'
 import { useSessionStore } from 'src/stores/session.js'
 import LoginPage, { safeNext } from 'src/pages/LoginPage.vue'
-import FeedPage from 'src/pages/FeedPage.vue'
 import ThreadPage from 'src/pages/ThreadPage.vue'
 
 installQuasarPlugin()
@@ -127,11 +126,8 @@ describe('safeNext', () => {
 })
 
 describe('placeholder pages', () => {
-  it.each([
-    [FeedPage, 'Feed'],
-    [ThreadPage, 'Thread']
-  ])('%#: renders its title', (Page, title) => {
-    const wrapper = mount(Page, { global: { plugins: plugins() } })
-    expect(wrapper.text()).toBe(title)
+  it('ThreadPage renders its title', () => {
+    const wrapper = mount(ThreadPage, { global: { plugins: plugins() } })
+    expect(wrapper.text()).toBe('Thread')
   })
 })

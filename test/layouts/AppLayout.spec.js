@@ -1,0 +1,147 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { h } from 'vue'
+import { RouterView } from 'vue-router'
+import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
+import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
+import { QDrawer, QFooter, QRouteTab, QTooltip } from 'quasar'
+import { HttpResponse } from 'msw'
+import { server } from '../msw/server.js'
+import { rhizome } from '../msw/handlers.js'
+import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../helpers/app.js'
+import { useSessionStore } from 'src/stores/session.js'
+import { useOutboxStore } from 'src/stores/outbox.js'
+import AppLayout from 'src/layouts/AppLayout.vue'
+import OutboxBadge from 'src/components/OutboxBadge.vue'
+
+installQuasarPlugin()
+
+beforeEach(() => atNodeOrigin())
+enableAutoUnmount(afterEach)
+afterEach(resetApp)
+
+const Page = (name) => ({ name, render: () => h('p', { class: name }, name) })
+
+async function mountLayout ({ wide = false } = {}) {
+  rhizome.signIn('alice')
+  await useSessionStore().init()
+  const router = memoryRouter([
+    {
+      path: '/',
+      component: AppLayout,
+      children: [
+        { path: '', component: Page('feed') },
+        { path: 'compose', component: Page('compose') },
+        { path: 'settings', component: Page('settings') }
+      ]
+    },
+    { path: '/login', component: Page('login') }
+  ])
+  await router.push('/')
+  const wrapper = mount({ render: () => h(RouterView) }, {
+    attachTo: document.body,
+    global: { plugins: plugins(router) }
+  })
+  wrapper.findComponent(AppLayout).vm.$q.screen.gt.sm = wide
+  await flushPromises()
+  return { router, wrapper }
+}
+
+const find = (wrapper, name) => wrapper.find(`[data-test="${name}"]`)
+
+async function openMenu (wrapper) {
+  await find(wrapper, 'account').trigger('click')
+  await flushPromises()
+  return (name) => document.body.querySelector(`[data-test="${name}"]`)
+}
+
+describe('AppLayout', () => {
+  it('shows the title, the outbox badge and the routed page', async () => {
+    useOutboxStore().items = [{ clientId: 'c', kind: 'vote', payload: {}, queuedAt: '', attempts: 0, lastError: null, state: 'queued', speakerId: 'spk-alice', nodeUrl: 'http://node.test' }]
+    const { wrapper } = await mountLayout()
+    expect(wrapper.find('.q-header').text()).toContain('FourThought Jot')
+    expect(wrapper.find('.q-header').findComponent(OutboxBadge).text()).toBe('1')
+    expect(wrapper.find('.q-page-container .feed').exists()).toBe(true)
+  })
+
+  it('uses bottom tabs on narrow screens', async () => {
+    const { router, wrapper } = await mountLayout()
+    expect(wrapper.findComponent(QDrawer).exists()).toBe(false)
+    const footer = wrapper.findComponent(QFooter)
+    const tabs = footer.findAllComponents(QRouteTab)
+    expect(tabs.map((tab) => [tab.props('to'), tab.text()])).toEqual([
+      ['/', 'Feed'],
+      ['/compose', 'Compose'],
+      ['/settings', 'Settings']
+    ])
+    await tabs[1].trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/compose')
+  })
+
+  it('uses a mini side rail on wide screens', async () => {
+    const { router, wrapper } = await mountLayout({ wide: true })
+    expect(wrapper.findComponent(QFooter).exists()).toBe(false)
+    const drawer = wrapper.findComponent(QDrawer)
+    expect(drawer.props('mini')).toBe(true)
+    const items = drawer.findAll('[data-test="rail-item"]')
+    expect(items.map((item) => item.text())).toEqual(['Feed', 'Compose', 'Settings'])
+    await items[2].trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/settings')
+  })
+
+  it('names each rail item in a tooltip', async () => {
+    const { wrapper } = await mountLayout({ wide: true })
+    wrapper.findAllComponents(QTooltip)[1].vm.show()
+    await vi.waitFor(() => expect(document.body.querySelector('.q-tooltip')?.textContent).toBe('Compose'))
+  })
+
+  it('follows a change of screen width', async () => {
+    const { wrapper } = await mountLayout()
+    wrapper.findComponent(AppLayout).vm.$q.screen.gt.sm = true
+    await flushPromises()
+    expect(wrapper.findComponent(QFooter).exists()).toBe(false)
+    expect(wrapper.findComponent(QDrawer).exists()).toBe(true)
+  })
+
+  it('shows the account name in a menu that opens Settings', async () => {
+    const { router, wrapper } = await mountLayout()
+    expect(find(wrapper, 'account').attributes('aria-label')).toBe('Account menu')
+    const menu = await openMenu(wrapper)
+    expect(menu('account-name').textContent).toBe('Alice')
+    menu('menu-settings').click()
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/settings')
+  })
+
+  it('logs out once and goes to login', async () => {
+    const { router, wrapper } = await mountLayout()
+    const logout = vi.spyOn(useSessionStore(), 'logout')
+    const menu = await openMenu(wrapper)
+    menu('menu-logout').click()
+    menu('menu-logout')?.click()
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/login'))
+    expect(logout).toHaveBeenCalledTimes(1)
+    expect(router.currentRoute.value.query).toEqual({})
+  })
+
+  it('tells login when only the local session ended', async () => {
+    const { router, wrapper } = await mountLayout()
+    server.use(...rhizome({ 'POST /api/account/logout': () => HttpResponse.error() }))
+    const menu = await openMenu(wrapper)
+    menu('menu-logout').click()
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/login'))
+    expect(router.currentRoute.value.query).toEqual({ notice: 'local-logout' })
+  })
+
+  it('sends no notice when the node had already ended the session', async () => {
+    const { router, wrapper } = await mountLayout()
+    server.use(...rhizome({
+      'POST /api/account/logout': () => HttpResponse.json({ error: 'not logged in' }, { status: 401 })
+    }))
+    const menu = await openMenu(wrapper)
+    menu('menu-logout').click()
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/login'))
+    expect(router.currentRoute.value.query).toEqual({})
+  })
+})
