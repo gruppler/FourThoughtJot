@@ -1,16 +1,57 @@
 <template>
-  <div class="q-pa-md text-h5">{{ t("Compose") }}</div>
+  <div class="compose-page q-pa-md">
+    <thought-composer @staked="staked" />
+  </div>
 </template>
 
 <script>
-import { defineComponent } from "vue";
-import { useI18n } from "vue-i18n";
+import { defineComponent, onMounted } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { useComposerStore, parseReference } from "stores/composer";
+import { useSessionStore } from "stores/session";
+import ThoughtComposer from "components/ThoughtComposer.vue";
 
+const PREFILL_KEYS = ["text", "ref", "reply"];
+
+const first = (value) => (Array.isArray(value) ? value[0] : value);
+
+/**
+ * The composer page. `?text`, `?ref` (a thought id or thread URL) and
+ * `?reply` (a thought id) prefill the draft once, then leave the URL so a
+ * reload does not apply them again.
+ */
 export default defineComponent({
   name: "ComposePage",
+  components: { ThoughtComposer },
   setup() {
-    const { t } = useI18n();
-    return { t };
+    const route = useRoute();
+    const router = useRouter();
+    const composer = useComposerStore();
+    const session = useSessionStore();
+
+    onMounted(async () => {
+      const query = route.query;
+      if (!PREFILL_KEYS.some((key) => key in query)) return;
+      await composer.load();
+      const text = first(query.text);
+      if (text) composer.update({ thought: text });
+      const ref = parseReference(first(query.ref), session.nodeUrl);
+      if (ref !== null) composer.addReference({ id: ref });
+      const reply = parseReference(first(query.reply), session.nodeUrl);
+      if (reply !== null) composer.setReplyTarget({ id: reply });
+      const rest = Object.fromEntries(Object.entries(query).filter(([key]) => !PREFILL_KEYS.includes(key)));
+      await router.replace({ path: route.path, query: rest, hash: route.hash });
+    });
+
+    const staked = () => router.push("/");
+
+    return { staked };
   },
 });
 </script>
+
+<style scoped>
+.compose-page {
+  max-width: 600px;
+}
+</style>

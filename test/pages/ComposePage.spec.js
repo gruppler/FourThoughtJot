@@ -1,0 +1,78 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { h } from 'vue'
+import { RouterView } from 'vue-router'
+import { mount, flushPromises } from '@vue/test-utils'
+import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
+import { NODE } from '../msw/server.js'
+import { rhizome } from '../msw/handlers.js'
+import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../helpers/app.js'
+import { useSessionStore } from 'src/stores/session.js'
+import { useComposerStore } from 'src/stores/composer.js'
+import ComposePage from 'src/pages/ComposePage.vue'
+import ThoughtComposer from 'src/components/ThoughtComposer.vue'
+
+installQuasarPlugin()
+
+beforeEach(() => atNodeOrigin())
+afterEach(resetApp)
+
+const Feed = { name: 'Feed', render: () => null }
+
+async function mountCompose (path, beforeMount = () => {}) {
+  rhizome.signIn('alice')
+  await useSessionStore().init()
+  const router = memoryRouter([
+    { path: '/', component: Feed },
+    { path: '/compose', component: ComposePage }
+  ])
+  await router.push(path)
+  beforeMount(router)
+  const wrapper = mount({ render: () => h(RouterView) }, { global: { plugins: plugins(router) } })
+  await flushPromises()
+  return { router, wrapper }
+}
+
+describe('ComposePage', () => {
+  it('prefills from the query, then drops those keys from the URL', async () => {
+    const { router } = await mountCompose(`/compose?text=Hello%20there&ref=${encodeURIComponent(NODE + '/t/2')}&reply=1&keep=y#h`)
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/compose?keep=y#h'))
+    const composer = useComposerStore()
+    expect(composer.draft).toMatchObject({ thought: 'Hello there', reply_to: 1, peer_id: null })
+    expect(composer.draft.references.map((r) => r.id)).toEqual([2])
+    expect(composer.replyTarget).toMatchObject({ id: 1 })
+    expect(router.currentRoute.value.fullPath).toBe('/compose?keep=y#h')
+  })
+
+  it('takes the first of repeated keys and ignores invalid ids', async () => {
+    const { router } = await mountCompose('/compose?text=A&text=B&ref=https%3A%2F%2Fexample.com&reply=nope')
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/compose'))
+    const composer = useComposerStore()
+    expect(composer.draft).toMatchObject({ thought: 'A', reply_to: null, references: [] })
+    expect(router.currentRoute.value.fullPath).toBe('/compose')
+  })
+
+  it('keeps the draft text when the query has none', async () => {
+    rhizome.signIn('alice')
+    const composer = useComposerStore()
+    await composer.load()
+    composer.update({ thought: 'Unsent.' })
+    const { router } = await mountCompose('/compose?ref=3')
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/compose'))
+    expect(composer.draft.thought).toBe('Unsent.')
+    expect(composer.draft.references.map((r) => r.id)).toEqual([3])
+    expect(router.currentRoute.value.fullPath).toBe('/compose')
+  })
+
+  it('leaves the URL alone without prefill keys', async () => {
+    let replace
+    const { router } = await mountCompose('/compose?keep=y', (r) => { replace = vi.spyOn(r, 'replace') })
+    expect(replace).not.toHaveBeenCalled()
+    expect(router.currentRoute.value.fullPath).toBe('/compose?keep=y')
+  })
+
+  it('goes to the feed after staking', async () => {
+    const { router, wrapper } = await mountCompose('/compose')
+    wrapper.findComponent(ThoughtComposer).vm.$emit('staked', { id: 4 })
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/'))
+  })
+})

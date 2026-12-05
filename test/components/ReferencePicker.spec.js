@@ -1,0 +1,96 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
+import { NODE } from '../msw/server.js'
+import { rhizome } from '../msw/handlers.js'
+import { atNodeOrigin, plugins, resetApp } from '../helpers/app.js'
+import { useRhizome } from 'src/services/rhizome/index.js'
+import { useSessionStore } from 'src/stores/session.js'
+import { useComposerStore } from 'src/stores/composer.js'
+import ReferencePicker from 'src/components/ReferencePicker.vue'
+
+installQuasarPlugin()
+
+beforeEach(() => atNodeOrigin())
+afterEach(resetApp)
+
+async function mountPicker () {
+  rhizome.signIn('alice')
+  await useSessionStore().init()
+  await useComposerStore().load()
+  const wrapper = mount(ReferencePicker, { global: { plugins: plugins() } })
+  await flushPromises()
+  return wrapper
+}
+
+const find = (wrapper, name) => wrapper.find(`[data-test="${name}"]`)
+const chips = (wrapper) => wrapper.findAll('[data-test="reference"] .reference-label')
+const removeIcons = (wrapper) => wrapper.findAll('[data-test="reference"] .q-chip__icon--remove')
+
+async function paste (wrapper, text, how = 'click') {
+  await find(wrapper, 'reference-input').setValue(text)
+  if (how === 'click') await find(wrapper, 'reference-add').trigger('click')
+  else await find(wrapper, 'reference-input').trigger('keydown', { key: 'Enter' })
+  await flushPromises()
+}
+
+describe('ReferencePicker', () => {
+  it('adds a pasted id and shows its preview', async () => {
+    const wrapper = await mountPicker()
+    const reference = vi.spyOn(useRhizome(), 'reference')
+    await paste(wrapper, '1')
+    await vi.waitFor(() => expect(chips(wrapper)[0].text()).toContain('The river is rising.'))
+    expect(useComposerStore().draft.references).toEqual([{ id: 1, preview: 'The river is rising.' }])
+    expect(reference).toHaveBeenCalledWith(1, undefined)
+    expect(find(wrapper, 'reference-input').element.value).toBe('')
+  })
+
+  it('adds a thread URL on Enter', async () => {
+    const wrapper = await mountPicker()
+    await paste(wrapper, `${NODE}/t/2?x=1`, 'enter')
+    await vi.waitFor(() => expect(chips(wrapper)[0].text()).toContain('It rose a metre overnight.'))
+    expect(useComposerStore().draft.references[0].id).toBe(2)
+  })
+
+  it('keeps an unavailable reference and says so', async () => {
+    const wrapper = await mountPicker()
+    await paste(wrapper, '999')
+    await vi.waitFor(() => expect(chips(wrapper)[0].text()).toContain('Reference unavailable'))
+    expect(chips(wrapper)[0].text()).toContain('#999')
+    expect(useComposerStore().draft.references).toEqual([{ id: 999 }])
+  })
+
+  it('shows the bare id while the preview loads', async () => {
+    const wrapper = await mountPicker()
+    vi.spyOn(useRhizome(), 'reference').mockReturnValue(new Promise(() => {}))
+    await paste(wrapper, 'fourthought:stake:node.test:7')
+    expect(chips(wrapper)[0].text()).toBe('#fourthought:stake:node.test:7')
+  })
+
+  it('rejects any other URL and adds nothing', async () => {
+    const wrapper = await mountPicker()
+    await paste(wrapper, 'https://example.com/article')
+    expect(wrapper.text()).toContain('Not a thought reference')
+    expect(useComposerStore().draft.references).toEqual([])
+    await paste(wrapper, '3')
+    expect(wrapper.text()).not.toContain('Not a thought reference')
+  })
+
+  it('removes a reference', async () => {
+    const wrapper = await mountPicker()
+    useComposerStore().addReference({ id: 1, preview: 'Known.' })
+    await flushPromises()
+    await removeIcons(wrapper)[0].trigger('click')
+    expect(useComposerStore().draft.references).toEqual([])
+  })
+
+  it('does not re-request a reference it already asked for', async () => {
+    const wrapper = await mountPicker()
+    const reference = vi.spyOn(useRhizome(), 'reference')
+    await paste(wrapper, '999')
+    await vi.waitFor(() => expect(chips(wrapper)[0].text()).toContain('Reference unavailable'))
+    useComposerStore().addReference({ id: 3 })
+    await vi.waitFor(() => expect(chips(wrapper)[1].text()).toContain('Will it flood the town?'))
+    expect(reference.mock.calls.map(([id]) => id)).toEqual([999, 3])
+  })
+})

@@ -1,0 +1,610 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { HttpResponse } from 'msw'
+import { NODE, server } from '../msw/server.js'
+import { rhizome, SINGLE_CLAIM_MESSAGE } from '../msw/handlers.js'
+import { atNodeOrigin, resetApp } from '../helpers/app.js'
+import { KEYS, getKV } from 'src/persistence/index.js'
+import { RhizomeError } from 'src/services/rhizome/errors.js'
+import { useRhizome } from 'src/services/rhizome/index.js'
+import { useSessionStore } from 'src/stores/session.js'
+import { useSettingsStore } from 'src/stores/settings.js'
+import { parseReference, stakePayload, threadId, useComposerStore } from 'src/stores/composer.js'
+
+beforeEach(() => atNodeOrigin())
+afterEach(resetApp)
+
+const DEFAULTS = {
+  thought: '',
+  type: 'statement',
+  domain: 'cognicism',
+  verity: 0.5,
+  valence: 0,
+  tier: 'local',
+  reply_to: null,
+  peer_id: null,
+  references: [],
+  iris_assessment_receipt: null
+}
+
+async function signedIn () {
+  rhizome.signIn('alice')
+  await useSessionStore().init()
+  const composer = useComposerStore()
+  await composer.load()
+  return composer
+}
+
+/** Records the JSON body of every request to `path`. */
+function bodiesOf (path) {
+  const bodies = []
+  server.events.on('request:start', async ({ request }) => {
+    if (new URL(request.url).pathname === path) bodies.push(await request.clone().json())
+  })
+  return bodies
+}
+
+const fail = (route, status, error) =>
+  server.use(...rhizome({ [route]: () => HttpResponse.json({ error }, { status }) }))
+
+const persistTimers = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+describe('stakePayload', () => {
+  const base = { ...DEFAULTS, thought: '  The river is rising.  ' }
+
+  it('maps a draft to the stake body', () => {
+    expect(stakePayload({ ...base, references: [{ id: 3, preview: 'x' }, { id: 'fourthought:stake:a' }] })).toEqual({
+      thought: 'The river is rising.',
+      type: 'statement',
+      domain: 'cognicism',
+      verity: 0.5,
+      valence: 0,
+      tier: 'local',
+      reply_to: null,
+      references: [3, 'fourthought:stake:a']
+    })
+  })
+
+  it('sends verity 0.5 for a question', () => {
+    expect(stakePayload({ ...base, type: 'question', verity: 0.9 }).verity).toBe(0.5)
+  })
+
+  it('clamps verity and valence', () => {
+    expect(stakePayload({ ...base, verity: 1.4, valence: -3 })).toMatchObject({ verity: 1, valence: -1 })
+    expect(stakePayload({ ...base, verity: -0.2, valence: 2 })).toMatchObject({ verity: 0, valence: 1 })
+  })
+
+  it('falls back to the defaults for values that are not numbers', () => {
+    expect(stakePayload({ ...base, verity: 'x', valence: undefined })).toMatchObject({ verity: 0.5, valence: 0 })
+  })
+
+  it('normalizes the domain', () => {
+    expect(stakePayload({ ...base, domain: ' General ' }).domain).toBe('cognicism')
+  })
+
+  it('includes peer_id only when set', () => {
+    expect(stakePayload(base)).not.toHaveProperty('peer_id')
+    expect(stakePayload({ ...base, reply_to: 'x', peer_id: 'rhizome:peer' })).toMatchObject({ reply_to: 'x', peer_id: 'rhizome:peer' })
+  })
+
+  it('includes the receipt only when it is a non-empty string', () => {
+    expect(stakePayload({ ...base, iris_assessment_receipt: '' })).not.toHaveProperty('iris_assessment_receipt')
+    expect(stakePayload({ ...base, iris_assessment_receipt: 7 })).not.toHaveProperty('iris_assessment_receipt')
+    expect(stakePayload({ ...base, iris_assessment_receipt: 'r' }).iris_assessment_receipt).toBe('r')
+  })
+
+  it('tolerates a draft without thought, reply or references', () => {
+    expect(stakePayload({ type: 'statement', domain: 'art', tier: 'global' })).toMatchObject({
+      thought: '',
+      reply_to: null,
+      references: []
+    })
+  })
+})
+
+describe('parseReference', () => {
+  it.each([
+    ['42', 42],
+    [' 7 ', 7],
+    ['fourthought:stake:node.test:5', 'fourthought:stake:node.test:5'],
+    [`${NODE}/t/12`, 12],
+    [`${NODE}/t/12?peer=x`, 12],
+    [`${NODE}/t/12#top`, 12],
+    [`${NODE}/t/fourthought%3Astake%3Aabc`, 'fourthought:stake:abc']
+  ])('%s → %j', (input, id) => {
+    expect(parseReference(input, NODE)).toBe(id)
+  })
+
+  it.each([
+    '0', '-3', '1.5', 'abc', '', undefined, null,
+    'https://example.com/article',
+    'https://other.test/t/12',
+    `${NODE}/t/`,
+    `${NODE}/t/abc`,
+    `${NODE}/t/%E0%A4%A`,
+    `${NODE}/feed`
+  ])('rejects %j', (input) => {
+    expect(parseReference(input, NODE)).toBeNull()
+  })
+
+  it('accepts only ids without a node', () => {
+    expect(parseReference(`${NODE}/t/12`, null)).toBeNull()
+    expect(parseReference('12', null)).toBe(12)
+  })
+
+  it('threadId reads only thread URLs', () => {
+    expect(threadId(`${NODE}/t/9`, NODE)).toBe(9)
+    expect(threadId('9', NODE)).toBeNull()
+    expect(threadId(undefined, NODE)).toBeNull()
+  })
+})
+
+describe('useComposerStore', () => {
+  describe('load', () => {
+    it('starts from the settings defaults', async () => {
+      await useSettingsStore().setDefaults({ tier: 'global', domain: 'art' })
+      setActivePinia(createPinia())
+      const composer = useComposerStore()
+      await composer.load()
+      expect(composer.draft).toEqual({ ...DEFAULTS, tier: 'global', domain: 'art' })
+      expect(composer.mode).toBe('single')
+      expect(composer.multi).toEqual([])
+      expect(composer.fieldErrors).toEqual({})
+    })
+
+    it('merges valid stored fields and ignores invalid ones', async () => {
+      await getKV().set(KEYS.draft, {
+        thought: 'Saved thought.',
+        type: 'oracle',
+        domain: 'health',
+        verity: 3,
+        valence: -0.5,
+        tier: 'secret',
+        reply_to: 'fourthought:stake:x',
+        peer_id: 'rhizome:peer',
+        references: [{ id: 4 }, { id: 'nope' }, null, { id: 'fourthought:stake:y' }],
+        iris_assessment_receipt: 'r-1'
+      })
+      const composer = useComposerStore()
+      await composer.load()
+      expect(composer.draft).toEqual({
+        ...DEFAULTS,
+        thought: 'Saved thought.',
+        domain: 'health',
+        valence: -0.5,
+        reply_to: 'fourthought:stake:x',
+        peer_id: 'rhizome:peer',
+        references: [{ id: 4 }, { id: 'fourthought:stake:y' }],
+        iris_assessment_receipt: 'r-1'
+      })
+      expect(composer.replyTarget).toEqual({ id: 'fourthought:stake:x', thought: '', speaker: '' })
+    })
+
+    it('ignores wrong field types', async () => {
+      await getKV().set(KEYS.draft, {
+        thought: 5, verity: 'high', reply_to: 0, peer_id: '', references: 'x', iris_assessment_receipt: 3
+      })
+      const composer = useComposerStore()
+      await composer.load()
+      expect(composer.draft).toEqual(DEFAULTS)
+      expect(composer.replyTarget).toBeNull()
+    })
+
+    it('ignores a stored value that is not an object', async () => {
+      await getKV().set(KEYS.draft, 'junk')
+      const composer = useComposerStore()
+      await composer.load()
+      expect(composer.draft).toEqual(DEFAULTS)
+    })
+
+    it('is single-flight', async () => {
+      const get = vi.spyOn(getKV(), 'get')
+      const composer = useComposerStore()
+      await Promise.all([composer.load(), composer.load()])
+      await composer.load()
+      expect(get.mock.calls.filter(([key]) => key === KEYS.draft)).toHaveLength(1)
+    })
+
+    it('keeps defaults and tries again after a storage failure', async () => {
+      const composer = useComposerStore()
+      const kv = getKV()
+      const original = kv.get.bind(kv)
+      const get = vi.spyOn(kv, 'get')
+        .mockImplementation((key) => (key === KEYS.draft ? Promise.reject(new Error('disk')) : original(key)))
+      await composer.load()
+      expect(composer.draft).toEqual(DEFAULTS)
+      get.mockRestore()
+      await getKV().set(KEYS.draft, { thought: 'Later.' })
+      await composer.load()
+      expect(composer.draft.thought).toBe('Later.')
+    })
+
+    it('keeps fields changed while the read is out', async () => {
+      await getKV().set(KEYS.draft, { thought: 'Stored.', valence: 0.5 })
+      const composer = useComposerStore()
+      const loading = composer.load()
+      composer.update({ thought: 'Typed.' })
+      await loading
+      expect(composer.draft).toMatchObject({ thought: 'Typed.', valence: 0.5 })
+    })
+  })
+
+  describe('update', () => {
+    it('applies at once and persists a plain object after 500 ms', async () => {
+      const composer = useComposerStore()
+      await composer.load()
+      persistTimers()
+      composer.update({ thought: 'A' })
+      composer.update({ thought: 'AB', references: [{ id: 1 }] })
+      expect(composer.draft.thought).toBe('AB')
+      await vi.advanceTimersByTimeAsync(499)
+      expect(await getKV().get(KEYS.draft)).toBeUndefined()
+      await vi.advanceTimersByTimeAsync(1)
+      await vi.waitFor(async () => {
+        expect(await getKV().get(KEYS.draft)).toEqual({ ...DEFAULTS, thought: 'AB', references: [{ id: 1 }] })
+      })
+    })
+
+    it('ignores a storage failure', async () => {
+      const composer = useComposerStore()
+      await composer.load()
+      const set = vi.spyOn(getKV(), 'set').mockRejectedValue(new Error('full'))
+      persistTimers()
+      composer.update({ thought: 'A' })
+      await vi.advanceTimersByTimeAsync(500)
+      expect(set).toHaveBeenCalled()
+    })
+
+    it('clears the receipt and the thought error when the thought changes', async () => {
+      const composer = useComposerStore()
+      await composer.load()
+      composer.update({ thought: 'A', iris_assessment_receipt: 'r' })
+      expect(composer.draft.iris_assessment_receipt).toBe('r')
+      composer.fieldErrors = { thought: 'bad', form: 'kept' }
+      composer.update({ valence: 0.3 })
+      expect(composer.draft.iris_assessment_receipt).toBe('r')
+      composer.update({ thought: 'A' })
+      expect(composer.draft.iris_assessment_receipt).toBe('r')
+      expect(composer.fieldErrors).toEqual({ thought: 'bad', form: 'kept' })
+      composer.update({ thought: 'B' })
+      expect(composer.draft.iris_assessment_receipt).toBeNull()
+      expect(composer.fieldErrors).toEqual({ form: 'kept' })
+    })
+  })
+
+  describe('references', () => {
+    it('adds once per id and removes', async () => {
+      const composer = useComposerStore()
+      await composer.load()
+      composer.addReference({ id: 3 })
+      composer.addReference({ id: 3 })
+      composer.addReference({ id: 'fourthought:stake:a', peer_id: 'p' })
+      expect(composer.draft.references).toEqual([{ id: 3 }, { id: 'fourthought:stake:a', peer_id: 'p' }])
+      composer.removeReference(3)
+      expect(composer.draft.references).toEqual([{ id: 'fourthought:stake:a', peer_id: 'p' }])
+    })
+  })
+
+  describe('setReplyTarget', () => {
+    it('targets a local entry and keeps display data', async () => {
+      const composer = useComposerStore()
+      await composer.load()
+      composer.setReplyTarget({ id: 1, thought: 'The river is rising.', username: 'Alice', peer_id: 'ignored' })
+      expect(composer.draft).toMatchObject({ reply_to: 1, peer_id: null })
+      expect(composer.replyTarget).toEqual({ id: 1, thought: 'The river is rising.', speaker: 'Alice' })
+      composer.setReplyTarget(null)
+      expect(composer.draft).toMatchObject({ reply_to: null, peer_id: null })
+      expect(composer.replyTarget).toBeNull()
+    })
+
+    it('keeps peer_id null for a remote entry without one', async () => {
+      const composer = useComposerStore()
+      await composer.load()
+      composer.setReplyTarget({ id: 'x', remote: true })
+      expect(composer.draft).toMatchObject({ reply_to: 'x', peer_id: null })
+    })
+  })
+
+  describe('reset', () => {
+    it('restores the defaults, drops a pending persist and removes the stored draft', async () => {
+      const composer = useComposerStore()
+      await composer.load()
+      await getKV().set(KEYS.draft, { thought: 'old' })
+      composer.setReplyTarget({ id: 1 })
+      persistTimers()
+      composer.update({ thought: 'pending' })
+      composer.fieldErrors = { form: 'x' }
+      await composer.reset()
+      await vi.advanceTimersByTimeAsync(1000)
+      vi.useRealTimers()
+      expect(composer.draft).toEqual(DEFAULTS)
+      expect(composer.replyTarget).toBeNull()
+      expect(composer.fieldErrors).toEqual({})
+      expect(await getKV().get(KEYS.draft)).toBeUndefined()
+    })
+
+    it('ignores a storage failure', async () => {
+      const composer = useComposerStore()
+      vi.spyOn(getKV(), 'remove').mockRejectedValue(new Error('x'))
+      await expect(composer.reset()).resolves.toBeUndefined()
+    })
+  })
+
+  describe('stakeOne', () => {
+    it('stakes the draft, resets it and clears the stored draft', async () => {
+      const composer = await signedIn()
+      const bodies = bodiesOf('/api/fourthought/stake')
+      composer.update({ thought: 'The dam held.', valence: 0.4, references: [{ id: 1 }] })
+      await getKV().set(KEYS.draft, { thought: 'The dam held.' })
+      const entry = await composer.stakeOne()
+      expect(entry).toMatchObject({ id: 4, thought: 'The dam held.', references: [1] })
+      expect(bodies).toEqual([{
+        thought: 'The dam held.', type: 'statement', domain: 'cognicism', verity: 0.5,
+        valence: 0.4, tier: 'local', reply_to: null, references: [1]
+      }])
+      expect(composer.draft).toEqual(DEFAULTS)
+      expect(composer.staking).toBe(false)
+      expect(await getKV().get(KEYS.draft)).toBeUndefined()
+    })
+
+    it('stakes a given draft without touching the composer draft', async () => {
+      const composer = await signedIn()
+      composer.update({ thought: 'Mine.' })
+      const entry = await composer.stakeOne({ ...DEFAULTS, thought: 'Other.' })
+      expect(entry.thought).toBe('Other.')
+      expect(composer.draft.thought).toBe('Mine.')
+    })
+
+    it('stakes once while a stake is out', async () => {
+      const composer = await signedIn()
+      composer.update({ thought: 'Once.' })
+      const first = composer.stakeOne()
+      expect(composer.staking).toBe(true)
+      expect(await composer.stakeOne()).toBeNull()
+      await first
+      expect(rhizome.state.entries.filter((e) => e.thought === 'Once.')).toHaveLength(1)
+    })
+
+    it('Review Focus 2: shows a multi-claim rejection on the thought and keeps the draft', async () => {
+      const composer = await signedIn()
+      const bodies = bodiesOf('/api/fourthought/stake')
+      const thought = 'The river rose. The town flooded.'
+      composer.update({ thought })
+      expect(await composer.stakeOne()).toBeNull()
+      expect(composer.fieldErrors).toEqual({ thought: SINGLE_CLAIM_MESSAGE })
+      expect(composer.draft.thought).toBe(thought)
+      expect(composer.staking).toBe(false)
+      await vi.waitFor(() => expect(bodies).toHaveLength(1))
+    })
+
+    it('shows forbidden on the form', async () => {
+      const composer = await signedIn()
+      fail('POST /api/fourthought/stake', 403, 'staking is not enabled for this account')
+      composer.update({ thought: 'No access.' })
+      await composer.stakeOne()
+      expect(composer.fieldErrors).toEqual({ form: 'staking is not enabled for this account' })
+      expect(composer.draft.thought).toBe('No access.')
+    })
+
+    it('Review Focus 1: an auth error expires the session and keeps the draft', async () => {
+      const composer = await signedIn()
+      const session = useSessionStore()
+      const expire = vi.spyOn(session, 'expire')
+      fail('POST /api/fourthought/stake', 401, 'log in to stake')
+      composer.update({ thought: 'Keep me.' })
+      expect(await composer.stakeOne()).toBeNull()
+      expect(expire).toHaveBeenCalledTimes(1)
+      expect(session.status).toBe('anonymous')
+      expect(composer.draft.thought).toBe('Keep me.')
+      expect(composer.staking).toBe(false)
+    })
+
+    it('shows a final csrf error on the form', async () => {
+      const composer = await signedIn()
+      fail('POST /api/fourthought/stake', 403, 'invalid CSRF token')
+      composer.update({ thought: 'Token.' })
+      await composer.stakeOne()
+      expect(composer.fieldErrors).toEqual({ form: 'invalid CSRF token' })
+    })
+
+    it('shows other errors on the form', async () => {
+      const composer = await signedIn()
+      fail('POST /api/fourthought/stake', 500, 'boom')
+      composer.update({ thought: 'Server.' })
+      await composer.stakeOne()
+      expect(composer.fieldErrors).toEqual({ form: 'boom' })
+    })
+
+    it('rethrows a network error and keeps the draft', async () => {
+      const composer = await signedIn()
+      server.use(...rhizome({ 'POST /api/fourthought/stake': () => HttpResponse.error() }))
+      composer.update({ thought: 'Offline.' })
+      const err = await composer.stakeOne().catch((e) => e)
+      expect(err.kind).toBe('network')
+      expect(composer.fieldErrors).toEqual({ form: err.message })
+      expect(composer.draft.thought).toBe('Offline.')
+      expect(composer.staking).toBe(false)
+    })
+
+    it('Review Focus 5: a reply to a peer thought sends reply_to and peer_id', async () => {
+      const composer = await signedIn()
+      const bodies = bodiesOf('/api/fourthought/stake')
+      composer.setReplyTarget({ id: 'fourthought:stake:abc', remote: true, peer_id: 'rhizome:peer' })
+      composer.update({ thought: 'I agree.' })
+      await composer.stakeOne()
+      expect(bodies[0]).toMatchObject({ reply_to: 'fourthought:stake:abc', peer_id: 'rhizome:peer' })
+      expect(composer.replyTarget).toBeNull()
+    })
+  })
+
+  describe('suggest', () => {
+    it('sends tier and provided_type and applies the response', async () => {
+      const composer = await signedIn()
+      const bodies = bodiesOf('/api/fourthought/suggest')
+      rhizome.state.suggestion = { ...rhizome.state.suggestion, domain: 'health', verity: 1.5 }
+      composer.update({ thought: 'Rain helps crops.', tier: 'global', type: 'reflection' })
+      await composer.suggest()
+      expect(bodies).toEqual([{ thought: 'Rain helps crops.', tier: 'global', provided_type: 'reflection' }])
+      expect(composer.draft).toMatchObject({
+        type: 'reflection', domain: 'health', verity: 1, valence: 0.2, iris_assessment_receipt: 'receipt-1'
+      })
+      expect(composer.suggesting).toBe(false)
+    })
+
+    it('keeps fields the response does not give validly', async () => {
+      const composer = await signedIn()
+      vi.spyOn(useRhizome(), 'suggest').mockResolvedValue({
+        type: 'oracle', domain: 'astrology', verity: 'x', valence: null, iris_assessment_receipt: ''
+      })
+      composer.update({ thought: 'X.', domain: 'art', verity: 0.3, valence: 0.1 })
+      await composer.suggest()
+      expect(composer.draft).toMatchObject({ type: 'statement', domain: 'art', verity: 0.3, valence: 0.1, iris_assessment_receipt: null })
+    })
+
+    it('drops the receipt when the thought changed while suggesting', async () => {
+      const composer = await signedIn()
+      composer.update({ thought: 'First.' })
+      const pending = composer.suggest()
+      composer.update({ thought: 'Second.' })
+      await pending
+      expect(composer.draft.iris_assessment_receipt).toBeNull()
+      expect(composer.draft.verity).toBe(0.7)
+    })
+
+    it('is single-flight', async () => {
+      const composer = await signedIn()
+      const suggest = vi.spyOn(useRhizome(), 'suggest')
+      composer.update({ thought: 'Once.' })
+      const first = composer.suggest()
+      await composer.suggest()
+      await first
+      expect(suggest).toHaveBeenCalledTimes(1)
+    })
+
+    it('shows an error on the form and leaves the draft', async () => {
+      const composer = await signedIn()
+      composer.update({ thought: 'Two. Claims.' })
+      const before = { ...composer.draft }
+      await composer.suggest()
+      expect(composer.fieldErrors).toEqual({ form: SINGLE_CLAIM_MESSAGE })
+      expect(composer.draft).toEqual(before)
+    })
+  })
+
+  describe('distill', () => {
+    it('fills multi with keyed rows', async () => {
+      const composer = await signedIn()
+      const bodies = bodiesOf('/api/fourthought/distill')
+      composer.update({ tier: 'private' })
+      await composer.distill('The river rose. Will it flood?')
+      expect(bodies).toEqual([{ text: 'The river rose. Will it flood?', tier: 'private' }])
+      expect(composer.mode).toBe('multi')
+      expect(composer.multi.map(({ key, ...row }) => row)).toEqual([
+        { thought: 'The river rose.', type: 'statement', domain: 'cognicism', verity: 0.5, valence: 0, tier: 'private', iris_assessment_receipt: null, error: null },
+        { thought: 'Will it flood?', type: 'question', domain: 'cognicism', verity: 0.5, valence: 0, tier: 'private', iris_assessment_receipt: null, error: null }
+      ])
+      const keys = composer.multi.map((r) => r.key)
+      expect(new Set(keys).size).toBe(2)
+      expect(composer.distilling).toBe(false)
+    })
+
+    it('keeps the returned tier and receipt and repairs invalid fields', async () => {
+      const composer = await signedIn()
+      rhizome.state.distillation = [
+        { thought: 'A.', type: 'oracle', domain: 'General', verity: 0.9, valence: -0.4, tier: 'global', iris_assessment_receipt: 'r' },
+        { thought: 'B.', tier: 'secret' }
+      ]
+      await composer.distill('A. B.')
+      expect(composer.multi.map(({ key, ...row }) => row)).toEqual([
+        { thought: 'A.', type: 'statement', domain: 'cognicism', verity: 0.9, valence: -0.4, tier: 'global', iris_assessment_receipt: 'r', error: null },
+        { thought: 'B.', type: 'statement', domain: 'cognicism', verity: 0.5, valence: 0, tier: 'local', iris_assessment_receipt: null, error: null }
+      ])
+    })
+
+    it('is single-flight', async () => {
+      const composer = await signedIn()
+      const distill = vi.spyOn(useRhizome(), 'distill')
+      const first = composer.distill('A.')
+      await composer.distill('A.')
+      await first
+      expect(distill).toHaveBeenCalledTimes(1)
+    })
+
+    it('shows the local length limit on the form', async () => {
+      const composer = await signedIn()
+      await composer.distill('x'.repeat(50001))
+      expect(composer.fieldErrors).toEqual({ form: 'text must be 50000 characters or fewer' })
+      expect(composer.mode).toBe('single')
+      expect(composer.distilling).toBe(false)
+    })
+  })
+
+  describe('multi rows', () => {
+    it('adds, edits and removes rows', async () => {
+      const composer = await signedIn()
+      composer.update({ tier: 'global', domain: 'art' })
+      const row = composer.addRow()
+      expect(row).toMatchObject({ thought: '', type: 'statement', domain: 'art', tier: 'global', error: null })
+      composer.updateRow(row.key, { iris_assessment_receipt: 'r' })
+      composer.multi[0].error = 'old'
+      composer.updateRow(row.key, { type: 'question' })
+      expect(composer.multi[0]).toMatchObject({ type: 'question', iris_assessment_receipt: 'r', error: 'old' })
+      composer.updateRow(row.key, { thought: 'Edited.' })
+      expect(composer.multi[0]).toMatchObject({ thought: 'Edited.', iris_assessment_receipt: null, error: null })
+      composer.updateRow(-1, { thought: 'nobody' })
+      composer.removeRow(row.key)
+      expect(composer.multi).toEqual([])
+    })
+  })
+
+  describe('stakeMulti', () => {
+    it('stakes rows in order, removes each, and stops at the first error', async () => {
+      const composer = await signedIn()
+      await composer.distill('One. Two and three. Four.')
+      composer.updateRow(composer.multi[1].key, { thought: 'Two. Three.' })
+      const { staked, failed } = await composer.stakeMulti()
+      expect(staked.map((e) => e.thought)).toEqual(['One.'])
+      expect(failed).toMatchObject({ thought: 'Two. Three.', error: SINGLE_CLAIM_MESSAGE })
+      expect(composer.multi.map((r) => r.thought)).toEqual(['Two. Three.', 'Four.'])
+      expect(composer.multi[0].error).toBe(SINGLE_CLAIM_MESSAGE)
+      expect(composer.mode).toBe('multi')
+      expect(composer.staking).toBe(false)
+    })
+
+    it('returns to single mode when every row is staked', async () => {
+      const composer = await signedIn()
+      await composer.distill('One. Two.')
+      const { staked, failed } = await composer.stakeMulti()
+      expect(staked).toHaveLength(2)
+      expect(failed).toBeNull()
+      expect(composer.multi).toEqual([])
+      expect(composer.mode).toBe('single')
+    })
+
+    it('stakes once while a stake is out', async () => {
+      const composer = await signedIn()
+      await composer.distill('One.')
+      const first = composer.stakeMulti()
+      expect(await composer.stakeMulti()).toEqual({ staked: [], failed: null })
+      await first
+    })
+
+    it('expires the session on auth and marks the row', async () => {
+      const composer = await signedIn()
+      await composer.distill('One.')
+      fail('POST /api/fourthought/stake', 401, 'log in to stake')
+      const { failed } = await composer.stakeMulti()
+      expect(failed.error).toBe('log in to stake')
+      expect(useSessionStore().status).toBe('anonymous')
+    })
+
+    it('rethrows a network error after marking the row', async () => {
+      const composer = await signedIn()
+      await composer.distill('One.')
+      vi.spyOn(useRhizome(), 'stake').mockRejectedValue(new RhizomeError('network', { message: 'offline' }))
+      await expect(composer.stakeMulti()).rejects.toMatchObject({ kind: 'network' })
+      expect(composer.multi[0].error).toBe('offline')
+      expect(composer.staking).toBe(false)
+    })
+  })
+})

@@ -1,0 +1,203 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
+import { QBtnToggle, QSelect, QSlider } from 'quasar'
+import { HttpResponse } from 'msw'
+import { server } from '../msw/server.js'
+import { rhizome } from '../msw/handlers.js'
+import { atNodeOrigin, plugins, resetApp } from '../helpers/app.js'
+import { useSessionStore } from 'src/stores/session.js'
+import { useComposerStore } from 'src/stores/composer.js'
+import ThoughtComposer from 'src/components/ThoughtComposer.vue'
+import MultiStakeEditor from 'src/components/MultiStakeEditor.vue'
+import ReferencePicker from 'src/components/ReferencePicker.vue'
+
+installQuasarPlugin()
+
+beforeEach(() => atNodeOrigin())
+afterEach(resetApp)
+
+async function mountComposer (props = {}, login = 'alice') {
+  rhizome.signIn(login)
+  await useSessionStore().init()
+  const wrapper = mount(ThoughtComposer, { props, global: { plugins: plugins() } })
+  await flushPromises()
+  return wrapper
+}
+
+const find = (wrapper, name) => wrapper.find(`[data-test="${name}"]`)
+const toggle = (wrapper, name) => wrapper.findAllComponents(QBtnToggle).find((c) => c.attributes('data-test') === name)
+const slider = (wrapper, name) => wrapper.findAllComponents(QSlider)[name === 'verity' ? 0 : 1]
+const disabled = (el) => el.attributes('disabled') !== undefined
+
+async function type (wrapper, text) {
+  await find(wrapper, 'thought').setValue(text)
+}
+
+function rightClick (component) {
+  const event = new MouseEvent('contextmenu', { cancelable: true, bubbles: true })
+  component.element.dispatchEvent(event)
+  return event
+}
+
+describe('ThoughtComposer', () => {
+  it('edits the draft through its controls', async () => {
+    const wrapper = await mountComposer()
+    const composer = useComposerStore()
+    await type(wrapper, 'The dam held.')
+    toggle(wrapper, 'type').vm.$emit('update:modelValue', 'prediction')
+    toggle(wrapper, 'tier').vm.$emit('update:modelValue', 'global')
+    wrapper.findComponent(QSelect).vm.$emit('update:modelValue', 'health')
+    slider(wrapper, 'verity').vm.$emit('update:modelValue', 0.9)
+    slider(wrapper, 'valence').vm.$emit('update:modelValue', -0.4)
+    await flushPromises()
+    expect(composer.draft).toMatchObject({
+      thought: 'The dam held.', type: 'prediction', tier: 'global', domain: 'health', verity: 0.9, valence: -0.4
+    })
+    expect(toggle(wrapper, 'tier').props('options').map((o) => o.value)).toEqual(['private', 'local', 'global'])
+    expect(slider(wrapper, 'verity').props('labelValue')).toBe('Probably True')
+    expect(slider(wrapper, 'valence').props('labelValue')).toBe('Somewhat Bad')
+  })
+
+  it('labels the sliders from the label scheme', async () => {
+    const wrapper = await mountComposer()
+    expect(slider(wrapper, 'verity').props('labelValue')).toBe('Uncertain')
+    expect(slider(wrapper, 'valence').props('labelValue')).toBe('Neutral')
+  })
+
+  it('disables the verity slider for a question', async () => {
+    const wrapper = await mountComposer()
+    expect(slider(wrapper, 'verity').props('disable')).toBe(false)
+    useComposerStore().update({ type: 'question' })
+    await flushPromises()
+    expect(slider(wrapper, 'verity').props('disable')).toBe(true)
+  })
+
+  it('resets a slider to its default on right-click', async () => {
+    const wrapper = await mountComposer()
+    const composer = useComposerStore()
+    composer.update({ verity: 0.9, valence: 0.8 })
+    await flushPromises()
+    expect(rightClick(slider(wrapper, 'verity')).defaultPrevented).toBe(true)
+    rightClick(slider(wrapper, 'valence'))
+    await flushPromises()
+    expect(composer.draft).toMatchObject({ verity: 0.5, valence: 0 })
+  })
+
+  it('leaves a disabled verity slider alone on right-click', async () => {
+    const wrapper = await mountComposer()
+    const composer = useComposerStore()
+    composer.update({ verity: 0.9, type: 'question' })
+    await flushPromises()
+    rightClick(slider(wrapper, 'verity'))
+    await flushPromises()
+    expect(composer.draft.verity).toBe(0.9)
+  })
+
+  it('stakes on Ctrl+Enter and emits staked', async () => {
+    const wrapper = await mountComposer()
+    await type(wrapper, 'The dam held.')
+    await find(wrapper, 'thought').trigger('keydown', { key: 'Enter', ctrlKey: true })
+    await vi.waitFor(() => expect(wrapper.emitted('staked')).toHaveLength(1))
+    expect(wrapper.emitted('staked')[0][0]).toMatchObject({ thought: 'The dam held.' })
+    expect(useComposerStore().draft.thought).toBe('')
+  })
+
+  it('stakes on Cmd+Enter', async () => {
+    const wrapper = await mountComposer()
+    await type(wrapper, 'The dam held.')
+    await find(wrapper, 'thought').trigger('keydown', { key: 'Enter', metaKey: true })
+    await vi.waitFor(() => expect(wrapper.emitted('staked')).toHaveLength(1))
+  })
+
+  it('does not stake on a plain Enter', async () => {
+    const wrapper = await mountComposer()
+    const stakeOne = vi.spyOn(useComposerStore(), 'stakeOne')
+    await type(wrapper, 'The dam held.')
+    await find(wrapper, 'thought').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(stakeOne).not.toHaveBeenCalled()
+  })
+
+  it('stakes from the button', async () => {
+    const wrapper = await mountComposer()
+    expect(disabled(find(wrapper, 'stake'))).toBe(true)
+    await type(wrapper, 'The dam held.')
+    expect(disabled(find(wrapper, 'stake'))).toBe(false)
+    await find(wrapper, 'stake').trigger('click')
+    await vi.waitFor(() => expect(wrapper.emitted('staked')).toHaveLength(1))
+  })
+
+  it('disables staking, with the reason, when the account cannot stake', async () => {
+    const wrapper = await mountComposer({}, 'reader')
+    const stakeOne = vi.spyOn(useComposerStore(), 'stakeOne')
+    await type(wrapper, 'The dam held.')
+    expect(disabled(find(wrapper, 'stake'))).toBe(true)
+    expect(find(wrapper, 'cannot-stake').text()).toBe('Staking is not enabled for this account')
+    await find(wrapper, 'thought').trigger('keydown', { key: 'Enter', ctrlKey: true })
+    await flushPromises()
+    expect(stakeOne).not.toHaveBeenCalled()
+  })
+
+  it('shows a rejected thought inline and emits nothing', async () => {
+    const wrapper = await mountComposer()
+    await type(wrapper, 'One. Two.')
+    await find(wrapper, 'stake').trigger('click')
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Please split this into separate stakes.'))
+    expect(wrapper.emitted('staked')).toBeUndefined()
+  })
+
+  it('shows a form error and stays put when offline', async () => {
+    const wrapper = await mountComposer()
+    server.use(...rhizome({ 'POST /api/fourthought/stake': () => HttpResponse.error() }))
+    await type(wrapper, 'Offline.')
+    await find(wrapper, 'stake').trigger('click')
+    await vi.waitFor(() => expect(find(wrapper, 'form-error').exists()).toBe(true))
+    expect(wrapper.emitted('staked')).toBeUndefined()
+  })
+
+  it('applies a suggestion', async () => {
+    const wrapper = await mountComposer()
+    expect(disabled(find(wrapper, 'suggest'))).toBe(true)
+    await type(wrapper, 'Rain helps crops.')
+    await find(wrapper, 'suggest').trigger('click')
+    await vi.waitFor(() => expect(useComposerStore().draft.iris_assessment_receipt).toBe('receipt-1'))
+  })
+
+  it('shows and clears the reply target', async () => {
+    const wrapper = await mountComposer()
+    const composer = useComposerStore()
+    composer.setReplyTarget({ id: 1, thought: 'The river is rising.' })
+    await flushPromises()
+    expect(find(wrapper, 'reply-target').text()).toContain('The river is rising.')
+    composer.setReplyTarget({ id: 9 })
+    await flushPromises()
+    expect(find(wrapper, 'reply-target').text()).toContain('#9')
+    await find(wrapper, 'clear-reply').trigger('click')
+    expect(composer.draft.reply_to).toBeNull()
+    expect(find(wrapper, 'reply-target').exists()).toBe(false)
+  })
+
+  it('switches to the multi editor and emits each entry of a complete run', async () => {
+    const wrapper = await mountComposer()
+    toggle(wrapper, 'mode').vm.$emit('update:modelValue', 'multi')
+    await flushPromises()
+    const editor = wrapper.findComponent(MultiStakeEditor)
+    expect(editor.exists()).toBe(true)
+    expect(find(wrapper, 'thought').exists()).toBe(false)
+    editor.vm.$emit('done', { staked: [{ id: 4 }, { id: 5 }], failed: null })
+    expect(wrapper.emitted('staked')).toEqual([[{ id: 4 }], [{ id: 5 }]])
+    editor.vm.$emit('done', { staked: [{ id: 6 }], failed: { key: 1 } })
+    expect(wrapper.emitted('staked')).toHaveLength(2)
+  })
+
+  it('hides the domain and the mode switch when compact', async () => {
+    const wrapper = await mountComposer({ compact: true })
+    useComposerStore().mode = 'multi'
+    await flushPromises()
+    expect(find(wrapper, 'domain').exists()).toBe(false)
+    expect(toggle(wrapper, 'mode')).toBeUndefined()
+    expect(wrapper.findComponent(MultiStakeEditor).exists()).toBe(false)
+    expect(wrapper.findComponent(ReferencePicker).exists()).toBe(true)
+  })
+})

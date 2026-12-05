@@ -9,8 +9,6 @@ import { useSessionStore } from 'src/stores/session.js'
 import LoginPage, { safeNext } from 'src/pages/LoginPage.vue'
 import FeedPage from 'src/pages/FeedPage.vue'
 import ThreadPage from 'src/pages/ThreadPage.vue'
-import ComposePage from 'src/pages/ComposePage.vue'
-import PopupPage from 'src/pages/PopupPage.vue'
 
 installQuasarPlugin()
 
@@ -131,9 +129,7 @@ describe('safeNext', () => {
 describe('placeholder pages', () => {
   it.each([
     [FeedPage, 'Feed'],
-    [ThreadPage, 'Thread'],
-    [ComposePage, 'Compose'],
-    [PopupPage, 'FourThought Jot']
+    [ThreadPage, 'Thread']
   ])('%#: renders its title', (Page, title) => {
     const wrapper = mount(Page, { global: { plugins: plugins() } })
     expect(wrapper.text()).toBe(title)
