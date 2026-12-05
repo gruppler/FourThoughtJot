@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h } from 'vue'
-import { mount, flushPromises } from '@vue/test-utils'
+import { enableAutoUnmount, mount, flushPromises } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
 import { getActivePinia } from 'pinia'
+import { HttpResponse } from 'msw'
 import { rhizome } from './msw/handlers.js'
 import { NODE, server } from './msw/server.js'
 import { useOutboxStore } from 'src/stores/outbox.js'
@@ -17,6 +18,7 @@ import App from 'src/App.vue'
 installQuasarPlugin()
 
 beforeEach(() => atNodeOrigin())
+enableAutoUnmount(afterEach)
 afterEach(resetApp)
 
 const Home = { name: 'Home', render: () => h('p', { class: 'home' }, 'home') }
@@ -132,6 +134,57 @@ describe('App', () => {
       expect(flush).toHaveBeenCalledTimes(1)
     })
 
+    it('flushes once when online fires during the first flush', async () => {
+      await getKV().set(KEYS.outbox, [queued('Once.')])
+      let release
+      server.use(...rhizome({
+        'POST /api/fourthought/stake': async () => {
+          await new Promise((resolve) => { release = resolve })
+          rhizome.state.entries.push({ ...rhizome.state.entries[0], id: 40, thought: 'Once.' })
+          return HttpResponse.json(rhizome.state.entries.at(-1))
+        }
+      }))
+      const stakes = countStakes()
+      await mountApp()
+      await vi.waitFor(() => expect(release).toBeTypeOf('function'))
+      window.dispatchEvent(new Event('online'))
+      window.dispatchEvent(new Event('online'))
+      await flushPromises()
+      release()
+      await vi.waitFor(() => expect(useOutboxStore().items).toEqual([]))
+      await flushPromises()
+      expect(stakes).toHaveLength(1)
+    })
+
+    it('learns the session and flushes when coming online after an offline start', async () => {
+      await getKV().set(KEYS.outbox, [queued('Reconnected.')])
+      rhizome.signIn('alice')
+      server.use(...rhizome({ 'GET /api/account': () => HttpResponse.error() }))
+      const stakes = countStakes()
+      const router = memoryRouter([{ path: '/', component: Home }])
+      mount(App, { global: { plugins: plugins(router) } })
+      const session = useSessionStore()
+      await vi.waitFor(() => expect(session.status).toBe('anonymous'))
+      await flushPromises()
+      expect(stakes).toHaveLength(0)
+      server.resetHandlers()
+      window.dispatchEvent(new Event('online'))
+      await vi.waitFor(() => expect(session.status).toBe('authenticated'))
+      await vi.waitFor(() => expect(useOutboxStore().items).toEqual([]))
+      expect(stakes).toHaveLength(1)
+    })
+
+    it('swallows a failed init on the online event', async () => {
+      const router = memoryRouter([{ path: '/', component: Home }])
+      mount(App, { global: { plugins: plugins(router) } })
+      const session = useSessionStore()
+      await vi.waitFor(() => expect(session.status).toBe('anonymous'))
+      const init = vi.spyOn(session, 'init').mockRejectedValue(new Error('storage gone'))
+      window.dispatchEvent(new Event('online'))
+      await flushPromises()
+      expect(init).toHaveBeenCalledTimes(1)
+    })
+
     it('flushes after a later login, but not while anonymous', async () => {
       await getKV().set(KEYS.outbox, [queued('Later.')])
       const stakes = countStakes()
@@ -149,7 +202,8 @@ describe('App', () => {
   })
 
   it('maps icons', async () => {
-    const { wrapper } = await mountApp()
+    const { router, wrapper } = await mountApp()
+    await router.isReady()
     const $q = wrapper.vm.$q
     expect($q.iconMapFn('add')).toEqual({ icon: 'mdi-plus' })
     expect($q.iconMapFn('no-such-icon')).toBeUndefined()

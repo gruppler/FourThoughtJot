@@ -383,14 +383,42 @@ describe('useComposerStore', () => {
       expect(outbox.items[0]).toMatchObject({
         kind: 'stake',
         state: 'queued',
-        attempts: 0,
+        attempts: 1,
         speakerId: 'spk-alice',
         payload: {
           thought: 'Offline.', type: 'statement', domain: 'cognicism', verity: 0.5, valence: 0.3,
-          tier: 'local', reply_to: null, references: [], iris_assessment_receipt: 'r'
+          tier: 'local', reply_to: null, references: []
         }
       })
+      expect(outbox.items[0].payload).not.toHaveProperty('iris_assessment_receipt')
       expect((await getKV().get(KEYS.outbox))[0].payload.thought).toBe('Offline.')
+    })
+
+    it('a stake that landed before the network failed is not posted again', async () => {
+      const composer = await signedIn()
+      const stakes = bodiesOf('/api/fourthought/stake')
+      server.use(...rhizome({
+        'POST /api/fourthought/stake': async ({ request }) => {
+          const { thought } = await request.json()
+          rhizome.state.entries.push({ ...rhizome.state.entries[0], id: 30, thought, timestamp: new Date().toISOString() })
+          return HttpResponse.error()
+        }
+      }))
+      composer.update({ thought: 'Landed.' })
+      expect(await composer.stakeOne()).toEqual({ queued: true })
+      server.resetHandlers()
+      await useOutboxStore().flush()
+      await vi.waitFor(() => expect(stakes).toHaveLength(1))
+      expect(rhizome.state.entries.filter((e) => e.thought === 'Landed.')).toHaveLength(1)
+      expect(useOutboxStore().items).toEqual([])
+    })
+
+    it('queues with no attempts when the transport knew it was offline', async () => {
+      const composer = await signedIn()
+      vi.spyOn(useRhizome(), 'stake').mockRejectedValueOnce(new RhizomeError('network', { message: 'offline' }))
+      composer.update({ thought: 'Unsent.' })
+      await composer.stakeOne()
+      expect(useOutboxStore().items[0].attempts).toBe(0)
     })
 
     it('queues a given draft without resetting the composer draft', async () => {

@@ -1,6 +1,6 @@
 <template>
   <div class="compose-page q-pa-md">
-    <thought-composer @staked="staked" />
+    <thought-composer @staked="staked" @queued="staked" />
   </div>
 </template>
 

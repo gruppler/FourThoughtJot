@@ -137,6 +137,20 @@ describe('PopupPage', () => {
     expect(close).toHaveBeenCalledTimes(1)
   })
 
+  it('says the thought went to the outbox, then closes after 1.5 s', async () => {
+    const close = vi.spyOn(window, 'close').mockImplementation(() => {})
+    const wrapper = await mountPopup()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    wrapper.findComponent(ThoughtComposer).vm.$emit('queued')
+    await flushPromises()
+    expect(find(wrapper, 'success').text()).toBe('Saved to the outbox')
+    expect(wrapper.findComponent(ThoughtComposer).exists()).toBe(false)
+    await vi.advanceTimersByTimeAsync(1499)
+    expect(close).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(close).toHaveBeenCalledTimes(1)
+  })
+
   it('hides the composer during the success window, so a second Ctrl+Enter sends nothing', async () => {
     vi.spyOn(window, 'close').mockImplementation(() => {})
     prefill({ text: 'Once.', url: '', title: '' })

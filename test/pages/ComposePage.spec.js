@@ -70,6 +70,12 @@ describe('ComposePage', () => {
     expect(router.currentRoute.value.fullPath).toBe('/compose?keep=y')
   })
 
+  it('goes to the feed after queueing in the outbox', async () => {
+    const { router, wrapper } = await mountCompose('/compose')
+    wrapper.findComponent(ThoughtComposer).vm.$emit('queued')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/'))
+  })
+
   it('goes to the feed after staking', async () => {
     const { router, wrapper } = await mountCompose('/compose')
     wrapper.findComponent(ThoughtComposer).vm.$emit('staked', { id: 4 })

@@ -21,7 +21,7 @@
 
     <q-card-section v-else class="q-pt-none">
       <q-banner v-if="success" data-test="success" class="bg-positive text-white q-mb-sm" dense>
-        {{ t("Staked") }}
+        {{ t(success === "queued" ? "Saved to the outbox" : "Staked") }}
       </q-banner>
       <q-chip
         v-if="page"
@@ -35,7 +35,7 @@
       >
         <span class="ellipsis context-label">{{ page.title || page.url }}</span>
       </q-chip>
-      <thought-composer v-if="!success" compact @staked="staked" />
+      <thought-composer v-if="!success" compact @staked="staked" @queued="queued" />
     </q-card-section>
   </q-card>
 </template>
@@ -98,16 +98,19 @@ export default defineComponent({
       }
     });
 
-    function staked() {
-      success.value = true;
+    // `success` is false, "staked" or "queued".
+    function done(kind) {
+      success.value = kind;
       closeTimer = setTimeout(() => window.close(), CLOSE_MS);
     }
+    const staked = () => done("staked");
+    const queued = () => done("queued");
 
     onBeforeUnmount(() => clearTimeout(closeTimer));
 
     const openOptions = () => webext().runtime.openOptionsPage();
 
-    return { t, session, page, success, staked, openOptions };
+    return { t, session, page, success, staked, queued, openOptions };
   },
 });
 </script>

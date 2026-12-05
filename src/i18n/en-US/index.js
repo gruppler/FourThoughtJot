@@ -80,6 +80,7 @@ export default {
   Reset: "Reset",
   Retry: "Retry",
   Save: "Save",
+  "Saved to the outbox": "Saved to the outbox",
   "Saved to the outbox. It will be sent when you are back online.": "Saved to the outbox. It will be sent when you are back online.",
   Settings: "Settings",
   Single: "Single",

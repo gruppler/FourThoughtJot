@@ -44,8 +44,14 @@ export default defineComponent({
       },
       { immediate: true }
     );
-    window.addEventListener("online", flushOutbox);
-    onBeforeUnmount(() => window.removeEventListener("online", flushOutbox));
+    // An app that started offline learns its session once back online; the
+    // watch above then flushes.
+    const onOnline = () => {
+      if (session.status === "authenticated") flushOutbox();
+      else session.init().catch(() => {});
+    };
+    window.addEventListener("online", onOnline);
+    onBeforeUnmount(() => window.removeEventListener("online", onOnline));
 
     return { session };
   },

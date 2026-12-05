@@ -8,9 +8,11 @@ import { RhizomeError } from 'src/services/rhizome/errors.js'
 import { useRhizome } from 'src/services/rhizome/index.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { findExistingStake, isQueueable, useOutboxStore } from 'src/stores/outbox.js'
+import { createPinia, setActivePinia } from 'pinia'
 
 beforeEach(() => atNodeOrigin())
 afterEach(async () => {
+  delete navigator.locks
   delete navigator.serviceWorker
   delete window.SyncManager
   await resetApp()
@@ -71,6 +73,22 @@ const offline = (route) => server.use(...rhizome({ [route]: () => HttpResponse.e
 
 const stored = () => getKV().get(KEYS.outbox)
 
+/** A `navigator.locks` that grants each name to one holder at a time, and records requests. */
+function stubLocks () {
+  const tails = new Map()
+  const names = []
+  const locks = {
+    request (name, fn) {
+      names.push(name)
+      const run = (tails.get(name) ?? Promise.resolve()).then(() => fn())
+      tails.set(name, run.catch(() => {}))
+      return run
+    }
+  }
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: locks })
+  return names
+}
+
 describe('isQueueable', () => {
   it('is true only for network errors', () => {
     expect(isQueueable(new RhizomeError('network'))).toBe(true)
@@ -129,6 +147,20 @@ describe('useOutboxStore', () => {
       expect(outbox.items).toEqual([queued])
       expect(outbox.count).toBe(1)
       expect(await stored()).toEqual([queued])
+    })
+
+    it('never stores an IRIS receipt with a stake', async () => {
+      const outbox = await signedIn()
+      const queued = await outbox.enqueue('stake', { ...STAKE, iris_assessment_receipt: 'r' })
+      expect(queued.payload).not.toHaveProperty('iris_assessment_receipt')
+      expect((await stored())[0].payload).not.toHaveProperty('iris_assessment_receipt')
+      expect(outbox.items[0].payload).toEqual(STAKE)
+    })
+
+    it('queues a stake that may have landed with attempts', async () => {
+      const outbox = await signedIn()
+      expect((await outbox.enqueue('stake', STAKE, { attempts: 1 })).attempts).toBe(1)
+      expect((await stored())[0].attempts).toBe(1)
     })
 
     it('keeps the item in memory when storage fails', async () => {
@@ -191,7 +223,7 @@ describe('useOutboxStore', () => {
 
     it('drops malformed items and keeps valid ones', async () => {
       const valid = item()
-      const vote = item({ kind: 'vote', payload: { id: 'fourthought:stake:x', verity: 1, valence: 0 } })
+      const vote = item({ kind: 'vote', payload: { id: 'fourthought:stake:x', verity: 1, valence: 0 }, sentAt: '2026-12-05T10:00:01.000Z' })
       await getKV().set(KEYS.outbox, [
         null,
         'item',
@@ -206,6 +238,7 @@ describe('useOutboxStore', () => {
         item({ queuedAt: 5 }),
         item({ attempts: -1 }),
         item({ attempts: 1.5 }),
+        item({ sentAt: 'soon' }),
         item({ state: 'sent' }),
         item({ lastError: 'boom' }),
         item({ lastError: { message: 3 } }),
@@ -247,6 +280,16 @@ describe('useOutboxStore', () => {
   })
 
   describe('flush', () => {
+    it('stores sentAt before posting', async () => {
+      const outbox = await seeded([item()])
+      let atPost
+      server.events.on('request:start', async ({ request }) => {
+        if (new URL(request.url).pathname === '/api/fourthought/stake') atPost = await stored()
+      })
+      await outbox.flush()
+      expect(atPost[0].sentAt).toEqual(expect.any(String))
+    })
+
     it('stakes and removes a queued item, persisting the empty queue', async () => {
       const outbox = await seeded([item()])
       const stakes = requestsTo('/api/fourthought/stake')
@@ -348,6 +391,46 @@ describe('useOutboxStore', () => {
       expect(outbox.items).toEqual([])
     })
 
+    it('does not post an item discarded during its duplicate check', async () => {
+      const queued = item({ attempts: 1 })
+      const outbox = await seeded([queued])
+      const stakes = requestsTo('/api/fourthought/stake')
+      vi.spyOn(useRhizome(), 'list').mockImplementation(async () => {
+        await outbox.discard(queued.clientId)
+        return { entries: [] }
+      })
+      await outbox.flush()
+      expect(stakes).toHaveLength(0)
+      expect(outbox.items).toEqual([])
+    })
+
+    it('stops without touching the item when the session ends during the duplicate check', async () => {
+      const queued = item({ attempts: 1 })
+      const outbox = await seeded([queued])
+      const stakes = requestsTo('/api/fourthought/stake')
+      vi.spyOn(useRhizome(), 'list').mockImplementation(async () => {
+        useSessionStore().expire()
+        return { entries: [] }
+      })
+      await outbox.flush()
+      expect(stakes).toHaveLength(0)
+      expect(await stored()).toEqual([queued])
+    })
+
+    it('treats csrf after the session ended like auth: queued, and the flush stops', async () => {
+      const outbox = await seeded([item({ queuedAt: '2026-12-05T09:00:00.000Z' }), item()])
+      const stakes = requestsTo('/api/fourthought/stake')
+      vi.spyOn(useRhizome(), 'stake').mockImplementation(async () => {
+        useSessionStore().expire()
+        throw new RhizomeError('csrf', { message: 'invalid CSRF token' })
+      })
+      await outbox.flush()
+      expect(useRhizome().stake).toHaveBeenCalledTimes(1)
+      expect(stakes).toHaveLength(0)
+      expect(outbox.items.map((i) => i.state)).toEqual(['queued', 'queued'])
+      expect(outbox.items[0]).toMatchObject({ attempts: 0, lastError: { kind: 'csrf' } })
+    })
+
     it('stops when the session ends during the flush', async () => {
       const outbox = await seeded([item({ queuedAt: '2026-12-05T09:00:00.000Z' }), item({ payload: { ...STAKE, thought: 'Second.' } })])
       const stake = useRhizome().stake
@@ -425,6 +508,17 @@ describe('useOutboxStore', () => {
         expect(lists).toHaveLength(0)
       })
 
+      it('checks a stake whose send was interrupted before its outcome was stored', async () => {
+        rhizome.state.entries.push({ ...rhizome.state.entries[0], id: 20, thought: 'Queued thought.', timestamp: '2026-12-05T10:00:02.000Z' })
+        const outbox = await seeded([item({ attempts: 0, sentAt: '2026-12-05T10:00:01.000Z' })])
+        const stakes = requestsTo('/api/fourthought/stake')
+        const lists = requestsTo('/api/fourthought/list')
+        await outbox.flush()
+        expect(lists).toHaveLength(1)
+        expect(stakes).toHaveLength(0)
+        expect(outbox.items).toEqual([])
+      })
+
       it('removes a stake already on the node without posting it', async () => {
         rhizome.state.entries.push({ ...rhizome.state.entries[0], id: 20, thought: 'Queued thought.', timestamp: '2026-12-05T10:00:02.000Z' })
         const outbox = await seeded([item({ attempts: 1 })])
@@ -487,8 +581,31 @@ describe('useOutboxStore', () => {
       const failed = item({ state: 'failed', attempts: 2, lastError: { kind: 'validation', message: 'no' } })
       const outbox = await seeded([failed])
       fail('POST /api/fourthought/stake', 500, 'boom')
+      const lists = requestsTo('/api/fourthought/list')
       await outbox.retry(failed.clientId)
+      expect(lists).toHaveLength(1)
       expect(outbox.items[0]).toMatchObject({ state: 'queued', attempts: 3, lastError: { kind: 'server' } })
+    })
+
+    it('sends an item retried after a running flush already passed it', async () => {
+      const early = item({ payload: { ...STAKE, thought: 'Early.' }, queuedAt: '2026-12-05T09:00:00.000Z' })
+      const late = item({ payload: { ...STAKE, thought: 'Late.' } })
+      const outbox = await seeded([early, late])
+      const stake = useRhizome().stake
+      let retried
+      let rejected = false
+      vi.spyOn(useRhizome(), 'stake').mockImplementation(async (payload) => {
+        if (payload.thought === 'Early.' && !rejected) {
+          rejected = true
+          throw new RhizomeError('validation', { message: 'no' })
+        }
+        if (payload.thought === 'Late.') retried = outbox.retry(early.clientId)
+        return stake(payload)
+      })
+      await outbox.flush()
+      await retried
+      expect(rhizome.state.entries.map((e) => e.thought)).toEqual(expect.arrayContaining(['Early.', 'Late.']))
+      expect(outbox.items).toEqual([])
     })
 
     it('ignores an unknown or queued item', async () => {
@@ -499,6 +616,52 @@ describe('useOutboxStore', () => {
       await outbox.retry(queued.clientId)
       expect(stakes).toHaveLength(0)
       expect(outbox.items).toEqual([queued])
+    })
+  })
+
+  describe('across contexts', () => {
+    async function twoApps (items) {
+      await getKV().set(KEYS.outbox, items)
+      rhizome.signIn('alice')
+      const a = createPinia()
+      const b = createPinia()
+      setActivePinia(a)
+      await useSessionStore(a).init()
+      await useSessionStore(b).init()
+      return [useOutboxStore(a), useOutboxStore(b)]
+    }
+
+    it('Review Focus 3: two contexts flushing at once post each stake once', async () => {
+      const names = stubLocks()
+      const [a, b] = await twoApps([item()])
+      const stakes = requestsTo('/api/fourthought/stake')
+      await Promise.all([a.load(), b.load()])
+      await Promise.all([a.flush(), b.flush()])
+      expect(stakes).toHaveLength(1)
+      expect(a.items).toEqual([])
+      expect(b.items).toEqual([])
+      expect(names).toContain('jot-outbox')
+      expect(names).toContain('jot-outbox.items')
+    })
+
+    it('never brings back an item another context sent', async () => {
+      stubLocks()
+      const [a, b] = await twoApps([item()])
+      await b.load()
+      expect(b.items).toHaveLength(1)
+      await a.flush()
+      await b.enqueue('stake', { ...STAKE, thought: 'New.' })
+      expect((await stored()).map((i) => i.payload.thought)).toEqual(['New.'])
+      expect(b.items.map((i) => i.payload.thought)).toEqual(['New.'])
+      await b.flush()
+      expect(rhizome.state.entries.filter((e) => e.thought === 'Queued thought.')).toHaveLength(1)
+    })
+
+    it('serializes contexts in one window without navigator.locks', async () => {
+      const [a, b] = await twoApps([item()])
+      const stakes = requestsTo('/api/fourthought/stake')
+      await Promise.all([a.flush(), b.flush()])
+      expect(stakes).toHaveLength(1)
     })
   })
 

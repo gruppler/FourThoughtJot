@@ -70,11 +70,21 @@ describe('OutboxList', () => {
     expect(within(vote, 'other-account').exists()).toBe(false)
   })
 
-  it('marks items of another account or node', async () => {
-    const { wrapper } = await mountList([OTHER, ELSEWHERE])
+  it('shows only the kind and date of items of another account or node', async () => {
+    const failedOther = { ...OTHER, clientId: 's5', state: 'failed', lastError: { kind: 'validation', message: 'secret error' } }
+    const { wrapper } = await mountList([OTHER, ELSEWHERE, failedOther])
     for (const row of rows(wrapper)) {
       expect(within(row, 'other-account').text()).toBe('Another account or node')
+      expect(within(row, 'queued-at').text()).toMatch(/^2026-12-05 \d\d:\d\d$/)
+      expect(within(row, 'summary').exists()).toBe(false)
+      expect(within(row, 'error').exists()).toBe(false)
+      expect(within(row, 'discard').exists()).toBe(false)
+      expect(within(row, 'retry').exists()).toBe(false)
     }
+    expect(wrapper.text()).not.toContain('Theirs.')
+    expect(wrapper.text()).not.toContain('Away.')
+    expect(wrapper.text()).not.toContain('secret error')
+    expect(rows(wrapper)[0].text()).toContain('Stake')
   })
 
   it('marks every item while logged out', async () => {

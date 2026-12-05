@@ -210,13 +210,17 @@ export const useComposerStore = defineStore('composer', () => {
   /**
    * Queues `payload` in the outbox after a network failure and resolves true;
    * without an authenticated speaker to queue it under, it resolves false.
+   * Only the transport's pre-flight `offline` proves nothing was sent; any
+   * other network failure may have landed, so the outbox checks before
+   * resending.
    * Otherwise drops the receipt of a `validation` rejection whose payload
    * carried one, since an expired or foreign receipt would fail every retry,
    * ends the session on `auth`, and resolves false.
    */
   async function handleStakeError (err, target, payload) {
     if (isQueueable(err)) {
-      return useOutboxStore().enqueue('stake', payload).then(() => true, () => false)
+      const attempts = err.message === 'offline' ? 0 : 1
+      return useOutboxStore().enqueue('stake', payload, { attempts }).then(() => true, () => false)
     }
     if (err.kind === 'validation' && payload.iris_assessment_receipt) target.iris_assessment_receipt = null
     expireOnAuth(err)
