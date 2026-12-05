@@ -74,6 +74,8 @@ describe('LoginForm', () => {
         release = () => resolve(HttpResponse.json({ error: 'invalid login name or password' }, { status: 401 }))
       })
     }))
+    const seen = vi.fn()
+    server.events.on('request:start', seen)
     const wrapper = mountForm()
     await wrapper.find('input[name="login_name"]').setValue('alice')
     await wrapper.find('input[name="password"]').setValue('x')
@@ -81,9 +83,10 @@ describe('LoginForm', () => {
     await vi.waitFor(() => expect(release).toBeTypeOf('function'))
     expect(isDisabled(wrapper)).toBe(true)
     await wrapper.find('form').trigger('submit')
-    release()
     await flushPromises()
-    expect(isDisabled(wrapper)).toBe(false)
+    release()
+    await vi.waitFor(() => expect(isDisabled(wrapper)).toBe(false))
+    expect(seen).toHaveBeenCalledTimes(1)
   })
 
   it('disables submit for 30 seconds on 429', async () => {

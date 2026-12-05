@@ -30,7 +30,7 @@ export default defineComponent({
     };
 
     onBeforeUnmount(watchSessionExpiry(useRouter(), session));
-    session.init();
+    session.init().catch(() => {});
 
     return { session };
   },

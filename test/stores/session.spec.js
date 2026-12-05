@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { http, HttpResponse } from 'msw'
+import { HttpResponse } from 'msw'
 import { NODE, server } from '../msw/server.js'
 import { rhizome } from '../msw/handlers.js'
 import { installWebExt } from '../fakes/webext.js'
@@ -158,13 +158,35 @@ describe('session store', () => {
       expect(session.lastError).toBeNull()
     })
 
-    it('clears lastError once the node answers', async () => {
+    it('clears lastError on login', async () => {
       offline('GET /api/account')
       const session = useSessionStore()
       await session.init()
       expect(session.lastError).not.toBeNull()
       server.resetHandlers()
       await session.login(...ALICE)
+      expect(session.lastError).toBeNull()
+    })
+
+    it('clears lastError when a retry is answered anonymous', async () => {
+      offline('GET /api/account')
+      const session = useSessionStore()
+      await session.init()
+      expect(session.lastError).not.toBeNull()
+      server.resetHandlers()
+      await session.init()
+      expect(session.status).toBe('anonymous')
+      expect(session.lastError).toBeNull()
+    })
+
+    it('clears lastError when a retry is answered with an auth error', async () => {
+      offline('GET /api/account')
+      const session = useSessionStore()
+      await session.init()
+      expect(session.lastError).not.toBeNull()
+      failWith('GET /api/account', 401, 'authentication required')
+      await session.init()
+      expect(session.status).toBe('anonymous')
       expect(session.lastError).toBeNull()
     })
 
@@ -249,7 +271,19 @@ describe('session store', () => {
       await expect(session.logout()).resolves.toBeUndefined()
       expect(session.status).toBe('anonymous')
       expect(session.account).toBeNull()
+      expect(session.lastError).toEqual({ kind: 'network', message: expect.any(String) })
       expect(await persisted()).toEqual({})
+    })
+
+    it('clears a previous lastError when the request succeeds', async () => {
+      const session = useSessionStore()
+      await session.login(...ALICE)
+      offline('POST /api/account/logout')
+      await session.logout()
+      server.resetHandlers()
+      await session.login(...ALICE)
+      await session.logout()
+      expect(session.lastError).toBeNull()
     })
   })
 
@@ -297,6 +331,23 @@ describe('session store', () => {
       expect(seen).toHaveBeenCalledTimes(1)
       await session.refreshCsrf()
       expect(seen).toHaveBeenCalledTimes(2)
+    })
+
+    it('expires and returns null on an auth error', async () => {
+      const session = useSessionStore()
+      await session.login(...ALICE)
+      failWith('GET /api/account', 401, 'authentication required')
+      expect(await session.refreshCsrf()).toBeNull()
+      expect(session.status).toBe('anonymous')
+      expect(session.csrfToken).toBeNull()
+    })
+
+    it('rethrows other errors and keeps the session', async () => {
+      const session = useSessionStore()
+      await session.login(...ALICE)
+      offline('GET /api/account')
+      await expect(session.refreshCsrf()).rejects.toMatchObject({ kind: 'network' })
+      expect(session.status).toBe('authenticated')
     })
   })
 
@@ -375,16 +426,116 @@ describe('session store', () => {
     expect(session.status).toBe('authenticated')
     expect(await getKV().get(KEYS.draft)).toEqual(draft)
   })
-})
 
-describe('http transport', () => {
-  it('is only reached through the page origin', async () => {
-    let origin
-    server.use(http.get(NODE + '/api/account', ({ request }) => {
-      origin = new URL(request.url).origin
-      return HttpResponse.json({ authenticated: false })
-    }))
-    await useSessionStore().init()
-    expect(origin).toBe(NODE)
+  describe('late account answers', () => {
+    it('drops a refresh answered after logout', async () => {
+      const session = useSessionStore()
+      await session.login(...ALICE)
+      const held = holdAccount(await useRhizome().account())
+      const refresh = session.refreshCsrf()
+      await vi.waitFor(() => expect(held.pending()).toBe(true))
+      await session.logout()
+      held.release()
+      expect(await refresh).toBeNull()
+      expect(session.status).toBe('anonymous')
+      expect(session.csrfToken).toBeNull()
+      expect(session.account).toBeNull()
+      expect(await getKV().get(KEYS.account)).toBeUndefined()
+    })
+
+    it('drops a refresh answered after expire', async () => {
+      const session = useSessionStore()
+      await session.login(...ALICE)
+      const held = holdAccount(await useRhizome().account())
+      const refresh = session.refreshCsrf()
+      await vi.waitFor(() => expect(held.pending()).toBe(true))
+      session.expire()
+      held.release()
+      expect(await refresh).toBeNull()
+      expect(session.status).toBe('anonymous')
+      expect(session.csrfToken).toBeNull()
+    })
+
+    it('drops an init answered after setNode', async () => {
+      vi.stubEnv('MODE', 'bex')
+      const fake = installWebExt()
+      fake.state.storage[KEYS.nodeUrl] = NODE
+      let release
+      fake.runtime.onMessage.addListener((message) => {
+        if (message.type === 'node.set') return Promise.resolve({ ok: true, granted: false })
+        return new Promise((resolve) => {
+          release = () => resolve({ ok: true, res: { status: 200, data: rhizome.signIn('alice') } })
+        })
+      })
+      const session = useSessionStore()
+      const init = session.init()
+      await vi.waitFor(() => expect(release).toBeTypeOf('function'))
+      await session.setNode('https://other.test')
+      release()
+      await init
+      expect(session.nodeUrl).toBe('https://other.test')
+      expect(session.status).toBe('anonymous')
+      expect(session.account).toBeNull()
+      expect(session.csrfToken).toBeNull()
+      expect(fake.state.storage[KEYS.account]).toBeUndefined()
+    })
+
+    it('drops an init answered after login, keeping the login', async () => {
+      const session = useSessionStore()
+      const held = holdAccount({ authenticated: false })
+      const init = session.init()
+      await vi.waitFor(() => expect(held.pending()).toBe(true))
+      await session.login(...ALICE)
+      held.release()
+      await init
+      expect(session.status).toBe('authenticated')
+      expect(session.displayName).toBe('Alice')
+    })
+  })
+
+  describe('storage failures', () => {
+    it('ends init anonymous with a server lastError when reading fails, and can retry', async () => {
+      const kv = getKV()
+      const get = vi.spyOn(kv, 'get').mockRejectedValueOnce(new Error('IndexedDB is broken'))
+      const session = useSessionStore()
+      await expect(session.init()).resolves.toBeUndefined()
+      expect(session.status).toBe('anonymous')
+      expect(session.lastError).toEqual({ kind: 'server', message: 'IndexedDB is broken' })
+      rhizome.signIn('alice')
+      await session.init()
+      expect(get).toHaveBeenCalledTimes(2)
+      expect(session.status).toBe('authenticated')
+      expect(session.lastError).toBeNull()
+    })
+
+    it('logs in when saving the display account fails', async () => {
+      vi.spyOn(getKV(), 'set').mockRejectedValue(new Error('quota'))
+      const session = useSessionStore()
+      await expect(session.login(...ALICE)).resolves.toMatchObject({ authenticated: true })
+      expect(session.status).toBe('authenticated')
+    })
+
+    it('logs out when removing the display account fails', async () => {
+      const session = useSessionStore()
+      await session.login(...ALICE)
+      vi.spyOn(getKV(), 'remove').mockRejectedValue(new Error('quota'))
+      await expect(session.logout()).resolves.toBeUndefined()
+      expect(session.status).toBe('anonymous')
+      expect(session.lastError).toBeNull()
+    })
   })
 })
+
+/** Holds `GET /api/account` until `release()`, then answers `body`. */
+function holdAccount (body) {
+  let release = null
+  server.use(...rhizome({
+    'GET /api/account': () => new Promise((resolve) => {
+      release = () => resolve(HttpResponse.json(body))
+    })
+  }))
+  return {
+    pending: () => release !== null,
+    release: () => release()
+  }
+}

@@ -4,6 +4,8 @@ import { RouterView } from 'vue-router'
 import { mount, flushPromises } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
 import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../helpers/app.js'
+import { RhizomeError } from 'src/services/rhizome/errors.js'
+import { useSessionStore } from 'src/stores/session.js'
 import LoginPage, { safeNext } from 'src/pages/LoginPage.vue'
 import FeedPage from 'src/pages/FeedPage.vue'
 import ThreadPage from 'src/pages/ThreadPage.vue'
@@ -66,6 +68,37 @@ describe('LoginPage', () => {
     expect(replace).toHaveBeenCalledWith('/compose')
     expect(push).not.toHaveBeenCalled()
   })
+
+  it('goes home instead of back to login', async () => {
+    const { router, wrapper } = await mountLogin('/login?next=%2Flogin%3Fnext%3D%252Fcompose')
+    await logIn(router, wrapper)
+    expect(router.currentRoute.value.fullPath).toBe('/')
+  })
+
+  describe('access-needed', () => {
+    async function denyAccess (mode) {
+      vi.stubEnv('MODE', mode)
+      const login = vi.spyOn(useSessionStore(), 'login')
+        .mockRejectedValue(new RhizomeError('permission', { message: 'Grant access' }))
+      const { router, wrapper } = await mountLogin('/login?next=%2Fcompose')
+      await wrapper.find('input[name="login_name"]').setValue('alice')
+      await wrapper.find('input[name="password"]').setValue('x')
+      await wrapper.find('form').trigger('submit')
+      await vi.waitFor(() => expect(login).toHaveBeenCalled())
+      await flushPromises()
+      return router
+    }
+
+    it('opens Options in the extension', async () => {
+      const router = await denyAccess('bex')
+      expect(router.currentRoute.value.path).toBe('/options')
+    })
+
+    it('stays on login elsewhere', async () => {
+      const router = await denyAccess('spa')
+      expect(router.currentRoute.value.fullPath).toBe('/login?next=%2Fcompose')
+    })
+  })
 })
 
 describe('safeNext', () => {
@@ -76,6 +109,8 @@ describe('safeNext', () => {
     ['/\\evil.example', '/'],
     ['https://evil.example/', '/'],
     ['javascript:alert(1)', '/'],
+    ['/login', '/'],
+    ['/login?next=%2Fcompose', '/'],
     ['', '/'],
     [undefined, '/'],
     [null, '/'],

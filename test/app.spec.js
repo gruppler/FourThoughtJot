@@ -52,6 +52,14 @@ describe('App', () => {
     expect(wrapper.find('.login').exists()).toBe(true)
   })
 
+  it('swallows a rejected init', async () => {
+    const init = vi.spyOn(useSessionStore(), 'init').mockRejectedValue(new Error('storage gone'))
+    const router = memoryRouter([{ path: '/', component: Home }])
+    mount(App, { global: { plugins: plugins(router) } })
+    await flushPromises()
+    expect(init).toHaveBeenCalledTimes(1)
+  })
+
   it('follows the dark mode setting and maps icons', async () => {
     const { wrapper } = await mountApp()
     const $q = wrapper.vm.$q

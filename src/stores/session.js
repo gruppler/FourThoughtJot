@@ -32,52 +32,69 @@ export const useSessionStore = defineStore('session', () => {
   let initializing = null
   let refreshing = null
 
+  // Session generation. Ending a session (`clear`, `expire`, `setNode`) or
+  // starting one (`login`) bumps it; an `account()` answer that arrives after
+  // a bump describes a superseded session and is dropped.
+  let epoch = 0
+
+  // Persistence is best-effort: a storage failure never fails a session change.
   async function apply (payload) {
     account.value = { account: payload.account, speaker: payload.speaker }
     access.value = payload.access
     csrfToken.value = payload.csrf_token
     status.value = 'authenticated'
     lastError.value = null
-    await getKV().set(KEYS.account, { account: payload.account, speaker: payload.speaker })
+    await getKV().set(KEYS.account, { account: payload.account, speaker: payload.speaker }).catch(() => {})
   }
 
   async function clear () {
+    epoch++
     account.value = null
     access.value = null
     csrfToken.value = null
     status.value = 'anonymous'
-    await getKV().remove(KEYS.account)
+    await getKV().remove(KEYS.account).catch(() => {})
   }
 
+  /**
+   * Reads the saved node and display account, then asks the node. Never
+   * rejects: a storage failure or an unreachable node ends in `anonymous`
+   * with `lastError` (storage failures as kind `server`) and is not kept as
+   * the `init()` result. In bex mode without a saved node it asks nothing.
+   */
   async function load () {
-    const kv = getKV()
-    if (isBex()) {
-      nodeUrl.value = (await kv.get(KEYS.nodeUrl)) ?? null
-      if (!nodeUrl.value) {
-        status.value = 'anonymous'
-        return
-      }
-    }
-    account.value = (await kv.get(KEYS.account)) ?? null
+    const started = epoch
+    let saved = nodeUrl.value
+    let display = null
+    let payload = null
+    let failure = null
     try {
-      const payload = await useRhizome().account()
-      if (payload?.authenticated) await apply(payload)
-      else await clear()
+      const kv = getKV()
+      if (isBex()) saved = (await kv.get(KEYS.nodeUrl)) ?? null
+      display = (await kv.get(KEYS.account)) ?? null
+      if (saved) payload = await useRhizome().account()
     } catch (err) {
-      if (err.kind === 'auth') {
-        await clear()
-      } else {
-        status.value = 'anonymous'
-        lastError.value = { kind: err.kind, message: err.message }
-        initializing = null
-      }
+      failure = err
+    }
+    if (epoch !== started) return
+    nodeUrl.value = saved
+    lastError.value = null
+    if (failure && failure.kind !== 'auth') {
+      initializing = null
+      account.value = display
+      status.value = 'anonymous'
+      lastError.value = { kind: failure.kind ?? 'server', message: failure.message }
+    } else if (payload?.authenticated) {
+      await apply(payload)
+    } else {
+      await clear()
     }
   }
 
   /**
    * Learns the session from the node once. Concurrent and later calls share
-   * the first call's promise; a call that could not reach the node is not
-   * kept, so the next call asks again.
+   * the first call's promise; a call that could not reach the node or read
+   * storage is not kept, so the next call tries again.
    */
   function init () {
     if (!initializing) initializing = load()
@@ -86,19 +103,27 @@ export const useSessionStore = defineStore('session', () => {
 
   /**
    * Fetches a fresh CSRF token. Concurrent callers share one request. Returns
-   * null, after `expire()`, when the node no longer knows the session.
+   * null, after `expire()`, when the node no longer knows the session. When
+   * the session changed while the request was out, the answer is dropped and
+   * the current session's token (null after a logout) is returned.
    */
   function refreshCsrf () {
     if (!refreshing) {
       refreshing = (async () => {
+        const started = epoch
         try {
           const payload = await useRhizome().account()
+          if (epoch !== started) return csrfToken.value
           if (!payload?.authenticated) {
             expire()
             return null
           }
           await apply(payload)
           return csrfToken.value
+        } catch (err) {
+          if (err.kind !== 'auth') throw err
+          expire()
+          return null
         } finally {
           refreshing = null
         }
@@ -110,20 +135,29 @@ export const useSessionStore = defineStore('session', () => {
   /** Logs in and resolves the login payload; a failure rethrows its `RhizomeError`. */
   async function login (name, password) {
     const payload = await useRhizome().login(name, password)
+    epoch++
     await apply(payload)
     return payload
   }
 
-  /** Logs out on the node if it can be reached; the local session ends either way. */
+  /**
+   * Logs out on the node if it can be reached; the local session ends either
+   * way. A failed request is reported in `lastError`, not thrown.
+   */
   async function logout () {
+    let failure = null
     try {
       await useRhizome().logout()
-    } catch {}
+    } catch (err) {
+      failure = { kind: err.kind, message: err.message }
+    }
     await clear()
+    lastError.value = failure
   }
 
   /** Drops the credentials of a session the node rejected. Persisted data is untouched. */
   function expire () {
+    epoch++
     csrfToken.value = null
     access.value = null
     status.value = 'anonymous'
