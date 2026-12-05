@@ -380,7 +380,7 @@
     - an empty receipt is dropped
   - `ThoughtComposer` props: `{ compact?: boolean }`. Events: `staked(entry)`. Ctrl or Cmd+Enter calls `stakeOne`.
   - `ComposePage` reads `?text`, `?ref` and `?reply` into the draft on mount.
-  - `PopupPage` reads KV `popup.prefill`, or else sends `selection.get`. It puts the text into the draft and the page URL into `references` as `{ id: url }`, and has an Open Jot link to `<nodeUrl>/compose`.
+  - `PopupPage` reads KV `popup.prefill`, or else sends `selection.get`. It puts the text into the draft, and shows the page `{ url, title }` as a context chip that is never sent. It has an Open Jot link to `<nodeUrl>/compose`. A page URL of the form `<nodeUrl>/t/<id>` adds `{ id }` to `references`.
 
 - [ ] **Step 1: Write the failing store tests.**
   - `stakePayload`: a question gets verity 0.5; verity 1.4 becomes 1; `peer_id` is omitted when null; `references` is mapped to ids.
@@ -610,7 +610,7 @@
   3. log in
   4. open a page served by the fixture with known text and select it, then open `#/popup` in a new tab after that one. The `selection.get` path is unit-tested, so in end-to-end the prefill goes through `popup.prefill`: the spec writes it with `chrome.storage.local.set` from the options page.
   5. stake
-  6. assert the entry exists on the node with a reference to the page URL
+  6. assert the entry exists on the node with the selected text
   7. log out
 - The Firefox smoke script:
   - copies `dist/bex-firefox` with `testCopy`, and also adds `e2e/bex/harness.html` and `harness.js` to the copy

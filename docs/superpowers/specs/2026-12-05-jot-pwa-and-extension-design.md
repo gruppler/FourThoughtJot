@@ -130,7 +130,10 @@ Routes (hash router in the extension, history router in the PWA):
 
 ### Extension
 
-- **Popup** (`/popup`): the composer only, pre-filled with the selected text, with the current page's URL as a reference. It also has an Open Jot link to the PWA.
+- **Popup** (`/popup`): the composer only, pre-filled with the selected text. It also has an Open Jot link to the PWA.
+  - Rhizome's `references` accept only thought ids: local positive integers or portable `fourthought:stake:…` ids. Rhizome has no field for a source URL.
+  - So the current page's URL and title are not sent in a stake. They show as a dismissible context chip above the composer.
+  - If the page is itself a Jot thread URL (`<node>/t/<id>`), that id is added to `references`.
 - **Options** (`/options`): home node URL, login and logout, default tier and domain.
 - **Context menu**: Stake selection in Jot opens the popup composer pre-filled.
 - **Background script**: performs every Rhizome request for the extension's pages. Popup and options call it through a message relay. Running requests from one context keeps header-rule and cookie behaviour the same across browsers.
@@ -298,7 +301,7 @@ Routes (hash router in the extension, history router in the PWA):
   - set the home node
   - grant permission
   - login
-  - stake the selected text with the page URL as a reference
+  - stake the selected text, showing the page as context
   - logout
 - **Firefox extension**: loaded through `web-ext run`. A smoke test covers login, stake, and vote.
 
