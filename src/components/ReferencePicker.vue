@@ -40,7 +40,8 @@
 <script>
 import { defineComponent, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { useComposerStore, parseReference } from "stores/composer";
+import { useComposerStore } from "stores/composer";
+import { parseReference } from "src/services/rhizome/stake.js";
 import { useSessionStore } from "stores/session";
 import { useRhizome } from "src/services/rhizome/index.js";
 

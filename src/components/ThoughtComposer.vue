@@ -26,6 +26,10 @@
       {{ composer.fieldErrors.form }}
     </div>
 
+    <div v-if="!session.canStake" data-test="cannot-stake" class="text-caption text-warning">
+      {{ t("Staking is not enabled for this account") }}
+    </div>
+
     <multi-stake-editor
       v-if="composer.mode === 'multi' && !compact"
       :disable="!session.canStake"
@@ -58,6 +62,7 @@
         :error="Boolean(composer.fieldErrors.thought)"
         :error-message="composer.fieldErrors.thought"
         :color="draft.type"
+        :readonly="composer.staking"
         autogrow
         autofocus
         @update:model-value="(thought) => composer.update({ thought })"
@@ -97,10 +102,6 @@
           outlined
           @update:model-value="(domain) => composer.update({ domain })"
         />
-      </div>
-
-      <div v-if="!session.canStake" data-test="cannot-stake" class="text-caption text-warning">
-        {{ t("Staking is not enabled for this account") }}
       </div>
 
       <div class="row justify-end q-gutter-sm">

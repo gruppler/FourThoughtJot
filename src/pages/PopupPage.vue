@@ -35,7 +35,7 @@
       >
         <span class="ellipsis context-label">{{ page.title || page.url }}</span>
       </q-chip>
-      <thought-composer compact @staked="staked" />
+      <thought-composer v-if="!success" compact @staked="staked" />
     </q-card-section>
   </q-card>
 </template>
@@ -43,7 +43,8 @@
 <script>
 import { defineComponent, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { useComposerStore, threadId } from "stores/composer";
+import { useComposerStore } from "stores/composer";
+import { threadId } from "src/services/rhizome/stake.js";
 import { useSessionStore } from "stores/session";
 import { KEYS, getKV } from "src/persistence/index.js";
 import ThoughtComposer from "components/ThoughtComposer.vue";
@@ -57,7 +58,8 @@ const webext = () => globalThis.browser ?? globalThis.chrome;
  * else asks the background for the active tab's selection. The page's URL and
  * title are shown for context only and never staked; a Jot thread URL on the
  * home node adds that thought as a reference. Text never replaces a thought
- * already in the draft.
+ * already in the draft. After a stake only the success banner shows until
+ * the popup closes.
  */
 export default defineComponent({
   name: "PopupPage",

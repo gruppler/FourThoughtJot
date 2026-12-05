@@ -139,6 +139,33 @@ describe('ThoughtComposer', () => {
     expect(stakeOne).not.toHaveBeenCalled()
   })
 
+  it('explains why staking is disabled in multi mode too', async () => {
+    const wrapper = await mountComposer({}, 'reader')
+    useComposerStore().mode = 'multi'
+    await flushPromises()
+    expect(wrapper.findComponent(MultiStakeEditor).exists()).toBe(true)
+    expect(find(wrapper, 'cannot-stake').text()).toBe('Staking is not enabled for this account')
+  })
+
+  it('makes the thought read-only while staking', async () => {
+    const wrapper = await mountComposer()
+    let release
+    server.use(...rhizome({
+      'POST /api/fourthought/stake': () => new Promise((resolve) => {
+        release = () => resolve(HttpResponse.json({ id: 99, thought: 'Slow.' }))
+      })
+    }))
+    await type(wrapper, 'Slow.')
+    const input = find(wrapper, 'thought')
+    expect(input.attributes('readonly')).toBeUndefined()
+    await find(wrapper, 'stake').trigger('click')
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'))
+    expect(input.attributes('readonly')).toBeDefined()
+    release()
+    await vi.waitFor(() => expect(wrapper.emitted('staked')).toHaveLength(1))
+    expect(input.attributes('readonly')).toBeUndefined()
+  })
+
   it('shows a rejected thought inline and emits nothing', async () => {
     const wrapper = await mountComposer()
     await type(wrapper, 'One. Two.')

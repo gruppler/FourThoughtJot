@@ -40,6 +40,7 @@
           :model-value="row.thought"
           :error="Boolean(row.error)"
           :error-message="row.error"
+          :readonly="composer.staking"
           autogrow
           dense
           outlined

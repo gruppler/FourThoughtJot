@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { h } from 'vue'
+import { RouterView, createMemoryHistory, createRouter } from 'vue-router'
 import { mount, flushPromises } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
 import { installWebExt } from '../fakes/webext.js'
@@ -10,6 +12,8 @@ import { useSessionStore } from 'src/stores/session.js'
 import { useComposerStore } from 'src/stores/composer.js'
 import { createRelay } from 'app/src-bex/relay.js'
 import PopupPage from 'src/pages/PopupPage.vue'
+import routes from 'src/router/routes.js'
+import { authGuard } from 'src/router/index.js'
 import ThoughtComposer from 'src/components/ThoughtComposer.vue'
 
 installQuasarPlugin()
@@ -105,6 +109,15 @@ describe('PopupPage', () => {
     expect(fake.runtime.openOptionsPage).toHaveBeenCalledTimes(1)
   })
 
+  it('shows the Options message to an anonymous visitor through the real router', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes })
+    router.beforeEach(authGuard)
+    await router.push('/popup')
+    const wrapper = mount({ render: () => h(RouterView) }, { global: { plugins: plugins(router) } })
+    await vi.waitFor(() => expect(find(wrapper, 'logged-out').exists()).toBe(true))
+    expect(router.currentRoute.value.fullPath).toBe('/popup')
+  })
+
   it('has no Open Jot link without a home node', async () => {
     delete fake.state.storage[KEYS.nodeUrl]
     const wrapper = await mountPopup({ login: null })
@@ -122,6 +135,26 @@ describe('PopupPage', () => {
     expect(close).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1)
     expect(close).toHaveBeenCalledTimes(1)
+  })
+
+  it('hides the composer during the success window, so a second Ctrl+Enter sends nothing', async () => {
+    vi.spyOn(window, 'close').mockImplementation(() => {})
+    prefill({ text: 'Once.', url: '', title: '' })
+    const wrapper = await mountPopup()
+    const posts = []
+    server.events.on('request:start', ({ request }) => {
+      if (request.method === 'POST') posts.push(request.url)
+    })
+    const input = find(wrapper, 'thought')
+    await input.trigger('keydown', { key: 'Enter', ctrlKey: true })
+    await vi.waitFor(() => expect(find(wrapper, 'success').exists()).toBe(true))
+    expect(posts).toHaveLength(1)
+    expect(wrapper.findComponent(ThoughtComposer).exists()).toBe(false)
+    expect(find(wrapper, 'thought').exists()).toBe(false)
+    useComposerStore().update({ thought: 'Twice.' })
+    await wrapper.trigger('keydown', { key: 'Enter', ctrlKey: true })
+    await flushPromises()
+    expect(posts).toHaveLength(1)
   })
 
   it('does not close once unmounted', async () => {

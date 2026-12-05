@@ -7,7 +7,8 @@
 <script>
 import { defineComponent, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { useComposerStore, parseReference } from "stores/composer";
+import { useComposerStore } from "stores/composer";
+import { parseReference } from "src/services/rhizome/stake.js";
 import { useSessionStore } from "stores/session";
 import ThoughtComposer from "components/ThoughtComposer.vue";
 

@@ -95,6 +95,19 @@ describe('MultiStakeEditor', () => {
     expect(wrapper.emitted('done')).toBeUndefined()
   })
 
+  it('makes row thoughts read-only while staking', async () => {
+    const wrapper = await mountEditor()
+    const composer = useComposerStore()
+    composer.addRow()
+    composer.updateRow(composer.multi[0].key, { thought: 'Ready.' })
+    await flushPromises()
+    const input = wrapper.find('[data-test="row-thought"]')
+    expect(input.attributes('readonly')).toBeUndefined()
+    composer.staking = true
+    await flushPromises()
+    expect(input.attributes('readonly')).toBeDefined()
+  })
+
   it('cannot stake when disabled', async () => {
     const wrapper = await mountEditor({ disable: true })
     const composer = useComposerStore()

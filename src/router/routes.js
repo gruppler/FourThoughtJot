@@ -11,7 +11,7 @@ const routes = [
     ]
   },
   { path: '/login', component: () => import('pages/LoginPage.vue') },
-  { path: '/popup', component: () => import('pages/PopupPage.vue'), meta: { auth: true } },
+  { path: '/popup', component: () => import('pages/PopupPage.vue') },
   { path: '/:catchAll(.*)*', component: () => import('pages/Error404.vue') }
 ]
 

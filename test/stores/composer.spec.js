@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { HttpResponse } from 'msw'
-import { NODE, server } from '../msw/server.js'
+import { server } from '../msw/server.js'
 import { rhizome, SINGLE_CLAIM_MESSAGE } from '../msw/handlers.js'
 import { atNodeOrigin, resetApp } from '../helpers/app.js'
 import { KEYS, getKV } from 'src/persistence/index.js'
@@ -9,7 +9,7 @@ import { RhizomeError } from 'src/services/rhizome/errors.js'
 import { useRhizome } from 'src/services/rhizome/index.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { useSettingsStore } from 'src/stores/settings.js'
-import { parseReference, stakePayload, threadId, useComposerStore } from 'src/stores/composer.js'
+import { useComposerStore } from 'src/stores/composer.js'
 
 beforeEach(() => atNodeOrigin())
 afterEach(resetApp)
@@ -49,96 +49,6 @@ const fail = (route, status, error) =>
 
 const persistTimers = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
 
-describe('stakePayload', () => {
-  const base = { ...DEFAULTS, thought: '  The river is rising.  ' }
-
-  it('maps a draft to the stake body', () => {
-    expect(stakePayload({ ...base, references: [{ id: 3, preview: 'x' }, { id: 'fourthought:stake:a' }] })).toEqual({
-      thought: 'The river is rising.',
-      type: 'statement',
-      domain: 'cognicism',
-      verity: 0.5,
-      valence: 0,
-      tier: 'local',
-      reply_to: null,
-      references: [3, 'fourthought:stake:a']
-    })
-  })
-
-  it('sends verity 0.5 for a question', () => {
-    expect(stakePayload({ ...base, type: 'question', verity: 0.9 }).verity).toBe(0.5)
-  })
-
-  it('clamps verity and valence', () => {
-    expect(stakePayload({ ...base, verity: 1.4, valence: -3 })).toMatchObject({ verity: 1, valence: -1 })
-    expect(stakePayload({ ...base, verity: -0.2, valence: 2 })).toMatchObject({ verity: 0, valence: 1 })
-  })
-
-  it('falls back to the defaults for values that are not numbers', () => {
-    expect(stakePayload({ ...base, verity: 'x', valence: undefined })).toMatchObject({ verity: 0.5, valence: 0 })
-  })
-
-  it('normalizes the domain', () => {
-    expect(stakePayload({ ...base, domain: ' General ' }).domain).toBe('cognicism')
-  })
-
-  it('includes peer_id only when set', () => {
-    expect(stakePayload(base)).not.toHaveProperty('peer_id')
-    expect(stakePayload({ ...base, reply_to: 'x', peer_id: 'rhizome:peer' })).toMatchObject({ reply_to: 'x', peer_id: 'rhizome:peer' })
-  })
-
-  it('includes the receipt only when it is a non-empty string', () => {
-    expect(stakePayload({ ...base, iris_assessment_receipt: '' })).not.toHaveProperty('iris_assessment_receipt')
-    expect(stakePayload({ ...base, iris_assessment_receipt: 7 })).not.toHaveProperty('iris_assessment_receipt')
-    expect(stakePayload({ ...base, iris_assessment_receipt: 'r' }).iris_assessment_receipt).toBe('r')
-  })
-
-  it('tolerates a draft without thought, reply or references', () => {
-    expect(stakePayload({ type: 'statement', domain: 'art', tier: 'global' })).toMatchObject({
-      thought: '',
-      reply_to: null,
-      references: []
-    })
-  })
-})
-
-describe('parseReference', () => {
-  it.each([
-    ['42', 42],
-    [' 7 ', 7],
-    ['fourthought:stake:node.test:5', 'fourthought:stake:node.test:5'],
-    [`${NODE}/t/12`, 12],
-    [`${NODE}/t/12?peer=x`, 12],
-    [`${NODE}/t/12#top`, 12],
-    [`${NODE}/t/fourthought%3Astake%3Aabc`, 'fourthought:stake:abc']
-  ])('%s → %j', (input, id) => {
-    expect(parseReference(input, NODE)).toBe(id)
-  })
-
-  it.each([
-    '0', '-3', '1.5', 'abc', '', undefined, null,
-    'https://example.com/article',
-    'https://other.test/t/12',
-    `${NODE}/t/`,
-    `${NODE}/t/abc`,
-    `${NODE}/t/%E0%A4%A`,
-    `${NODE}/feed`
-  ])('rejects %j', (input) => {
-    expect(parseReference(input, NODE)).toBeNull()
-  })
-
-  it('accepts only ids without a node', () => {
-    expect(parseReference(`${NODE}/t/12`, null)).toBeNull()
-    expect(parseReference('12', null)).toBe(12)
-  })
-
-  it('threadId reads only thread URLs', () => {
-    expect(threadId(`${NODE}/t/9`, NODE)).toBe(9)
-    expect(threadId('9', NODE)).toBeNull()
-    expect(threadId(undefined, NODE)).toBeNull()
-  })
-})
-
 describe('useComposerStore', () => {
   describe('load', () => {
     it('starts from the settings defaults', async () => {
@@ -174,9 +84,9 @@ describe('useComposerStore', () => {
         valence: -0.5,
         reply_to: 'fourthought:stake:x',
         peer_id: 'rhizome:peer',
-        references: [{ id: 4 }, { id: 'fourthought:stake:y' }],
-        iris_assessment_receipt: 'r-1'
+        references: [{ id: 4 }, { id: 'fourthought:stake:y' }]
       })
+      expect(composer.draft.iris_assessment_receipt).toBeNull()
       expect(composer.replyTarget).toEqual({ id: 'fourthought:stake:x', thought: '', speaker: '' })
     })
 
@@ -241,8 +151,20 @@ describe('useComposerStore', () => {
       expect(await getKV().get(KEYS.draft)).toBeUndefined()
       await vi.advanceTimersByTimeAsync(1)
       await vi.waitFor(async () => {
-        expect(await getKV().get(KEYS.draft)).toEqual({ ...DEFAULTS, thought: 'AB', references: [{ id: 1 }] })
+        const { iris_assessment_receipt: _r, ...stored } = DEFAULTS
+        expect(await getKV().get(KEYS.draft)).toEqual({ ...stored, thought: 'AB', references: [{ id: 1 }] })
       })
+    })
+
+    it('never persists the receipt', async () => {
+      const composer = useComposerStore()
+      await composer.load()
+      persistTimers()
+      composer.update({ thought: 'A', iris_assessment_receipt: 'r' })
+      await vi.advanceTimersByTimeAsync(500)
+      await vi.waitFor(async () => expect((await getKV().get(KEYS.draft))?.thought).toBe('A'))
+      expect(await getKV().get(KEYS.draft)).not.toHaveProperty('iris_assessment_receipt')
+      expect(composer.draft.iris_assessment_receipt).toBe('r')
     })
 
     it('ignores a storage failure', async () => {
@@ -282,6 +204,13 @@ describe('useComposerStore', () => {
       expect(composer.draft.references).toEqual([{ id: 3 }, { id: 'fourthought:stake:a', peer_id: 'p' }])
       composer.removeReference(3)
       expect(composer.draft.references).toEqual([{ id: 'fourthought:stake:a', peer_id: 'p' }])
+    })
+
+    it('ignores a reference without a thought id', async () => {
+      const composer = useComposerStore()
+      await composer.load()
+      for (const bad of [null, {}, { id: 0 }, { id: 'https://example.com' }, { id: '3' }]) composer.addReference(bad)
+      expect(composer.draft.references).toEqual([])
     })
   })
 
@@ -377,6 +306,29 @@ describe('useComposerStore', () => {
       await vi.waitFor(() => expect(bodies).toHaveLength(1))
     })
 
+    it('drops the receipt after a validation rejection of a stake that carried one', async () => {
+      const composer = await signedIn()
+      fail('POST /api/fourthought/stake', 400, 'invalid IRIS assessment receipt')
+      const bodies = bodiesOf('/api/fourthought/stake')
+      composer.update({ thought: 'Receipted.', iris_assessment_receipt: 'stale' })
+      await composer.stakeOne()
+      expect(composer.fieldErrors).toEqual({ thought: 'invalid IRIS assessment receipt' })
+      expect(composer.draft.iris_assessment_receipt).toBeNull()
+      server.resetHandlers()
+      expect(await composer.stakeOne()).toMatchObject({ thought: 'Receipted.' })
+      await vi.waitFor(() => expect(bodies).toHaveLength(2))
+      expect(bodies[0].iris_assessment_receipt).toBe('stale')
+      expect(bodies[1]).not.toHaveProperty('iris_assessment_receipt')
+    })
+
+    it('keeps the receipt after a rejection that is not validation', async () => {
+      const composer = await signedIn()
+      fail('POST /api/fourthought/stake', 500, 'boom')
+      composer.update({ thought: 'Receipted.', iris_assessment_receipt: 'r' })
+      await composer.stakeOne()
+      expect(composer.draft.iris_assessment_receipt).toBe('r')
+    })
+
     it('shows forbidden on the form', async () => {
       const composer = await signedIn()
       fail('POST /api/fourthought/stake', 403, 'staking is not enabled for this account')
@@ -461,14 +413,23 @@ describe('useComposerStore', () => {
       expect(composer.draft).toMatchObject({ type: 'statement', domain: 'art', verity: 0.3, valence: 0.1, iris_assessment_receipt: null })
     })
 
-    it('drops the receipt when the thought changed while suggesting', async () => {
+    it('ignores a suggestion for text that has since changed', async () => {
       const composer = await signedIn()
-      composer.update({ thought: 'First.' })
+      composer.update({ thought: 'First.', verity: 0.2 })
       const pending = composer.suggest()
       composer.update({ thought: 'Second.' })
       await pending
-      expect(composer.draft.iris_assessment_receipt).toBeNull()
-      expect(composer.draft.verity).toBe(0.7)
+      expect(composer.draft).toMatchObject({ thought: 'Second.', verity: 0.2, valence: 0, iris_assessment_receipt: null })
+      expect(composer.suggesting).toBe(false)
+    })
+
+    it('expires the session on auth', async () => {
+      const composer = await signedIn()
+      fail('POST /api/fourthought/suggest', 401, 'log in')
+      composer.update({ thought: 'X.' })
+      await composer.suggest()
+      expect(composer.fieldErrors).toEqual({ form: 'log in' })
+      expect(useSessionStore().status).toBe('anonymous')
     })
 
     it('is single-flight', async () => {
@@ -530,6 +491,14 @@ describe('useComposerStore', () => {
       expect(distill).toHaveBeenCalledTimes(1)
     })
 
+    it('expires the session on auth', async () => {
+      const composer = await signedIn()
+      fail('POST /api/fourthought/distill', 401, 'log in')
+      await composer.distill('A.')
+      expect(composer.fieldErrors).toEqual({ form: 'log in' })
+      expect(useSessionStore().status).toBe('anonymous')
+    })
+
     it('shows the local length limit on the form', async () => {
       const composer = await signedIn()
       await composer.distill('x'.repeat(50001))
@@ -569,6 +538,14 @@ describe('useComposerStore', () => {
       expect(composer.multi[0].error).toBe(SINGLE_CLAIM_MESSAGE)
       expect(composer.mode).toBe('multi')
       expect(composer.staking).toBe(false)
+    })
+
+    it('drops a failing row receipt after a validation rejection', async () => {
+      const composer = await signedIn()
+      rhizome.state.distillation = [{ thought: 'The river rose. The town flooded.', iris_assessment_receipt: 'r' }]
+      await composer.distill('x')
+      await composer.stakeMulti()
+      expect(composer.multi[0]).toMatchObject({ error: SINGLE_CLAIM_MESSAGE, iris_assessment_receipt: null })
     })
 
     it('returns to single mode when every row is staked', async () => {

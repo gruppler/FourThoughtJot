@@ -5,82 +5,14 @@ import { useRhizome } from 'src/services/rhizome/index.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { useSettingsStore } from 'src/stores/settings.js'
 import { ALLOWED_TIERS, ALLOWED_TYPES, normalizeDomain } from 'src/constants/fourthought.js'
+import { DRAFT_FIELDS, clamp, isThoughtId, nonEmpty, stakePayload } from 'src/services/rhizome/stake.js'
 
 const PERSIST_MS = 500
-const STAKE_PREFIX = 'fourthought:stake:'
-
-const clamp = (value, lo, hi, fallback) => (Number.isFinite(value) ? Math.max(lo, Math.min(hi, value)) : fallback)
-const inRange = (value, lo, hi) => Number.isFinite(value) && value >= lo && value <= hi
-const nonEmpty = (value) => typeof value === 'string' && value !== ''
-
-/** A thought id Rhizome accepts: a positive integer, or a portable `fourthought:stake:` id. */
-const isThoughtId = (value) => (Number.isInteger(value) && value > 0) ||
-  (typeof value === 'string' && value.startsWith(STAKE_PREFIX) && value.length > STAKE_PREFIX.length)
-
-function idFromText (text) {
-  const value = String(text ?? '').trim()
-  if (/^\d+$/.test(value) && Number(value) > 0) return Number(value)
-  return isThoughtId(value) ? value : null
-}
-
-/**
- * The thought id in a Jot thread URL, `<nodeUrl>/t/<id>` with an optional
- * query or fragment, or null for any other text.
- */
-export function threadId (text, nodeUrl) {
-  const value = String(text ?? '').trim()
-  if (!nodeUrl || !value.startsWith(`${nodeUrl}/t/`)) return null
-  const raw = value.slice(nodeUrl.length + 3).split(/[?#]/)[0]
-  try {
-    return idFromText(decodeURIComponent(raw))
-  } catch {
-    return null
-  }
-}
-
-/** The thought id in pasted text: an id, or a thread URL on `nodeUrl`. Null otherwise. */
-export function parseReference (text, nodeUrl) {
-  return idFromText(text) ?? threadId(text, nodeUrl)
-}
-
-/**
- * The `/stake` body for a draft. Questions carry no verity of their own and
- * send 0.5; verity and valence are clamped; `peer_id` and the IRIS receipt
- * are sent only when set.
- */
-export function stakePayload (draft) {
-  const payload = {
-    thought: String(draft.thought ?? '').trim(),
-    type: draft.type,
-    domain: normalizeDomain(draft.domain),
-    verity: draft.type === 'question' ? 0.5 : clamp(draft.verity, 0, 1, 0.5),
-    valence: clamp(draft.valence, -1, 1, 0),
-    tier: draft.tier,
-    reply_to: draft.reply_to ?? null,
-    references: (draft.references ?? []).map((reference) => reference.id)
-  }
-  if (draft.peer_id) payload.peer_id = draft.peer_id
-  if (nonEmpty(draft.iris_assessment_receipt)) payload.iris_assessment_receipt = draft.iris_assessment_receipt
-  return payload
-}
-
-// Field validators for a stored draft; a field that fails keeps its default.
-const VALID = {
-  thought: (v) => typeof v === 'string',
-  type: (v) => ALLOWED_TYPES.includes(v),
-  domain: (v) => normalizeDomain(v, null) === v,
-  verity: (v) => inRange(v, 0, 1),
-  valence: (v) => inRange(v, -1, 1),
-  tier: (v) => ALLOWED_TIERS.includes(v),
-  reply_to: isThoughtId,
-  peer_id: nonEmpty,
-  references: Array.isArray,
-  iris_assessment_receipt: nonEmpty
-}
 
 /**
  * The thought being written, persisted (debounced) under `KEYS.draft`, plus
- * the rows of a multi-thought stake. Stake failures land in `fieldErrors`:
+ * the rows of a multi-thought stake. The IRIS receipt stays in memory only.
+ * Stake failures land in `fieldErrors`:
  * validation messages on `thought`, everything else on `form`. A network
  * failure is rethrown after the draft is kept.
  */
@@ -119,7 +51,8 @@ export const useComposerStore = defineStore('composer', () => {
     clearTimeout(timer)
     timer = setTimeout(() => {
       timer = null
-      getKV().set(KEYS.draft, JSON.parse(JSON.stringify(draft.value))).catch(() => {})
+      const { iris_assessment_receipt: _receipt, ...stored } = JSON.parse(JSON.stringify(draft.value))
+      getKV().set(KEYS.draft, stored).catch(() => {})
     }, PERSIST_MS)
   }
 
@@ -135,7 +68,7 @@ export const useComposerStore = defineStore('composer', () => {
     const next = defaults()
     for (const key of dirty) next[key] = draft.value[key]
     if (saved && typeof saved === 'object') {
-      for (const [key, valid] of Object.entries(VALID)) {
+      for (const [key, valid] of Object.entries(DRAFT_FIELDS)) {
         if (!dirty.has(key) && valid(saved[key])) next[key] = saved[key]
       }
       next.references = next.references.filter((r) => r && isThoughtId(r.id))
@@ -187,8 +120,9 @@ export const useComposerStore = defineStore('composer', () => {
       : null
   }
 
+  /** Adds `{ id, peer_id?, preview? }` unless its id is not a thought id or is already referenced. */
   function addReference (reference) {
-    if (draft.value.references.some((r) => r.id === reference.id)) return
+    if (!isThoughtId(reference?.id) || draft.value.references.some((r) => r.id === reference.id)) return
     update({ references: [...draft.value.references, reference] })
   }
 
@@ -203,17 +137,18 @@ export const useComposerStore = defineStore('composer', () => {
     const { thought, tier, type } = draft.value
     try {
       const s = await useRhizome().suggest({ thought, tier, provided_type: type })
+      // A suggestion describes the text it was asked about.
+      if (draft.value.thought !== thought) return
       const patch = {}
       if (ALLOWED_TYPES.includes(s.type)) patch.type = s.type
       if (normalizeDomain(s.domain, null)) patch.domain = normalizeDomain(s.domain)
       if (Number.isFinite(s.verity)) patch.verity = clamp(s.verity, 0, 1)
       if (Number.isFinite(s.valence)) patch.valence = clamp(s.valence, -1, 1)
-      if (nonEmpty(s.iris_assessment_receipt) && draft.value.thought === thought) {
-        patch.iris_assessment_receipt = s.iris_assessment_receipt
-      }
+      if (nonEmpty(s.iris_assessment_receipt)) patch.iris_assessment_receipt = s.iris_assessment_receipt
       update(patch)
     } catch (err) {
       fieldErrors.value = { form: err.message }
+      expireOnAuth(err)
     } finally {
       suggesting.value = false
     }
@@ -243,6 +178,7 @@ export const useComposerStore = defineStore('composer', () => {
       mode.value = 'multi'
     } catch (err) {
       fieldErrors.value = { form: err.message }
+      expireOnAuth(err)
     } finally {
       distilling.value = false
     }
@@ -266,9 +202,18 @@ export const useComposerStore = defineStore('composer', () => {
     multi.value = multi.value.filter((r) => r.key !== key)
   }
 
-  /** Ends the session on `auth`; rethrows `network`, after the caller kept the draft. */
-  function handleStakeError (err) {
+  function expireOnAuth (err) {
     if (err.kind === 'auth') useSessionStore().expire()
+  }
+
+  /**
+   * Drops the receipt of a `validation` rejection whose payload carried one,
+   * since an expired or foreign receipt would fail every retry. Ends the
+   * session on `auth`; rethrows `network`, after the caller kept the draft.
+   */
+  function handleStakeError (err, target, payload) {
+    if (err.kind === 'validation' && payload.iris_assessment_receipt) target.iris_assessment_receipt = null
+    expireOnAuth(err)
     if (err.kind === 'network') throw err
   }
 
@@ -277,13 +222,14 @@ export const useComposerStore = defineStore('composer', () => {
     if (staking.value) return null
     staking.value = true
     fieldErrors.value = {}
+    const payload = stakePayload(target)
     try {
-      const entry = await useRhizome().stake(stakePayload(target))
+      const entry = await useRhizome().stake(payload)
       if (target === draft.value) await reset()
       return entry
     } catch (err) {
       fieldErrors.value = { [err.kind === 'validation' ? 'thought' : 'form']: err.message }
-      handleStakeError(err)
+      handleStakeError(err, target, payload)
       return null
     } finally {
       staking.value = false
@@ -298,12 +244,13 @@ export const useComposerStore = defineStore('composer', () => {
     fieldErrors.value = {}
     try {
       for (const current of [...multi.value]) {
+        const payload = stakePayload(current)
         try {
-          staked.push(await useRhizome().stake(stakePayload(current)))
+          staked.push(await useRhizome().stake(payload))
           removeRow(current.key)
         } catch (err) {
           current.error = err.message
-          handleStakeError(err)
+          handleStakeError(err, current, payload)
           return { staked, failed: current }
         }
       }

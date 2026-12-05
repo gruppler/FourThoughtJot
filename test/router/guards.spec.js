@@ -74,7 +74,7 @@ describe('routes', () => {
 
   it('keeps login and popup outside the layout, and the catch-all last', () => {
     expect(find('/login').meta).toBeUndefined()
-    expect(find('/popup').meta).toEqual({ auth: true })
+    expect(find('/popup').meta).toBeUndefined()
     expect(routes.at(-1).path).toBe('/:catchAll(.*)*')
   })
 
