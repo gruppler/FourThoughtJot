@@ -2,13 +2,16 @@
   <div class="fullscreen flex flex-center q-pa-md">
     <div class="login-page column q-gutter-md">
       <div class="text-h5">{{ t("appTitle") }}</div>
+      <div v-if="localLogout" data-test="notice" class="text-warning">
+        {{ t("Logged out on this device only") }}
+      </div>
       <login-form @success="done" @access-needed="accessNeeded" />
     </div>
   </div>
 </template>
 
 <script>
-import { defineComponent } from "vue";
+import { computed, defineComponent } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
 import LoginForm from "components/LoginForm.vue";
@@ -41,7 +44,10 @@ export default defineComponent({
       if (process.env.MODE === "bex") router.push("/options");
     };
 
-    return { t, done, accessNeeded };
+    // Set by Settings when the node could not be told about a logout.
+    const localLogout = computed(() => route.query.notice === "local-logout");
+
+    return { t, done, accessNeeded, localLogout };
   },
 });
 </script>

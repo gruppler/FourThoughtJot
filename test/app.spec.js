@@ -6,8 +6,9 @@ import { getActivePinia } from 'pinia'
 import { rhizome } from './msw/handlers.js'
 import { atNodeOrigin, memoryRouter, plugins, resetApp } from './helpers/app.js'
 import { authGuard } from 'src/router/index.js'
-import { useMainStore } from 'src/stores/main.js'
+import { KEYS, getKV } from 'src/persistence/index.js'
 import { useSessionStore } from 'src/stores/session.js'
+import { useSettingsStore } from 'src/stores/settings.js'
 import createStore from 'src/stores/index.js'
 import App from 'src/App.vue'
 
@@ -60,15 +61,33 @@ describe('App', () => {
     expect(init).toHaveBeenCalledTimes(1)
   })
 
-  it('follows the dark mode setting and maps icons', async () => {
-    const { wrapper } = await mountApp()
+  it('applies the stored dark mode and follows changes', async () => {
+    await getKV().set(KEYS.settings, { dark: true })
+    const { router, wrapper } = await mountApp()
     const $q = wrapper.vm.$q
-    useMainStore().dark = true
+    await router.push('/')
+    await vi.waitFor(() => expect(useSettingsStore().dark).toBe(true))
     await flushPromises()
     expect($q.dark.isActive).toBe(true)
-    useMainStore().dark = false
+    await useSettingsStore().setDark(false)
     await flushPromises()
     expect($q.dark.isActive).toBe(false)
+    expect($q.dark.mode).toBe(false)
+  })
+
+  it('loads the settings without waiting for them to show the route', async () => {
+    const load = vi.spyOn(useSettingsStore(), 'load').mockReturnValue(new Promise(() => {}))
+    const { router, wrapper } = await mountApp()
+    await router.push('/')
+    await flushPromises()
+    expect(load).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('.home').exists()).toBe(true)
+    expect(wrapper.vm.$q.dark.mode).toBe('auto')
+  })
+
+  it('maps icons', async () => {
+    const { wrapper } = await mountApp()
+    const $q = wrapper.vm.$q
     expect($q.iconMapFn('add')).toEqual({ icon: 'mdi-plus' })
     expect($q.iconMapFn('no-such-icon')).toBeUndefined()
   })

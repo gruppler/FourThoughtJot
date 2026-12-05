@@ -1,0 +1,123 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { h } from 'vue'
+import { RouterView } from 'vue-router'
+import { mount, flushPromises } from '@vue/test-utils'
+import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
+import { QSelect } from 'quasar'
+import { HttpResponse } from 'msw'
+import { server, NODE } from '../msw/server.js'
+import { rhizome } from '../msw/handlers.js'
+import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../helpers/app.js'
+import { useSessionStore } from 'src/stores/session.js'
+import { useSettingsStore } from 'src/stores/settings.js'
+import SettingsPage from 'src/pages/SettingsPage.vue'
+import LoginPage from 'src/pages/LoginPage.vue'
+
+installQuasarPlugin()
+
+beforeEach(() => atNodeOrigin())
+afterEach(resetApp)
+
+async function mountSettings () {
+  rhizome.signIn('alice')
+  await useSessionStore().init()
+  const router = memoryRouter([
+    { path: '/settings', component: SettingsPage },
+    { path: '/login', component: LoginPage }
+  ])
+  await router.push('/settings')
+  const wrapper = mount({ render: () => h(RouterView) }, { global: { plugins: plugins(router) } })
+  await flushPromises()
+  return { router, wrapper }
+}
+
+const toggle = (wrapper) => wrapper.find('[data-test="theme-toggle"]')
+const selects = (wrapper) => wrapper.findAllComponents(QSelect)
+
+describe('SettingsPage', () => {
+  it('shows the account and the node', async () => {
+    const { wrapper } = await mountSettings()
+    const account = wrapper.find('[data-test="account"]')
+    expect(account.text()).toContain('Alice')
+    expect(account.text()).toContain(NODE)
+  })
+
+  it('cycles the theme auto → dark → light → auto on click', async () => {
+    const { wrapper } = await mountSettings()
+    const settings = useSettingsStore()
+    expect(toggle(wrapper).text()).toContain('Auto theme')
+    await toggle(wrapper).trigger('click')
+    expect(settings.dark).toBe(true)
+    expect(toggle(wrapper).text()).toContain('Dark theme')
+    await toggle(wrapper).trigger('click')
+    expect(settings.dark).toBe(false)
+    expect(toggle(wrapper).text()).toContain('Light theme')
+    await toggle(wrapper).trigger('click')
+    expect(settings.dark).toBe('auto')
+    expect(toggle(wrapper).text()).toContain('Auto theme')
+  })
+
+  it('resets the theme to auto on right-click', async () => {
+    const { wrapper } = await mountSettings()
+    const settings = useSettingsStore()
+    await settings.setDark(false)
+    const setDark = vi.spyOn(settings, 'setDark')
+    const event = new MouseEvent('contextmenu', { cancelable: true, bubbles: true })
+    toggle(wrapper).element.dispatchEvent(event)
+    await flushPromises()
+    expect(setDark).toHaveBeenCalledWith(null)
+    expect(event.defaultPrevented).toBe(true)
+    expect(settings.dark).toBe('auto')
+  })
+
+  it('offers the tiers and domains and saves a changed default', async () => {
+    const { wrapper } = await mountSettings()
+    const settings = useSettingsStore()
+    const setDefaults = vi.spyOn(settings, 'setDefaults')
+    const [tier, domain] = selects(wrapper)
+    expect(tier.props('modelValue')).toBe('local')
+    expect(tier.props('options').map((o) => o.label)).toEqual(['Private', 'Local', 'Global'])
+    expect(domain.props('modelValue')).toBe('cognicism')
+    expect(domain.props('options').map((o) => o.value))
+      .toEqual(['cognicism', 'health', 'art', 'finance', 'research'])
+    expect(domain.props('options')[2].label).toBe('Art')
+
+    tier.vm.$emit('update:modelValue', 'global')
+    await flushPromises()
+    expect(setDefaults).toHaveBeenLastCalledWith({ tier: 'global' })
+    domain.vm.$emit('update:modelValue', 'health')
+    await flushPromises()
+    expect(setDefaults).toHaveBeenLastCalledWith({ domain: 'health' })
+    expect(settings.defaultTier).toBe('global')
+    expect(settings.defaultDomain).toBe('health')
+    expect(tier.props('modelValue')).toBe('global')
+  })
+
+  it('has a slot for the outbox', async () => {
+    const { wrapper } = await mountSettings()
+    expect(wrapper.find('[data-test="outbox-slot"]').exists()).toBe(true)
+  })
+
+  it('logs out and goes to login', async () => {
+    const { router, wrapper } = await mountSettings()
+    const session = useSessionStore()
+    const logout = vi.spyOn(session, 'logout')
+    await wrapper.find('[data-test="logout"]').trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/login'))
+    expect(logout).toHaveBeenCalledTimes(1)
+    expect(session.status).toBe('anonymous')
+    expect(router.currentRoute.value.query).toEqual({})
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Logged out on this device only')
+  })
+
+  it('tells the login page when only the local session ended', async () => {
+    const { router, wrapper } = await mountSettings()
+    server.use(...rhizome({ 'POST /api/account/logout': () => HttpResponse.error() }))
+    await wrapper.find('[data-test="logout"]').trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/login'))
+    expect(router.currentRoute.value.query).toEqual({ notice: 'local-logout' })
+    await flushPromises()
+    expect(wrapper.find('[data-test="notice"]').text()).toBe('Logged out on this device only')
+  })
+})

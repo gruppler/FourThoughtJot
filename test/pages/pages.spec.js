@@ -10,7 +10,6 @@ import LoginPage, { safeNext } from 'src/pages/LoginPage.vue'
 import FeedPage from 'src/pages/FeedPage.vue'
 import ThreadPage from 'src/pages/ThreadPage.vue'
 import ComposePage from 'src/pages/ComposePage.vue'
-import SettingsPage from 'src/pages/SettingsPage.vue'
 import PopupPage from 'src/pages/PopupPage.vue'
 import OptionsPage from 'src/pages/OptionsPage.vue'
 
@@ -69,6 +68,16 @@ describe('LoginPage', () => {
     expect(push).not.toHaveBeenCalled()
   })
 
+  it('says when the logout only ended the local session', async () => {
+    const { wrapper } = await mountLogin('/login?notice=local-logout')
+    expect(wrapper.find('[data-test="notice"]').text()).toBe('Logged out on this device only')
+  })
+
+  it.each(['/login', '/login?notice=other'])('shows no notice at %s', async (path) => {
+    const { wrapper } = await mountLogin(path)
+    expect(wrapper.find('[data-test="notice"]').exists()).toBe(false)
+  })
+
   it('goes home instead of back to login', async () => {
     const { router, wrapper } = await mountLogin('/login?next=%2Flogin%3Fnext%3D%252Fcompose')
     await logIn(router, wrapper)
@@ -125,7 +134,6 @@ describe('placeholder pages', () => {
     [FeedPage, 'Feed'],
     [ThreadPage, 'Thread'],
     [ComposePage, 'Compose'],
-    [SettingsPage, 'Settings'],
     [PopupPage, 'FourThought Jot'],
     [OptionsPage, 'Options']
   ])('%#: renders its title', (Page, title) => {

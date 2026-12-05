@@ -1,0 +1,172 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { atNodeOrigin, resetApp } from '../helpers/app.js'
+import { KEYS, getKV } from 'src/persistence/index.js'
+import { useSettingsStore } from 'src/stores/settings.js'
+
+beforeEach(() => atNodeOrigin())
+afterEach(resetApp)
+
+const DEFAULTS = { dark: 'auto', defaultTier: 'local', defaultDomain: 'cognicism' }
+
+const state = (settings) => ({
+  dark: settings.dark,
+  defaultTier: settings.defaultTier,
+  defaultDomain: settings.defaultDomain
+})
+
+/** A fresh Pinia, as after a page reload. */
+function reload () {
+  setActivePinia(createPinia())
+  return useSettingsStore()
+}
+
+describe('useSettingsStore', () => {
+  it('starts with the defaults', () => {
+    expect(state(useSettingsStore())).toEqual(DEFAULTS)
+  })
+
+  it('keeps the defaults when nothing is stored', async () => {
+    const settings = useSettingsStore()
+    await settings.load()
+    expect(state(settings)).toEqual(DEFAULTS)
+  })
+
+  it('persists changes and loads them after a reload', async () => {
+    const settings = useSettingsStore()
+    await settings.load()
+    await settings.setDark(true)
+    await settings.setDefaults({ tier: 'global', domain: 'health' })
+    const stored = { dark: true, defaultTier: 'global', defaultDomain: 'health' }
+    expect(await getKV().get(KEYS.settings)).toEqual(stored)
+
+    const again = reload()
+    await again.load()
+    expect(state(again)).toEqual(stored)
+  })
+
+  it('loads valid stored fields and ignores invalid ones', async () => {
+    await getKV().set(KEYS.settings, { dark: 'sometimes', defaultTier: 'global', defaultDomain: 'astrology' })
+    const settings = useSettingsStore()
+    await settings.load()
+    expect(state(settings)).toEqual({ ...DEFAULTS, defaultTier: 'global' })
+  })
+
+  it.each([false, true, 'auto'])('loads a stored dark mode of %j', async (dark) => {
+    await getKV().set(KEYS.settings, { dark, defaultDomain: 'art' })
+    const settings = useSettingsStore()
+    await settings.load()
+    expect(state(settings)).toEqual({ ...DEFAULTS, dark, defaultDomain: 'art' })
+  })
+
+  it.each([null, 'settings', 42])('ignores a stored value of %j', async (value) => {
+    await getKV().set(KEYS.settings, value)
+    const settings = useSettingsStore()
+    await settings.load()
+    expect(state(settings)).toEqual(DEFAULTS)
+  })
+
+  it('keeps the defaults when storage fails', async () => {
+    vi.spyOn(getKV(), 'get').mockRejectedValue(new Error('IndexedDB is broken'))
+    const settings = useSettingsStore()
+    await expect(settings.load()).resolves.toBeUndefined()
+    expect(state(settings)).toEqual(DEFAULTS)
+  })
+
+  it('keeps a change made while loading', async () => {
+    await getKV().set(KEYS.settings, { dark: true, defaultTier: 'global' })
+    const settings = useSettingsStore()
+    const loading = settings.load()
+    await settings.setDark(false)
+    await loading
+    expect(state(settings)).toEqual({ ...DEFAULTS, dark: false })
+    expect(await getKV().get(KEYS.settings)).toEqual({ ...DEFAULTS, dark: false })
+  })
+
+  it('tries storage again after a failed load', async () => {
+    const get = vi.spyOn(getKV(), 'get').mockRejectedValueOnce(new Error('IndexedDB is broken'))
+    await getKV().set(KEYS.settings, { defaultTier: 'private' })
+    const settings = useSettingsStore()
+    await settings.load()
+    expect(settings.defaultTier).toBe('local')
+    await settings.load()
+    expect(settings.defaultTier).toBe('private')
+    expect(get).toHaveBeenCalledTimes(2)
+  })
+
+  it('reads storage once for concurrent and later loads', async () => {
+    const get = vi.spyOn(getKV(), 'get')
+    const settings = useSettingsStore()
+    await Promise.all([settings.load(), settings.load()])
+    await settings.load()
+    expect(get).toHaveBeenCalledTimes(1)
+  })
+
+  describe('setDark', () => {
+    it.each([true, false, 'auto'])('stores %j', async (mode) => {
+      const settings = useSettingsStore()
+      await settings.setDark(mode)
+      expect(settings.dark).toBe(mode)
+      expect(await getKV().get(KEYS.settings)).toEqual({ ...DEFAULTS, dark: mode })
+    })
+
+    it('stores null as auto', async () => {
+      const settings = useSettingsStore()
+      await settings.setDark(true)
+      await settings.setDark(null)
+      expect(settings.dark).toBe('auto')
+      expect((await getKV().get(KEYS.settings)).dark).toBe('auto')
+    })
+
+    it.each(['dark', undefined, 1])('rejects %j', async (mode) => {
+      const settings = useSettingsStore()
+      expect(() => settings.setDark(mode)).toThrow(RangeError)
+      expect(settings.dark).toBe('auto')
+      expect(await getKV().get(KEYS.settings)).toBeUndefined()
+    })
+
+    it('survives a storage failure', async () => {
+      vi.spyOn(getKV(), 'set').mockRejectedValue(new Error('quota'))
+      const settings = useSettingsStore()
+      await expect(settings.setDark(false)).resolves.toBeUndefined()
+      expect(settings.dark).toBe(false)
+    })
+  })
+
+  describe('setDefaults', () => {
+    it('sets only the fields it is given', async () => {
+      const settings = useSettingsStore()
+      await settings.setDefaults({ tier: 'private' })
+      expect(state(settings)).toEqual({ ...DEFAULTS, defaultTier: 'private' })
+      await settings.setDefaults({ domain: 'finance' })
+      expect(state(settings)).toEqual({ ...DEFAULTS, defaultTier: 'private', defaultDomain: 'finance' })
+      expect(await getKV().get(KEYS.settings)).toEqual(state(settings))
+    })
+
+    it('normalizes the domain', async () => {
+      const settings = useSettingsStore()
+      await settings.setDefaults({ domain: ' Research ' })
+      expect(settings.defaultDomain).toBe('research')
+      await settings.setDefaults({ domain: 'general' })
+      expect(settings.defaultDomain).toBe('cognicism')
+    })
+
+    it.each([
+      [{ tier: 'public' }],
+      [{ tier: 'global', domain: 'astrology' }],
+      [{ tier: 'nope', domain: 'art' }],
+      [{ domain: '' }]
+    ])('rejects %j and changes nothing', async (defaults) => {
+      const settings = useSettingsStore()
+      expect(() => settings.setDefaults(defaults)).toThrow(RangeError)
+      expect(state(settings)).toEqual(DEFAULTS)
+      expect(await getKV().get(KEYS.settings)).toBeUndefined()
+    })
+
+    it('accepts no arguments', async () => {
+      const settings = useSettingsStore()
+      await settings.setDefaults()
+      expect(await getKV().get(KEYS.settings)).toEqual(DEFAULTS)
+    })
+  })
+})

@@ -9,20 +9,20 @@
 import { defineComponent, onBeforeUnmount, watch } from "vue";
 import { useQuasar } from "quasar";
 import { useRouter } from "vue-router";
-import { useMainStore } from "stores/main";
 import { useSessionStore } from "stores/session";
+import { useSettingsStore } from "stores/settings";
 import { watchSessionExpiry } from "src/router/session-redirect.js";
 import ICONS from "./icons";
 
 export default defineComponent({
   name: "App",
   setup() {
-    const store = useMainStore();
     const session = useSessionStore();
+    const settings = useSettingsStore();
     const $q = useQuasar();
 
-    $q.dark.set(store.dark);
-    watch(() => store.dark, (val) => $q.dark.set(val));
+    $q.dark.set(settings.dark);
+    watch(() => settings.dark, (val) => $q.dark.set(val));
 
     $q.iconMapFn = (name) => {
       const icon = ICONS[name];
@@ -31,6 +31,7 @@ export default defineComponent({
 
     onBeforeUnmount(watchSessionExpiry(useRouter(), session));
     session.init().catch(() => {});
+    settings.load();
 
     return { session };
   },
