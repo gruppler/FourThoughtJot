@@ -140,5 +140,6 @@ export default defineComponent({
 .feed-page {
   max-width: 720px;
   margin: 0 auto;
+  padding-bottom: 88px;
 }
 </style>

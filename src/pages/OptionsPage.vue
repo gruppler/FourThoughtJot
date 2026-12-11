@@ -200,6 +200,7 @@ export default defineComponent({
 
 <style scoped>
 .options-page {
-  max-width: 480px;
+  max-width: 560px;
+  margin: 0 auto;
 }
 </style>

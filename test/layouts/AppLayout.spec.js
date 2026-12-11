@@ -3,7 +3,7 @@ import { h } from 'vue'
 import { RouterView } from 'vue-router'
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
-import { QDrawer, QFooter, QRouteTab, QTooltip } from 'quasar'
+import { QDrawer, QFooter, QLayout, QRouteTab, QTooltip } from 'quasar'
 import { HttpResponse } from 'msw'
 import { server } from '../msw/server.js'
 import { rhizome } from '../msw/handlers.js'
@@ -87,6 +87,13 @@ describe('AppLayout', () => {
     await items[1].trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/settings')
+  })
+
+  it('keeps the header and the side rail fixed while the page scrolls', async () => {
+    const { wrapper } = await mountLayout({ wide: true })
+    const [header, middle] = wrapper.findComponent(QLayout).props('view').split(' ')
+    expect(header[1]).toBe('H')
+    expect(middle[0]).toBe('L')
   })
 
   it('names each rail item in a tooltip', async () => {
