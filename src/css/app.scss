@@ -46,6 +46,10 @@ $on-types: (
     flex-wrap: nowrap;
     white-space: nowrap;
   }
+  // Quasar's focus overlay lightens the last-clicked segment; keyboard focus keeps it.
+  .q-btn:not(:focus-visible) .q-focus-helper {
+    display: none;
+  }
 }
 // A bordered toggle's buttons sit 1px inside its border on each side.
 .jot-segmented.jot-h40 .q-btn {

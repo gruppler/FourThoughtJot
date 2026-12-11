@@ -73,6 +73,16 @@ describe('ComposeDialog', () => {
       expect(useComposerStore().draft.thought).toBe('Later')
     })
 
+    it('closes when Back leaves the deep link for the feed', async () => {
+      const { router, wrapper } = await mountCompose('/')
+      await router.push('/compose')
+      await vi.waitFor(() => expect(isOpen(wrapper)).toBe(true))
+      router.back()
+      await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/'))
+      await flushPromises()
+      expect(isOpen(wrapper)).toBe(false)
+    })
+
     it('closes from the dialog itself, leaving the deep link', async () => {
       const { router, wrapper } = await mountCompose('/compose?keep=y')
       dialog(wrapper).findComponent(QDialog).vm.$emit('update:modelValue', false)
@@ -217,6 +227,19 @@ describe('ComposeDialog', () => {
       composer.vm.$emit('queued')
       await flushPromises()
       expect(load).toHaveBeenCalledTimes(1)
+    })
+
+    it('reports a dismissal only when it closes without a stake', async () => {
+      const { wrapper } = await mountCompose('/compose')
+      const q = dialog(wrapper).findComponent(QDialog)
+      q.vm.$emit('update:modelValue', true)
+      await flushPromises()
+      expect(isOpen(wrapper)).toBe(true)
+      wrapper.findComponent(ThoughtComposer).vm.$emit('staked', { id: 4 })
+      await flushPromises()
+      expect(dialog(wrapper).emitted('dismissed')).toBeUndefined()
+      q.vm.$emit('update:modelValue', false)
+      expect(dialog(wrapper).emitted('dismissed')).toHaveLength(1)
     })
 
     it('leaves the feed as it is when closed without a stake', async () => {

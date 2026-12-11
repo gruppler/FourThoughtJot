@@ -24,6 +24,7 @@ function isWebUrl (text) {
  * The open state of the feed's compose dialog. `/compose` is its deep link
  * (the PWA share target, the extension's Open Jot link, bookmarks): arriving
  * there opens the dialog, and closing it replaces the route with `/`.
+ * Leaving `/compose` by other means, such as browser Back, closes it.
  *
  * On arrival, `?text`, `?ref` (a thought id or thread URL) and `?reply` (a
  * thought id) prefill the draft once, then leave the URL so a reload does
@@ -65,7 +66,10 @@ export function useComposeDialog () {
   }
 
   onMounted(arrive)
-  watch(() => route.path, arrive)
+  watch(() => route.path, (path, from) => {
+    if (from === COMPOSE_PATH) open.value = false
+    return arrive()
+  })
 
   /** Opens or closes the dialog; closing leaves the deep link for the feed. */
   function setOpen (value) {

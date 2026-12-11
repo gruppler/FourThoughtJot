@@ -28,7 +28,7 @@
         dense
         outlined
         options-dense
-        @update:model-value="(domain) => composer.update({ domain })"
+        @update:model-value="setDomain"
       />
       <q-btn-toggle
         data-test="mode"
@@ -42,7 +42,7 @@
         spread
       />
     </div>
-</div>
+  </div>
 </template>
 
 <script>
@@ -82,7 +82,13 @@ export default defineComponent({
       { value: "multi", label: t("Multi") },
     ]);
 
-    return { t, composer, draft, colors, typeOptions, domainOptions, modeOptions };
+    // The draft's domain is the domain of every multi row; rows show no domain of their own.
+    function setDomain(domain) {
+      composer.update({ domain });
+      for (const row of composer.multi) composer.updateRow(row.key, { domain });
+    }
+
+    return { t, composer, draft, colors, typeOptions, domainOptions, modeOptions, setDomain };
   },
 });
 </script>

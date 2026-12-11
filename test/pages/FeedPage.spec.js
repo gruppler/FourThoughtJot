@@ -191,6 +191,55 @@ describe('FeedPage', () => {
       expect(push).not.toHaveBeenCalled()
       expect(router.currentRoute.value.fullPath).toBe('/')
     })
+
+    it('drops the reply target when the reply is closed without a stake', async () => {
+      const { wrapper } = await mountFeed()
+      const composer = useComposerStore()
+      cards(wrapper)[1].vm.$emit('reply', cards(wrapper)[1].props('entry'))
+      await vi.waitFor(() => expect(document.body.querySelector('[data-test="reply-target"]')).not.toBeNull())
+      document.body.querySelector('[data-test="compose-close"]').click()
+      await vi.waitFor(() => expect(document.body.querySelector('[data-test="compose-dialog"]')).toBeNull())
+      expect(composer.draft.reply_to).toBeNull()
+      await wrapper.find('[data-test="compose"]').trigger('click')
+      await vi.waitFor(() => expect(document.body.querySelector('[data-test="compose-dialog"]')).not.toBeNull())
+      expect(document.body.querySelector('[data-test="reply-target"]')).toBeNull()
+      expect(composer.draft.reply_to).toBeNull()
+    })
+
+    it('keeps the reply target while a stake is in flight', async () => {
+      const { wrapper } = await mountFeed()
+      const composer = useComposerStore()
+      cards(wrapper)[1].vm.$emit('reply', cards(wrapper)[1].props('entry'))
+      await flushPromises()
+      composer.staking = true
+      wrapper.findComponent(ComposeDialog).findComponent(QDialog).vm.$emit('update:modelValue', false)
+      await flushPromises()
+      expect(composer.draft.reply_to).toBe(1)
+    })
+
+    it('keeps the reply target after a stake from the reply', async () => {
+      const { wrapper } = await mountFeed()
+      const composer = useComposerStore()
+      cards(wrapper)[1].vm.$emit('reply', cards(wrapper)[1].props('entry'))
+      await flushPromises()
+      const setReplyTarget = vi.spyOn(composer, 'setReplyTarget')
+      wrapper.findComponent(ComposeDialog).vm.$emit('done')
+      await flushPromises()
+      wrapper.findComponent(ComposeDialog).findComponent(QDialog).vm.$emit('update:modelValue', false)
+      await flushPromises()
+      expect(setReplyTarget).not.toHaveBeenCalled()
+    })
+
+    it('keeps the draft when the compose button\'s dialog is closed', async () => {
+      const { wrapper } = await mountFeed()
+      const composer = useComposerStore()
+      composer.setReplyTarget({ id: 7 })
+      await wrapper.find('[data-test="compose"]').trigger('click')
+      await flushPromises()
+      wrapper.findComponent(ComposeDialog).findComponent(QDialog).vm.$emit('update:modelValue', false)
+      await flushPromises()
+      expect(composer.draft.reply_to).toBe(7)
+    })
   })
 
   describe('compose button', () => {

@@ -49,12 +49,17 @@
     </div>
 
     <q-page-sticky position="bottom-right" :offset="[18, 18]">
-      <q-btn data-test="compose" fab color="primary" :icon="icons.edit" :aria-label="t('Compose')" @click="setOpen(true)">
+      <q-btn data-test="compose" fab color="primary" :icon="icons.edit" :aria-label="t('Compose')" @click="compose">
         <q-tooltip anchor="center left" self="center right">{{ t("Compose") }}</q-tooltip>
       </q-btn>
     </q-page-sticky>
 
-    <compose-dialog :model-value="composeOpen" @update:model-value="setOpen" @done="feed.load()" />
+    <compose-dialog
+      :model-value="composeOpen"
+      @update:model-value="setOpen"
+      @done="done"
+      @dismissed="dismissed"
+    />
   </q-page>
 </template>
 
@@ -76,7 +81,8 @@ import ICONS from "src/icons.js";
  * `?peer=` for a peer's thought; Vote opens the thread with `?vote=1`. The
  * Compose button and Reply open the compose dialog in place; `/compose`
  * renders this page with the dialog open. A stake from the dialog reloads
- * the list.
+ * the list. A reply dismissed without a stake drops its target, so the next
+ * compose is not a reply; the draft keeps the target across an unmount.
  */
 export default defineComponent({
   name: "FeedPage",
@@ -109,9 +115,23 @@ export default defineComponent({
 
     const open = (entry) => router.push(thread(entry));
     const vote = (entry) => router.push(thread(entry, { vote: "1" }));
+    let replying = false;
     const reply = (entry) => {
       composer.setReplyTarget(entry);
+      replying = true;
       setOpen(true);
+    };
+    const compose = () => {
+      replying = false;
+      setOpen(true);
+    };
+    const done = () => {
+      replying = false;
+      feed.load();
+    };
+    const dismissed = () => {
+      if (replying && !composer.staking) composer.setReplyTarget(null);
+      replying = false;
     };
 
     onMounted(() => {
@@ -130,6 +150,9 @@ export default defineComponent({
       open,
       vote,
       reply,
+      compose,
+      done,
+      dismissed,
       composeOpen,
       setOpen,
     };

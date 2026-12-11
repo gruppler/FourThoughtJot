@@ -123,9 +123,10 @@ const capitalize = (word) => word[0].toUpperCase() + word.slice(1);
 /**
  * The composer shared by the app and the extension popup. Ctrl or Cmd+Enter
  * in the thought stakes. Every control takes the colour of the selected
- * type. `compact` drops the domain select and the single/multi switch. Emits `staked(entry)` for each thought staked, and
- * `queued()` after a stake run that put thoughts in the outbox, which a
- * notice confirms until the thought changes.
+ * type. `compact` drops the domain select and the single/multi switch.
+ * Emits `staked(entry)` for each thought staked, and `queued()` after a
+ * stake run that put thoughts in the outbox, which a notice confirms until
+ * the thought changes.
  */
 export default defineComponent({
   name: "ThoughtComposer",

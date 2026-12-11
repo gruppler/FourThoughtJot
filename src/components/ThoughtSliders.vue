@@ -103,7 +103,7 @@ export default defineComponent({
 
 <style lang="scss" scoped>
 .thought-sliders {
-  gap: 10px;
+  gap: 16px;
 }
 .thought-slider--disabled {
   opacity: 0.45;

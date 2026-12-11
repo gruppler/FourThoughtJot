@@ -117,6 +117,18 @@ describe('ThoughtComposer', () => {
     expect(domain.text()).toContain('General')
   })
 
+  it('applies a domain chosen in multi mode to every row', async () => {
+    const wrapper = await mountComposer()
+    const composer = useComposerStore()
+    await composer.distill('One. Two.')
+    await flushPromises()
+    expect(composer.multi).toHaveLength(2)
+    wrapper.findComponent(QSelect).vm.$emit('update:modelValue', 'health')
+    await flushPromises()
+    expect(composer.draft.domain).toBe('health')
+    expect(composer.multi.map((r) => r.domain)).toEqual(['health', 'health'])
+  })
+
   it('puts the domain and the mode switch side by side', async () => {
     const wrapper = await mountComposer()
     const row = find(wrapper, 'domain-mode')
