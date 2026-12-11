@@ -248,6 +248,20 @@ export const useOutboxStore = defineStore('outbox', () => {
     if (item?.state === 'queued' && item.lastError === null && isCurrent(item)) await flush()
   }
 
+  /**
+   * Removes the current session's queued votes on `id` (matched by its string
+   * form) from `peerId`, or from the home node when it is empty. A vote that
+   * landed makes them stale: sent later, they would replace it.
+   */
+  async function dropQueuedVotes (id, peerId = null) {
+    await locked((list) => {
+      const stale = (item) => item.kind === 'vote' && item.state === 'queued' && isCurrent(item) &&
+        String(item.payload.id) === String(id) && (item.payload.peer_id || null) === (peerId || null)
+      const kept = list.filter((item) => !stale(item))
+      list.splice(0, list.length, ...kept)
+    })
+  }
+
   async function discard (clientId) {
     await locked((list) => {
       const index = indexOf(list, clientId)
@@ -255,5 +269,5 @@ export const useOutboxStore = defineStore('outbox', () => {
     })
   }
 
-  return { items, count, failedCount, load, isCurrent, enqueue, flush, retry, discard }
+  return { items, count, failedCount, load, isCurrent, enqueue, flush, retry, dropQueuedVotes, discard }
 })

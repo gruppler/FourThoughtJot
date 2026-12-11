@@ -1,0 +1,288 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { h } from 'vue'
+import { RouterView, createRouter, createWebHistory } from 'vue-router'
+import { mount, flushPromises } from '@vue/test-utils'
+import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
+import { HttpResponse } from 'msw'
+import { server } from '../msw/server.js'
+import { rhizome } from '../msw/handlers.js'
+import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../helpers/app.js'
+import { useSessionStore } from 'src/stores/session.js'
+import { useComposerStore } from 'src/stores/composer.js'
+import { useFeedStore } from 'src/stores/feed.js'
+import { useThreadStore } from 'src/stores/thread.js'
+import ThreadPage from 'src/pages/ThreadPage.vue'
+import ThoughtCard from 'src/components/ThoughtCard.vue'
+import ThoughtComposer from 'src/components/ThoughtComposer.vue'
+import VotePanel from 'src/components/VotePanel.vue'
+
+installQuasarPlugin()
+
+beforeEach(() => atNodeOrigin())
+afterEach(resetApp)
+
+const PEER = 'peer-1'
+const REMOTE = 'fourthought:stake:peer.test:7'
+const Home = { name: 'Home', render: () => null }
+
+function addRemoteThread () {
+  const base = { type: 'statement', domain: 'cognicism', tier: 'local', verity: 0.5, valence: 0, references: [], speaker_id: 'spk-peer', username: 'Peer' }
+  rhizome.state.entries.push(
+    { ...base, id: REMOTE, thought: 'Remote root.', reply_to: null, timestamp: '2026-12-01T10:00:00Z', references: [1, 'fourthought:stake:peer.test:9'] },
+    { ...base, id: 'fourthought:stake:peer.test:9', thought: 'Remote other.', reply_to: null, timestamp: '2026-12-01T11:00:00Z' }
+  )
+}
+
+async function mountThread (path, { settle = true } = {}) {
+  rhizome.signIn('alice')
+  await useSessionStore().init()
+  const router = memoryRouter([
+    { path: '/', component: Home },
+    { path: '/t/:id', component: ThreadPage }
+  ])
+  await router.push(path)
+  const wrapper = mount({ render: () => h(RouterView) }, { global: { plugins: plugins(router) } })
+  if (settle) await flushPromises()
+  return { router, wrapper }
+}
+
+const find = (wrapper, name) => wrapper.find(`[data-test="${name}"]`)
+const findAll = (wrapper, name) => wrapper.findAll(`[data-test="${name}"]`)
+const cards = (wrapper) => wrapper.findAllComponents(ThoughtCard)
+const card = (wrapper, id) => cards(wrapper).find((c) => String(c.props('entry').id) === String(id))
+
+describe('ThreadPage', () => {
+  it('shows the whole thread with the focus highlighted', async () => {
+    const { wrapper } = await mountThread('/t/2')
+    expect(wrapper.find('.q-page').exists()).toBe(true)
+    expect(cards(wrapper).map((c) => c.props('entry').id)).toEqual([1, 2])
+    expect(wrapper.find('.thread-tree__node--focus').text()).toContain('It rose a metre overnight.')
+    expect(find(wrapper, 'skeleton').exists()).toBe(false)
+    expect(wrapper.findComponent(VotePanel).exists()).toBe(false)
+  })
+
+  it('shows skeletons while loading', async () => {
+    let release
+    server.use(...rhizome({
+      'GET /api/fourthought/thread': () => new Promise((resolve) => {
+        release = () => resolve(HttpResponse.json({ error: 'gone' }, { status: 404 }))
+      })
+    }))
+    const { wrapper } = await mountThread('/t/1', { settle: false })
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'))
+    await flushPromises()
+    expect(findAll(wrapper, 'skeleton').length).toBeGreaterThan(0)
+    release()
+    await vi.waitFor(() => expect(find(wrapper, 'skeleton').exists()).toBe(false))
+  })
+
+  it('says when the thought is not found', async () => {
+    const { wrapper } = await mountThread('/t/404')
+    expect(find(wrapper, 'not-found').text()).toBe('Thought not found')
+    expect(find(wrapper, 'error').exists()).toBe(false)
+    expect(cards(wrapper)).toHaveLength(0)
+  })
+
+  it('shows other errors with Retry', async () => {
+    server.use(...rhizome({ 'GET /api/fourthought/thread': () => HttpResponse.json({ error: 'boom' }, { status: 500 }) }))
+    const { wrapper } = await mountThread('/t/1')
+    expect(find(wrapper, 'error').text()).toContain('Could not load the thread')
+    expect(find(wrapper, 'error').text()).toContain('boom')
+    server.resetHandlers()
+    await find(wrapper, 'retry').trigger('click')
+    await flushPromises()
+    expect(find(wrapper, 'error').exists()).toBe(false)
+    expect(cards(wrapper)).toHaveLength(2)
+  })
+
+  it('opens a peer thread with peer_id and names the peer', async () => {
+    addRemoteThread()
+    useFeedStore().peers = [{ node_id: PEER, name: 'Peer One' }]
+    const open = vi.spyOn(useThreadStore(), 'open')
+    const { wrapper } = await mountThread(`/t/${encodeURIComponent(REMOTE)}?peer=${PEER}`)
+    expect(open).toHaveBeenCalledWith(REMOTE, PEER)
+    expect(card(wrapper, REMOTE).props('peerName')).toBe('Peer One')
+  })
+
+  it('leaves the peer name empty for an unknown peer', async () => {
+    addRemoteThread()
+    const { wrapper } = await mountThread(`/t/${encodeURIComponent(REMOTE)}?peer=${PEER}`)
+    expect(card(wrapper, REMOTE).props('peerName')).toBe('')
+  })
+
+  it('reloads when the id or peer changes', async () => {
+    const { router, wrapper } = await mountThread('/t/1')
+    const open = vi.spyOn(useThreadStore(), 'open')
+    await router.push('/t/3')
+    await flushPromises()
+    expect(open).toHaveBeenLastCalledWith('3', null)
+    expect(cards(wrapper).map((c) => c.props('entry').id)).toEqual([3])
+    await router.push('/t/3?vote=1')
+    await flushPromises()
+    expect(open).toHaveBeenCalledTimes(1)
+  })
+
+  describe('Back', () => {
+    it('goes back when there is history', async () => {
+      rhizome.signIn('alice')
+      await useSessionStore().init()
+      const router = createRouter({ history: createWebHistory(), routes: [{ path: '/', component: Home }, { path: '/t/:id', component: ThreadPage }] })
+      await router.push('/')
+      await router.push('/t/1')
+      const wrapper = mount({ render: () => h(RouterView) }, { global: { plugins: plugins(router) } })
+      await flushPromises()
+      const back = vi.spyOn(router, 'back').mockImplementation(() => {})
+      await find(wrapper, 'back').trigger('click')
+      expect(back).toHaveBeenCalled()
+      expect(router.currentRoute.value.fullPath).toBe('/t/1')
+    })
+
+    it('goes home without history', async () => {
+      const { router, wrapper } = await mountThread('/t/1')
+      await find(wrapper, 'back').trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.fullPath).toBe('/')
+    })
+  })
+
+  describe('vote', () => {
+    it('opens the vote panel for the focus thought with ?vote=1', async () => {
+      const { wrapper } = await mountThread('/t/2?vote=1')
+      expect(wrapper.findComponent(VotePanel).props('entryId')).toBe(2)
+    })
+
+    it('toggles the vote panel for a node', async () => {
+      const { wrapper } = await mountThread('/t/1')
+      card(wrapper, 2).vm.$emit('vote', card(wrapper, 2).props('entry'))
+      await flushPromises()
+      expect(wrapper.findComponent(VotePanel).props('entryId')).toBe(2)
+      card(wrapper, 2).vm.$emit('vote', card(wrapper, 2).props('entry'))
+      await flushPromises()
+      expect(wrapper.findComponent(VotePanel).exists()).toBe(false)
+    })
+  })
+
+  describe('reply', () => {
+    it('opens one compact composer under the node, replying to it', async () => {
+      const { wrapper } = await mountThread('/t/1')
+      card(wrapper, 1).vm.$emit('reply', card(wrapper, 1).props('entry'))
+      await flushPromises()
+      card(wrapper, 2).vm.$emit('reply', card(wrapper, 2).props('entry'))
+      await flushPromises()
+      const composers = wrapper.findAllComponents(ThoughtComposer)
+      expect(composers).toHaveLength(1)
+      expect(composers[0].props('compact')).toBe(true)
+      expect(useComposerStore().draft).toMatchObject({ reply_to: 2, peer_id: null })
+      const node = wrapper.findAll('[data-test="node"]').find((n) => n.text().includes('It rose a metre'))
+      expect(node.findComponent(ThoughtComposer).exists()).toBe(true)
+    })
+
+    it('closes when the reply is cancelled', async () => {
+      const { wrapper } = await mountThread('/t/1')
+      card(wrapper, 1).vm.$emit('reply', card(wrapper, 1).props('entry'))
+      await flushPromises()
+      await find(wrapper, 'clear-reply').trigger('click')
+      expect(wrapper.findComponent(ThoughtComposer).exists()).toBe(false)
+    })
+
+    it('posts with reply_to, shows it sending, then inserts it under its parent', async () => {
+      useFeedStore().upsert({ id: 1, thought: 'The river is rising.', reply_count: 1 })
+      useFeedStore().upsert({ id: 9, thought: 'Unrelated.' })
+      let release
+      server.use(...rhizome({
+        'POST /api/fourthought/stake': async ({ request }) => {
+          const data = await request.json()
+          return new Promise((resolve) => {
+            release = () => resolve(HttpResponse.json({ ...data, id: 50, timestamp: '2026-12-09T00:00:00Z', speaker_id: 'spk-alice' }))
+          })
+        }
+      }))
+      const { wrapper } = await mountThread('/t/1')
+      card(wrapper, 2).vm.$emit('reply', card(wrapper, 2).props('entry'))
+      await flushPromises()
+      await wrapper.find('[data-test="reply-composer"] textarea').setValue('The water is falling now.')
+      await find(wrapper, 'stake').trigger('click')
+      await vi.waitFor(() => expect(release).toBeTypeOf('function'))
+      expect(find(wrapper, 'sending-reply').text()).toContain('The water is falling now.')
+      expect(find(wrapper, 'sending-reply').text()).toContain('Sending')
+      expect(wrapper.findComponent(ThoughtComposer).exists()).toBe(true)
+      release()
+      await flushPromises()
+      expect(find(wrapper, 'sending-reply').exists()).toBe(false)
+      expect(wrapper.findComponent(ThoughtComposer).exists()).toBe(false)
+      expect(useThreadStore().nodes['50']).toMatchObject({ reply_to: 2, thought: 'The water is falling now.' })
+      expect(cards(wrapper).map((c) => c.props('entry').id)).toEqual([1, 2, 50])
+      expect(useFeedStore().byId[9]).toEqual({ id: 9, thought: 'Unrelated.' })
+    })
+
+    it('counts a reply to a feed entry', async () => {
+      useFeedStore().upsert({ id: 1, thought: 'The river is rising.', reply_count: 1 })
+      useFeedStore().upsert({ id: 3, thought: 'Will it flood the town?' })
+      const { wrapper } = await mountThread('/t/1')
+      wrapper.findComponent(ThreadPage).vm.reply(card(wrapper, 1).props('entry'))
+      await flushPromises()
+      wrapper.findComponent(ThoughtComposer).vm.$emit('staked', { id: 60, reply_to: 1, timestamp: 'z' })
+      await flushPromises()
+      expect(useFeedStore().byId[1].reply_count).toBe(2)
+      wrapper.findComponent(ThreadPage).vm.reply(card(wrapper, 1).props('entry'))
+      await flushPromises()
+      wrapper.findComponent(ThoughtComposer).vm.$emit('staked', { id: 61, reply_to: 3, timestamp: 'z' })
+      expect(useFeedStore().byId[3].reply_count).toBe(1)
+    })
+
+    it('shows a queued reply under its parent when offline', async () => {
+      server.use(...rhizome({ 'POST /api/fourthought/stake': () => HttpResponse.error() }))
+      const { wrapper } = await mountThread('/t/1')
+      card(wrapper, 1).vm.$emit('reply', card(wrapper, 1).props('entry'))
+      await flushPromises()
+      await wrapper.find('[data-test="reply-composer"] textarea').setValue('Offline reply.')
+      await find(wrapper, 'stake').trigger('click')
+      await vi.waitFor(() => expect(find(wrapper, 'queued-reply').exists()).toBe(true))
+      const placeholder = find(wrapper, 'queued-reply')
+      expect(placeholder.text()).toContain('Offline reply.')
+      expect(placeholder.text()).toContain('Queued')
+      expect(placeholder.text()).toContain('Saved to the outbox. It will be sent when you are back online.')
+      const parent = wrapper.findAll('[data-test="node"]').find((n) => n.text().includes('The river is rising.') && n.attributes('data-depth') === '0')
+      expect(parent.find('[data-test="queued-reply"]').exists()).toBe(true)
+      expect(wrapper.findComponent(ThoughtComposer).exists()).toBe(false)
+      expect(useThreadStore().nodes).not.toHaveProperty('4')
+    })
+
+    it('replies to a peer thought with its peer', async () => {
+      addRemoteThread()
+      const { wrapper } = await mountThread(`/t/${encodeURIComponent(REMOTE)}?peer=${PEER}`)
+      card(wrapper, REMOTE).vm.$emit('reply', card(wrapper, REMOTE).props('entry'))
+      await flushPromises()
+      expect(useComposerStore().draft).toMatchObject({ reply_to: REMOTE, peer_id: PEER })
+    })
+  })
+
+  describe('references', () => {
+    it('links available references and marks unavailable ones', async () => {
+      rhizome.state.entries[1].references = [3, 404]
+      const { router, wrapper } = await mountThread('/t/1')
+      const refs = findAll(wrapper, 'reference')
+      expect(refs.map((r) => r.text())).toEqual(['Will it flood the town?'])
+      expect(find(wrapper, 'reference-unavailable').text()).toBe('Reference unavailable')
+      await refs[0].trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.fullPath).toBe('/t/3')
+    })
+
+    it('opens portable references through the peer, and local ones without it', async () => {
+      addRemoteThread()
+      const { router, wrapper } = await mountThread(`/t/${encodeURIComponent(REMOTE)}?peer=${PEER}`)
+      const refs = findAll(wrapper, 'reference')
+      expect(refs.map((r) => r.text())).toEqual(['The river is rising.', 'Remote other.'])
+      await refs[1].trigger('keydown', { key: 'Enter' })
+      await flushPromises()
+      expect(router.currentRoute.value.params.id).toBe('fourthought:stake:peer.test:9')
+      expect(router.currentRoute.value.query).toEqual({ peer: PEER })
+      await router.push(`/t/${encodeURIComponent(REMOTE)}?peer=${PEER}`)
+      await flushPromises()
+      await findAll(wrapper, 'reference')[0].trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.fullPath).toBe('/t/1')
+    })
+  })
+})

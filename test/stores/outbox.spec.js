@@ -567,6 +567,35 @@ describe('useOutboxStore', () => {
     })
   })
 
+  describe('dropQueuedVotes', () => {
+    const vote = (payload, fields) => item({ kind: 'vote', payload: { verity: 1, valence: 0, ...payload }, ...fields })
+
+    it('removes only the current queued votes for that id and peer, in storage too', async () => {
+      const mine = vote({ id: 1 })
+      const peer = vote({ id: 'fourthought:stake:x', peer_id: 'rhizome:peer' })
+      const keep = [
+        vote({ id: 2 }),
+        vote({ id: 1, peer_id: 'rhizome:peer' }),
+        vote({ id: 1 }, { state: 'failed', lastError: { kind: 'validation', message: 'no' } }),
+        vote({ id: 1 }, { speakerId: 'spk-reader' }),
+        vote({ id: 1 }, { nodeUrl: 'https://other.test' }),
+        vote({ id: 'fourthought:stake:x', peer_id: 'rhizome:other' }),
+        item()
+      ]
+      const outbox = await seeded([mine, peer, ...keep])
+      await outbox.dropQueuedVotes('1')
+      await outbox.dropQueuedVotes('fourthought:stake:x', 'rhizome:peer')
+      expect(outbox.items).toEqual(keep)
+      expect(await stored()).toEqual(keep)
+    })
+
+    it('treats a missing peer like none', async () => {
+      const outbox = await seeded([vote({ id: 1, peer_id: null }), vote({ id: 1 })])
+      await outbox.dropQueuedVotes(1, null)
+      expect(outbox.items).toEqual([])
+    })
+  })
+
   describe('retry', () => {
     it('requeues a failed item, keeps its attempts and flushes', async () => {
       const failed = item({ state: 'failed', attempts: 0, lastError: { kind: 'csrf', message: 'invalid CSRF token' } })

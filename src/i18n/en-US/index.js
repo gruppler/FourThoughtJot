@@ -125,6 +125,15 @@ export default {
   offlineEmpty: "Can't reach your node, and no saved feed is available.",
   offlineFiltered: "Can't reach your node. Filtered results aren't available offline.",
 
+  Average: "Average",
+  Back: "Back",
+  "Could not load the thread": "Could not load the thread",
+  Original: "Original",
+  Sending: "Sending",
+  "Thought not found": "Thought not found",
+  "Vote saved to the outbox": "Vote saved to the outbox",
+  voteCount: "{count} vote | {count} votes",
+
   labels: {
     valence: [
       "Very Bad",
