@@ -5,7 +5,7 @@ const routes = [
     children: [
       { path: '', component: () => import('pages/FeedPage.vue'), meta: { auth: true } },
       { path: 't/:id', component: () => import('pages/ThreadPage.vue'), meta: { auth: true } },
-      { path: 'compose', component: () => import('pages/ComposePage.vue'), meta: { auth: true } },
+      { path: 'compose', component: () => import('pages/FeedPage.vue'), meta: { auth: true } },
       { path: 'settings', component: () => import('pages/SettingsPage.vue'), meta: { auth: true } },
       { path: 'options', component: () => import('pages/OptionsPage.vue') }
     ]

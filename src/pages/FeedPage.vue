@@ -47,6 +47,14 @@
         @click="feed.loadMore()"
       />
     </div>
+
+    <q-page-sticky position="bottom-right" :offset="[18, 18]">
+      <q-btn data-test="compose" fab color="primary" :icon="icons.edit" :aria-label="t('Compose')" @click="setOpen(true)">
+        <q-tooltip anchor="center left" self="center right">{{ t("Compose") }}</q-tooltip>
+      </q-btn>
+    </q-page-sticky>
+
+    <compose-dialog :model-value="composeOpen" @update:model-value="setOpen" />
   </q-page>
 </template>
 
@@ -58,21 +66,26 @@ import { DEFAULT_FILTERS, useFeedStore } from "stores/feed";
 import { useComposerStore } from "stores/composer";
 import FeedFilters from "components/FeedFilters.vue";
 import ThoughtCard from "components/ThoughtCard.vue";
+import ComposeDialog from "components/ComposeDialog.vue";
+import { useComposeDialog } from "src/composables/compose-dialog.js";
 import ICONS from "src/icons.js";
 
 /**
  * The browse page: filters, the thought list with paging, and the loading,
  * empty, error and offline states. Opening a card goes to its thread, with
- * `?peer=` for a peer's thought; Vote opens the thread with `?vote=1`.
+ * `?peer=` for a peer's thought; Vote opens the thread with `?vote=1`. The
+ * Compose button and Reply open the compose dialog in place; `/compose`
+ * renders this page with the dialog open.
  */
 export default defineComponent({
   name: "FeedPage",
-  components: { FeedFilters, ThoughtCard },
+  components: { FeedFilters, ThoughtCard, ComposeDialog },
   setup() {
     const { t } = useI18n();
     const router = useRouter();
     const feed = useFeedStore();
     const composer = useComposerStore();
+    const { open: composeOpen, setOpen } = useComposeDialog();
 
     const filtered = computed(() =>
       Object.keys(DEFAULT_FILTERS).some((key) => feed.filters[key] !== DEFAULT_FILTERS[key])
@@ -97,7 +110,7 @@ export default defineComponent({
     const vote = (entry) => router.push(thread(entry, { vote: "1" }));
     const reply = (entry) => {
       composer.setReplyTarget(entry);
-      return router.push("/compose");
+      setOpen(true);
     };
 
     onMounted(() => {
@@ -105,7 +118,20 @@ export default defineComponent({
       feed.load();
     });
 
-    return { t, icons: ICONS, feed, filtered, showEmpty, offlineMessage, peerName, open, vote, reply };
+    return {
+      t,
+      icons: ICONS,
+      feed,
+      filtered,
+      showEmpty,
+      offlineMessage,
+      peerName,
+      open,
+      vote,
+      reply,
+      composeOpen,
+      setOpen,
+    };
   },
 });
 </script>

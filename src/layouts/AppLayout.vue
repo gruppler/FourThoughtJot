@@ -76,8 +76,8 @@ import ICONS from "src/icons.js";
 
 /**
  * The signed-in app shell: a header with the outbox badge and the account
- * menu, and Feed / Compose / Settings navigation as bottom tabs on narrow
- * screens or a mini side rail above `$q.screen.gt.sm`.
+ * menu, and Feed / Settings navigation as bottom tabs on narrow screens or a
+ * mini side rail above `$q.screen.gt.sm`. The feed's own button composes.
  */
 export default defineComponent({
   name: "AppLayout",
@@ -91,7 +91,6 @@ export default defineComponent({
     const wide = computed(() => $q.screen.gt.sm);
     const nav = computed(() => [
       { to: "/", icon: ICONS.feed, label: t("Feed") },
-      { to: "/compose", icon: ICONS.compose, label: t("Compose") },
       { to: "/settings", icon: ICONS.settings, label: t("Settings") },
     ]);
 

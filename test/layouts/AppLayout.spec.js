@@ -70,12 +70,11 @@ describe('AppLayout', () => {
     const tabs = footer.findAllComponents(QRouteTab)
     expect(tabs.map((tab) => [tab.props('to'), tab.text()])).toEqual([
       ['/', 'Feed'],
-      ['/compose', 'Compose'],
       ['/settings', 'Settings']
     ])
     await tabs[1].trigger('click')
     await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/compose')
+    expect(router.currentRoute.value.path).toBe('/settings')
   })
 
   it('uses a mini side rail on wide screens', async () => {
@@ -84,8 +83,8 @@ describe('AppLayout', () => {
     const drawer = wrapper.findComponent(QDrawer)
     expect(drawer.props('mini')).toBe(true)
     const items = drawer.findAll('[data-test="rail-item"]')
-    expect(items.map((item) => item.text())).toEqual(['Feed', 'Compose', 'Settings'])
-    await items[2].trigger('click')
+    expect(items.map((item) => item.text())).toEqual(['Feed', 'Settings'])
+    await items[1].trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/settings')
   })
@@ -93,7 +92,7 @@ describe('AppLayout', () => {
   it('names each rail item in a tooltip', async () => {
     const { wrapper } = await mountLayout({ wide: true })
     wrapper.findAllComponents(QTooltip)[1].vm.show()
-    await vi.waitFor(() => expect(document.body.querySelector('.q-tooltip')?.textContent).toBe('Compose'))
+    await vi.waitFor(() => expect(document.body.querySelector('.q-tooltip')?.textContent).toBe('Settings'))
   })
 
   it('follows a change of screen width', async () => {

@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h } from 'vue'
 import { RouterView } from 'vue-router'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
+import { QDialog, QPageSticky, QTooltip } from 'quasar'
 import { HttpResponse } from 'msw'
 import { NODE, server } from '../msw/server.js'
 import { rhizome } from '../msw/handlers.js'
@@ -15,10 +16,12 @@ import FeedPage from 'src/pages/FeedPage.vue'
 import { resetOnSessionChange } from 'src/stores/reset-on-session.js'
 import FeedFilters from 'src/components/FeedFilters.vue'
 import ThoughtCard from 'src/components/ThoughtCard.vue'
+import ComposeDialog from 'src/components/ComposeDialog.vue'
 
 installQuasarPlugin()
 
 beforeEach(() => atNodeOrigin())
+enableAutoUnmount(afterEach)
 afterEach(resetApp)
 
 const Stub = { name: 'Stub', render: () => null }
@@ -28,8 +31,7 @@ async function mountFeed ({ settle = true } = {}) {
   await useSessionStore().init()
   const router = memoryRouter([
     { path: '/', component: FeedPage },
-    { path: '/t/:id', component: Stub },
-    { path: '/compose', component: Stub }
+    { path: '/t/:id', component: Stub }
   ])
   await router.push('/')
   const wrapper = mount({ render: () => h(RouterView) }, { global: { plugins: plugins(router) } })
@@ -173,16 +175,56 @@ describe('FeedPage', () => {
       expect(router.currentRoute.value.query).toEqual({ peer: 'peer-1', vote: '1' })
     })
 
-    it('replies through the composer', async () => {
+    it('replies in the compose dialog, without navigating', async () => {
       const { router, wrapper } = await mountFeed()
       const composer = useComposerStore()
       const setReplyTarget = vi.spyOn(composer, 'setReplyTarget')
+      const push = vi.spyOn(router, 'push')
       const entry = cards(wrapper)[1].props('entry')
+      expect(wrapper.findComponent(ComposeDialog).props('modelValue')).toBe(false)
       cards(wrapper)[1].vm.$emit('reply', entry)
       await flushPromises()
       expect(setReplyTarget).toHaveBeenCalledWith(entry)
-      expect(router.currentRoute.value.path).toBe('/compose')
+      expect(wrapper.findComponent(ComposeDialog).findComponent(QDialog).props('modelValue')).toBe(true)
       expect(composer.draft.reply_to).toBe(1)
+      await vi.waitFor(() => expect(document.body.querySelector('[data-test="reply-target"]')?.textContent).toContain(entry.thought))
+      expect(push).not.toHaveBeenCalled()
+      expect(router.currentRoute.value.fullPath).toBe('/')
+    })
+  })
+
+  describe('compose button', () => {
+    it('floats at the bottom right, named and explained', async () => {
+      const { wrapper } = await mountFeed()
+      const sticky = wrapper.findComponent(QPageSticky)
+      expect(sticky.props('position')).toBe('bottom-right')
+      const fab = sticky.find('[data-test="compose"]')
+      expect(fab.attributes('aria-label')).toBe('Compose')
+      expect(fab.classes()).toEqual(expect.arrayContaining(['q-btn--fab', 'bg-primary']))
+      sticky.findComponent(QTooltip).vm.show()
+      await vi.waitFor(() => expect(document.body.querySelector('.q-tooltip')?.textContent).toBe('Compose'))
+    })
+
+    it('opens the compose dialog without navigating', async () => {
+      const { router, wrapper } = await mountFeed()
+      const push = vi.spyOn(router, 'push')
+      await wrapper.find('[data-test="compose"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.findComponent(ComposeDialog).props('modelValue')).toBe(true)
+      await vi.waitFor(() => expect(document.body.querySelector('[data-test="compose-dialog"]')).not.toBeNull())
+      expect(push).not.toHaveBeenCalled()
+      expect(router.currentRoute.value.fullPath).toBe('/')
+    })
+
+    it('closes the dialog in place', async () => {
+      const { router, wrapper } = await mountFeed()
+      const replace = vi.spyOn(router, 'replace')
+      await wrapper.find('[data-test="compose"]').trigger('click')
+      await flushPromises()
+      wrapper.findComponent(ComposeDialog).vm.$emit('update:modelValue', false)
+      await flushPromises()
+      expect(wrapper.findComponent(ComposeDialog).props('modelValue')).toBe(false)
+      expect(replace).not.toHaveBeenCalled()
     })
   })
 
