@@ -526,7 +526,7 @@
   - `pwa.workboxMode: 'InjectManifest'`.
   - The service worker precaches the shell and never caches `/api/*` (network-only).
   - `build.vueRouterMode` is `'history'` for PWA and `'hash'` for bex. Choose with `ctx.modeName`.
-  - `devServer.proxy: { '/api': { target: process.env.RHIZOME_URL || 'http://127.0.0.1:4444', changeOrigin: false } }`, with the `Origin` header rewritten to the target in `configure(proxy)`, so local development passes Rhizome's origin check.
+  - `devServer.proxy: { '/api': { target: process.env.RHIZOME_URL || 'http://127.0.0.1:4444', changeOrigin: true } }`, with the `Origin` header rewritten to the target origin in `configure(proxy)`. Rhizome compares `Origin` with its own `request.host_url`. With `changeOrigin: true`, `Host` becomes the target, so the rewritten `Origin` matches. This holds for both a local node and a remote `RHIZOME_URL`.
   - Manifest:
     - `name: 'FourThought Jot'`, `short_name: 'Jot'`, `start_url: '/'`, `display: 'standalone'`
     - `theme_color: '#121212'`, `background_color: '#121212'`
