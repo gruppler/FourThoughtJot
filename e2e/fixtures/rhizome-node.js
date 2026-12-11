@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { appendCapped, cleanEnv, guardCleanup } from './process-utils.js'
+import { RUN_MARKER, appendCapped, cleanEnv, guardCleanup, isRunHome, signalOwnedGroup } from './process-utils.js'
 
 // Playwright transpiles e2e files to CommonJS, which provides `__dirname`.
 const SEED = join(__dirname, 'seed.py')
@@ -84,12 +84,8 @@ export async function startNode ({ rhizomeDir = process.env.RHIZOME_DIR || '../r
   // Until the node is healthy and handed to the caller, an interrupt or exit
   // still kills the detached server and removes HOME.
   const release = guardCleanup(() => {
-    if (server) {
-      try {
-        process.kill(-server.pid, 'SIGKILL')
-      } catch {}
-    }
-    rmSync(home, { recursive: true, force: true })
+    if (server) signalOwnedGroup(server.pid, home, 'cognicist_server', 'SIGKILL')
+    if (isRunHome(home)) rmSync(home, { recursive: true, force: true })
   })
 
   try {
@@ -112,7 +108,8 @@ export async function startNode ({ rhizomeDir = process.env.RHIZOME_DIR || '../r
         RHIZOME_HOST: '127.0.0.1',
         RHIZOME_PORT: String(port),
         // Runs the server directly, without the self-updating launcher.
-        RHIZOME_LAUNCHER_PROTOCOL: '2'
+        RHIZOME_LAUNCHER_PROTOCOL: '2',
+        [RUN_MARKER]: home
       })
     })
     server.stdout.on('data', (chunk) => (log = appendCapped(log, chunk)))

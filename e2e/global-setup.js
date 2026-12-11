@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { freePort, killGroup, startNode } from './fixtures/rhizome-node.js'
-import { appendCapped, guardCleanup } from './fixtures/process-utils.js'
+import { RUN_MARKER, appendCapped, guardCleanup, isRunHome, signalOwnedGroup } from './fixtures/process-utils.js'
 import { NODE_FILE } from './node-file.js'
 import globalTeardown from './global-teardown.js'
 
@@ -30,7 +30,9 @@ async function waitForApp (url, child, log) {
  * `global-teardown.js` can stop whatever was started. Until setup finishes, a
  * SIGINT, SIGTERM or process exit kills both process groups and removes the
  * node's temporary HOME. A record left by a run that ended without teardown
- * (such as a runner killed outright) is torn down first.
+ * (such as a runner killed outright) is torn down first; teardown signals
+ * only processes proven to be that run's. Both processes carry
+ * `JOT_E2E_RUN=<home>` for that proof.
  */
 export default async function globalSetup () {
   await globalTeardown()
@@ -42,13 +44,9 @@ export default async function globalSetup () {
 
   let vite = null
   const release = guardCleanup(() => {
-    for (const pid of [vite?.pid, node.pid]) {
-      if (!pid) continue
-      try {
-        process.kill(-pid, 'SIGKILL')
-      } catch {}
-    }
-    rmSync(node.home, { recursive: true, force: true })
+    if (vite) signalOwnedGroup(vite.pid, node.home, 'quasar', 'SIGKILL')
+    signalOwnedGroup(node.pid, node.home, 'cognicist_server', 'SIGKILL')
+    if (isRunHome(node.home)) rmSync(node.home, { recursive: true, force: true })
     rmSync(NODE_FILE, { force: true })
   })
 
@@ -61,7 +59,7 @@ export default async function globalSetup () {
       cwd: ROOT,
       detached: true,
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, RHIZOME_URL: node.url }
+      env: { ...process.env, RHIZOME_URL: node.url, [RUN_MARKER]: node.home }
     })
     record.pids.vite = vite.pid
     save()
@@ -73,10 +71,13 @@ export default async function globalSetup () {
     save()
     release()
   } catch (err) {
-    release()
-    await killGroup(vite)
-    await node.stop()
-    rmSync(NODE_FILE, { force: true })
+    try {
+      await killGroup(vite)
+      await node.stop()
+      rmSync(NODE_FILE, { force: true })
+    } finally {
+      release()
+    }
     throw err
   }
 }

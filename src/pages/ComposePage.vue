@@ -62,7 +62,7 @@ export default defineComponent({
       await router.replace({ path: route.path, query: rest, hash: route.hash });
     });
 
-    // A multi run cut short by leaving cannot switch modes itself.
+    // The composer store outlives this page; leaving always restores single mode.
     onBeforeUnmount(() => {
       composer.mode = "single";
     });

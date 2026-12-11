@@ -1,4 +1,47 @@
-// Pure helpers, free of `__dirname`, so unit tests can import them.
+// Helpers free of `__dirname`, so unit tests can import them.
+import { readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, dirname, resolve } from 'node:path'
+
+/** The environment variable that marks a process as started by one e2e run; its value is the run's HOME. */
+export const RUN_MARKER = 'JOT_E2E_RUN'
+const HOME_PREFIX = 'jot-e2e-rhizome-'
+
+/**
+ * Whether `pid` is a process this e2e run started: its `/proc` environment
+ * holds `JOT_E2E_RUN=<home>` and its command line contains `command`
+ * (`cognicist_server` or `quasar`). False whenever `/proc` cannot be read,
+ * such as off Linux or after the process exited, so nothing unproven is
+ * ever signalled.
+ */
+export function ownsProcess (pid, home, command, read = readFileSync) {
+  if (!Number.isInteger(pid) || pid <= 0 || !home) return false
+  try {
+    const environ = read(`/proc/${pid}/environ`, 'utf8').split('\0')
+    const cmdline = read(`/proc/${pid}/cmdline`, 'utf8').split('\0').join(' ')
+    return environ.includes(`${RUN_MARKER}=${home}`) && cmdline.includes(command)
+  } catch {
+    return false
+  }
+}
+
+/** Whether `home` is a node HOME an e2e run makes: a `jot-e2e-rhizome-*` directory directly in `tmp`. */
+export function isRunHome (home, tmp = tmpdir()) {
+  if (typeof home !== 'string' || !home) return false
+  const full = resolve(home)
+  return dirname(full) === resolve(tmp) && basename(full).startsWith(HOME_PREFIX)
+}
+
+/** Sends `signal` to the process group led by `pid` when `ownsProcess` proves it is this run's. */
+export function signalOwnedGroup (pid, home, command, signal, { read, kill = process.kill.bind(process) } = {}) {
+  if (!ownsProcess(pid, home, command, read)) return false
+  try {
+    kill(-pid, signal)
+    return true
+  } catch {
+    return false
+  }
+}
 
 const STRIPPED = /^(RHIZOME_|ANTHROPIC_|OPENAI_|UV_|VIRTUAL_ENV)/
 const FORWARDED_KEYS = ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY']
