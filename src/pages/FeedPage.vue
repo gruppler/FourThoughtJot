@@ -139,7 +139,7 @@ export default defineComponent({
 
 <style scoped>
 .feed-page {
-  max-width: 720px;
+  max-width: 760px;
   margin: 0 auto;
   padding-bottom: 88px;
 }

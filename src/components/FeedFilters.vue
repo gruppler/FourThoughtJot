@@ -18,7 +18,7 @@
       :key="select.name"
       :data-test="select.name"
       class="feed-filters__select"
-      :class="{ 'feed-filters__select--active': select.active }"
+      :class="[`feed-filters__select--${select.name}`, { 'feed-filters__select--active': select.active }]"
       :model-value="filters[select.name]"
       :options="select.options"
       :aria-label="select.label"
@@ -109,12 +109,24 @@ export default defineComponent({
   gap: 8px;
 }
 .feed-filters__search {
-  flex: 1 1 220px;
-  min-width: 220px;
+  flex: 1 1 200px;
+  min-width: 200px;
 }
 .feed-filters__select {
   flex: 0 0 auto;
-  width: 132px;
+}
+.feed-filters__select :deep(.q-field__control) {
+  padding: 0 4px 0 10px;
+}
+.feed-filters__select--type,
+.feed-filters__select--source {
+  width: 116px;
+}
+.feed-filters__select--domain {
+  width: 128px;
+}
+.feed-filters__select--tier {
+  width: 108px;
 }
 .feed-filters__select--active :deep(.q-field__control:before) {
   border-color: var(--q-primary);
@@ -127,7 +139,7 @@ export default defineComponent({
   .feed-filters__search {
     flex-basis: 100%;
   }
-  .feed-filters__select {
+  .feed-filters__select.feed-filters__select {
     flex: 1 1 calc(50% - 4px);
     width: auto;
   }
