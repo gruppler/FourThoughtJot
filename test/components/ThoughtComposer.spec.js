@@ -459,6 +459,26 @@ describe('ThoughtComposer', () => {
       wrapper.unmount()
     })
 
+    it('disables Discard while staking', async () => {
+      const wrapper = await mountComposer()
+      let release
+      server.use(...rhizome({
+        'POST /api/fourthought/stake': () => new Promise((resolve) => {
+          release = () => resolve(HttpResponse.json({ id: 99, thought: 'Slow.' }))
+        })
+      }))
+      await type(wrapper, 'Slow.')
+      await find(wrapper, 'reset').trigger('click')
+      await flushPromises()
+      expect(btn(wrapper, 'reset-discard').props('disable')).toBe(false)
+      const staking = useComposerStore().stakeOne()
+      await vi.waitFor(() => expect(release).toBeTypeOf('function'))
+      await flushPromises()
+      expect(btn(wrapper, 'reset-discard').props('disable')).toBe(true)
+      release()
+      await staking
+    })
+
     it('sits left of Stake all in the multi editor', async () => {
       const wrapper = await mountComposer()
       useComposerStore().mode = 'multi'

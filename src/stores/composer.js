@@ -148,15 +148,18 @@ export const useComposerStore = defineStore('composer', () => {
   }
 
   /**
-   * `reset()`, and back to single mode with no multi rows. The answers of a
-   * suggest or distill still out are dropped. A stake still out that fails
-   * would be neither queued nor shown, so the composer offers this only
-   * while not staking. While a `load()` is reading, every draft field is
-   * marked as edited so that read keeps the cleared fields; a read that
-   * finds no speaker leaves those marks until `forgetAccount()`.
+   * `reset()`, and back to single mode with no multi rows. Does nothing while
+   * staking, so a stake in flight is always queued or shown. The answers of a
+   * suggest or distill still out are dropped and their buttons freed at once.
+   * While a `load()` is reading, every draft field is marked as edited so
+   * that read keeps the cleared fields; a read that finds no speaker leaves
+   * those marks until `forgetAccount()`.
    */
   async function clear () {
+    if (staking.value) return
     generation++
+    suggesting.value = false
+    distilling.value = false
     mode.value = 'single'
     multi.value = []
     if (reading) for (const key of Object.keys(DRAFT_FIELDS)) dirty.add(key)
@@ -165,12 +168,15 @@ export const useComposerStore = defineStore('composer', () => {
 
   /**
    * Restores the defaults in memory, empties the multi rows, drops a pending
-   * save and the answers of requests still out, and makes the next `load()`
-   * read again. The stored draft is left for its owner.
+   * save and the answers of requests still out (freeing suggest and distill),
+   * and makes the next `load()` read again. The stored draft is left for its
+   * owner.
    */
   function forgetAccount () {
     cancelPersist()
     generation++
+    suggesting.value = false
+    distilling.value = false
     loading = null
     dirty.clear()
     draft.value = defaults()
@@ -218,7 +224,8 @@ export const useComposerStore = defineStore('composer', () => {
       fieldErrors.value = { form: err.message }
       expireOnAuth(err)
     } finally {
-      suggesting.value = false
+      // A request dropped by a generation bump no longer owns the flag.
+      if (started === generation) suggesting.value = false
     }
   }
 
@@ -250,7 +257,8 @@ export const useComposerStore = defineStore('composer', () => {
       fieldErrors.value = { form: err.message }
       expireOnAuth(err)
     } finally {
-      distilling.value = false
+      // A request dropped by a generation bump no longer owns the flag.
+      if (started === generation) distilling.value = false
     }
   }
 

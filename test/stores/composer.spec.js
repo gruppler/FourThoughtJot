@@ -391,6 +391,49 @@ describe('useComposerStore', () => {
       expect(composer.mode).toBe('single')
     })
 
+    it('does nothing while staking', async () => {
+      const composer = await signedIn()
+      let release
+      vi.spyOn(useRhizome(), 'stake').mockReturnValue(new Promise((resolve) => { release = resolve }))
+      await getKV().set(KEYS.draft, own({ thought: 'Kept.' }))
+      composer.update({ thought: 'Staking.', verity: 0.9 })
+      composer.addRow()
+      const staking = composer.stakeOne()
+      expect(composer.staking).toBe(true)
+      await composer.clear()
+      expect(composer.draft).toMatchObject({ thought: 'Staking.', verity: 0.9 })
+      expect(composer.multi).toHaveLength(1)
+      expect(await getKV().get(KEYS.draft)).toMatchObject({ thought: 'Kept.' })
+      release({ id: 7, thought: 'Staking.' })
+      expect(await staking).toEqual({ id: 7, thought: 'Staking.' })
+    })
+
+    it.each([
+      ['distill', 'distilling', (c) => c.distill('A. B.')],
+      ['suggest', 'suggesting', (c) => c.suggest()]
+    ])('frees %s for a new request at once', async (method, flag, call) => {
+      const composer = await signedIn()
+      composer.update({ thought: 'Same.' })
+      const releases = []
+      const spy = vi.spyOn(useRhizome(), method).mockImplementation(() => new Promise((resolve) => { releases.push(resolve) }))
+      const first = call(composer)
+      expect(composer[flag]).toBe(true)
+      await composer.clear()
+      expect(composer[flag]).toBe(false)
+      composer.update({ thought: 'Same.' })
+      const second = call(composer)
+      expect(spy).toHaveBeenCalledTimes(2)
+      expect(composer[flag]).toBe(true)
+      releases[0](method === 'distill' ? { thoughts: [{ thought: 'Old.' }] } : { type: 'question' })
+      await first
+      expect(composer[flag]).toBe(true)
+      releases[1](method === 'distill' ? { thoughts: [{ thought: 'New.' }] } : { type: 'prediction' })
+      await second
+      expect(composer[flag]).toBe(false)
+      if (method === 'distill') expect(composer.multi.map((r) => r.thought)).toEqual(['New.'])
+      else expect(composer.draft.type).toBe('prediction')
+    })
+
     it('drops a suggestion that arrives after it, even for the same text', async () => {
       const composer = await signedIn()
       let release
@@ -406,6 +449,24 @@ describe('useComposerStore', () => {
   })
 
   describe('forgetAccount', () => {
+    it('frees distill and suggest from requests it drops', async () => {
+      const composer = await signedIn()
+      const releases = []
+      const hold = () => new Promise((resolve) => { releases.push(resolve) })
+      vi.spyOn(useRhizome(), 'distill').mockImplementation(hold)
+      vi.spyOn(useRhizome(), 'suggest').mockImplementation(hold)
+      composer.update({ thought: 'X.' })
+      const pending = [composer.distill('A.'), composer.suggest()]
+      composer.forgetAccount()
+      expect(composer.distilling).toBe(false)
+      expect(composer.suggesting).toBe(false)
+      releases[0]({ thoughts: [] })
+      releases[1]({})
+      await Promise.all(pending)
+      expect(composer.distilling).toBe(false)
+      expect(composer.suggesting).toBe(false)
+    })
+
     it('clears everything held in memory and keeps the stored draft', async () => {
       const composer = await signedIn()
       await composer.distill('One. Two.')

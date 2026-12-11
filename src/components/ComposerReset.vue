@@ -14,7 +14,15 @@
       <q-card-section class="text-body1">{{ t("Discard this draft?") }}</q-card-section>
       <q-card-actions align="right">
         <q-btn data-test="reset-cancel" flat no-caps :label="t('Cancel')" @click="confirming = false" />
-        <q-btn data-test="reset-discard" flat no-caps color="negative" :label="t('Discard')" @click="discard" />
+        <q-btn
+          data-test="reset-discard"
+          flat
+          no-caps
+          color="negative"
+          :label="t('Discard')"
+          :disable="composer.staking"
+          @click="discard"
+        />
       </q-card-actions>
     </q-card>
   </q-dialog>
@@ -29,7 +37,8 @@ import { useComposerStore } from "stores/composer";
  * The composer's Reset button. It returns the composer to a fresh draft
  * (`composer.clear()`), asking first unless nothing would be lost: no
  * thought, references, reply target or multi rows, and verity and valence
- * at their defaults. Type, tier and domain do not count.
+ * at their defaults. Type, tier and domain do not count. Both Reset and
+ * Discard are disabled while staking.
  */
 export default defineComponent({
   name: "ComposerReset",
