@@ -3,7 +3,7 @@
     <q-page-container>
       <q-page class="flex flex-center column q-gutter-md q-pa-md">
         <div data-test="not-found" class="text-h5">{{ t("Page not found") }}</div>
-        <router-link data-test="home" to="/">{{ t("Go home") }}</router-link>
+        <q-btn data-test="home" flat no-caps to="/" :label="t('Go home')" />
       </q-page>
     </q-page-container>
   </q-layout>

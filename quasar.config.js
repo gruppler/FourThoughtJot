@@ -30,7 +30,6 @@ export default configure(function (ctx) {
   const rhizomeUrl = process.env.RHIZOME_URL || envParsed.RHIZOME_URL || 'http://127.0.0.1:4444'
 
   return {
-    supportTS: false,
     boot: ['i18n'],
 
     css: ['app.scss'],
@@ -69,16 +68,10 @@ export default configure(function (ctx) {
 
     framework: {
       config: {},
-      plugins: ['LocalStorage', 'Notify', 'Dialog']
+      plugins: []
     },
 
     animations: [],
-
-    ssr: {
-      pwa: false,
-      prodPort: 3000,
-      middlewares: [ctx.prod ? 'compression' : '', 'render']
-    },
 
     // The manifest is src-pwa/manifest.json; the service worker is
     // src-pwa/custom-service-worker.js.
@@ -88,15 +81,6 @@ export default configure(function (ctx) {
       swFilename: 'sw.js',
       manifestFilename: 'manifest.json',
       useCredentialsForManifestTag: false
-    },
-
-    cordova: {},
-    capacitor: { hideSplashscreen: true },
-
-    electron: {
-      bundler: 'packager',
-      packager: {},
-      builder: { appId: 'fourthoughtjot' }
     },
 
     bex: {

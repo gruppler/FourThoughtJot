@@ -3,8 +3,7 @@ import {
   ALLOWED_DOMAINS,
   ALLOWED_TIERS,
   ALLOWED_TYPES,
-  normalizeDomain,
-  normalizeTier
+  normalizeDomain
 } from 'src/constants/fourthought.js'
 import * as constants from 'src/constants/fourthought.js'
 
@@ -17,7 +16,7 @@ describe('FourThought constants', () => {
 
   it('export only what the app uses', () => {
     expect(Object.keys(constants).sort()).toEqual([
-      'ALLOWED_DOMAINS', 'ALLOWED_TIERS', 'ALLOWED_TYPES', 'normalizeDomain', 'normalizeTier'
+      'ALLOWED_DOMAINS', 'ALLOWED_TIERS', 'ALLOWED_TYPES', 'normalizeDomain'
     ])
   })
 })
@@ -43,21 +42,5 @@ describe('normalizeDomain', () => {
     expect(normalizeDomain(undefined)).toBe('cognicism')
     expect(normalizeDomain('', 'health')).toBe('health')
     expect(normalizeDomain(null, null)).toBeNull()
-  })
-})
-
-describe('normalizeTier', () => {
-  it.each([
-    ['private', 'private'],
-    [' Global ', 'global'],
-    ['LOCAL', 'local'],
-    [undefined, 'local'],
-    ['', 'local']
-  ])('%j → %s', (value, expected) => {
-    expect(normalizeTier(value)).toBe(expected)
-  })
-
-  it('throws for an unknown tier', () => {
-    expect(() => normalizeTier('x')).toThrow('tier must be one of private, local, global')
   })
 })
