@@ -39,7 +39,10 @@
 - **Origin rule:**
   - One dynamic rule with `id: 1`.
   - Action: `modifyHeaders`, setting `origin` to the node origin.
-  - Condition: `requestDomains: [<node hostname>]`, `resourceTypes: ["xmlhttprequest", "other"]`, plus `initiatorDomains: [chrome.runtime.id]` in Chromium only. Firefox ignores unknown keys; leave the key out for Firefox.
+  - Condition: `requestDomains: [<node hostname>]`, `urlFilter: '|<node origin>/'` (anchored on the full origin including the port, so other ports and subdomains never match), `resourceTypes: ["xmlhttprequest", "other"]`.
+    - Chromium only: add `initiatorDomains: [chrome.runtime.id]`.
+    - Firefox only: add `tabIds: [-1]` if Firefox's DNR supports it. It has no `initiatorDomains`, and every node request comes from the background script, never a tab.
+  - Host permission pattern: `<origin>/*` in Chromium. In Firefox use `<scheme>://<hostname>/*` instead, because Firefox match patterns can't carry a port.
 - **Client-side input limits:**
   - Distill text must be `<= 50000` characters.
   - Verity is clamped to `[0, 1]` and valence to `[-1, 1]` before sending.
