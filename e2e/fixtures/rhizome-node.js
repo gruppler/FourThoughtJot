@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { RUN_MARKER, appendCapped, cleanEnv, guardCleanup, isRunHome, signalOwnedGroup } from './process-utils.js'
+import { RUN_MARKER, appendCapped, cleanEnv, escalateGroup, guardCleanup, isRunHome, signalOwnedGroup } from './process-utils.js'
 
 // Playwright transpiles e2e files to CommonJS, which provides `__dirname`.
 const SEED = join(__dirname, 'seed.py')
@@ -51,19 +51,21 @@ async function waitForHealth (url, child, log) {
   throw new Error(`Rhizome did not become healthy at ${url}:\n${log()}`)
 }
 
-/** Signals a detached child's whole process group, then waits for it to exit. */
+/**
+ * Sends SIGTERM to a detached child's whole process group, then SIGKILL after
+ * `timeoutMs` while any member lives. Does nothing for a child that has
+ * already exited.
+ */
 export async function killGroup (child, timeoutMs = 10_000) {
   if (!child || child.exitCode !== null || child.signalCode !== null) return
-  const exited = new Promise((done) => child.once('exit', done))
-  const signal = (name) => {
-    try {
-      process.kill(-child.pid, name)
-    } catch {}
+  try {
+    process.kill(-child.pid, 'SIGTERM')
+  } catch {
+    return
   }
-  signal('SIGTERM')
-  const timer = setTimeout(() => signal('SIGKILL'), timeoutMs)
-  await exited
-  clearTimeout(timer)
+  // The group was this child's when signalled; a group id is not reused
+  // while any member of the group is alive.
+  await escalateGroup(child.pid, { timeoutMs })
 }
 
 /**

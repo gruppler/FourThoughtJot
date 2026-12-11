@@ -43,6 +43,45 @@ export function signalOwnedGroup (pid, home, command, signal, { read, kill = pro
   }
 }
 
+/** Whether any member of the process group `pgid` is alive. */
+export function groupAlive (pgid, kill = process.kill.bind(process)) {
+  try {
+    kill(-pgid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Stops the group `pgid` that the caller has already sent SIGTERM: waits up
+ * to `timeoutMs` for every member to exit, then sends SIGKILL to the group
+ * if any member is still alive. A leader that exits on SIGTERM does not end
+ * the wait while its children live.
+ */
+export async function escalateGroup (pgid, { kill = process.kill.bind(process), timeoutMs = 10_000, pollMs = 100 } = {}) {
+  const deadline = Date.now() + timeoutMs
+  while (groupAlive(pgid, kill) && Date.now() < deadline) {
+    await new Promise((done) => setTimeout(done, pollMs))
+  }
+  if (!groupAlive(pgid, kill)) return
+  try {
+    kill(-pgid, 'SIGKILL')
+  } catch {}
+}
+
+/**
+ * SIGTERM, then SIGKILL while any member lives, to the group led by `pid`,
+ * only when `ownsProcess` proves the leader is this run's. Ownership is
+ * proven once, by the SIGTERM; after that the group is followed by its id,
+ * which is not reused while any member of the group is alive.
+ */
+export async function stopOwnedGroup (pid, home, command, { read, kill = process.kill.bind(process), timeoutMs } = {}) {
+  if (!signalOwnedGroup(pid, home, command, 'SIGTERM', { read, kill })) return false
+  await escalateGroup(pid, { kill, timeoutMs })
+  return true
+}
+
 const STRIPPED = /^(RHIZOME_|ANTHROPIC_|OPENAI_|UV_|VIRTUAL_ENV)/
 const FORWARDED_KEYS = ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY']
 const LOG_LIMIT = 64 * 1024

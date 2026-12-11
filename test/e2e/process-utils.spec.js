@@ -1,8 +1,8 @@
 import { EventEmitter } from 'node:events'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { RUN_MARKER, appendCapped, cleanEnv, guardCleanup, isRunHome, ownsProcess, signalOwnedGroup } from '../../e2e/fixtures/process-utils.js'
+import { RUN_MARKER, appendCapped, cleanEnv, escalateGroup, groupAlive, guardCleanup, isRunHome, ownsProcess, signalOwnedGroup, stopOwnedGroup } from '../../e2e/fixtures/process-utils.js'
 
 describe('e2e cleanEnv', () => {
   it('forwards only the two model keys when set and strips the rest', () => {
@@ -185,5 +185,88 @@ describe('e2e isRunHome', () => {
   it('rejects a missing home', () => {
     expect(isRunHome(undefined, tmp)).toBe(false)
     expect(isRunHome('', tmp)).toBe(false)
+  })
+})
+
+/**
+ * A `kill` for one process group: signal 0 probes it and SIGKILL ends it.
+ * With `survivesTerm`, a member outlives SIGTERM; otherwise the group is gone
+ * after `aliveProbes` probes.
+ */
+function fakeGroup ({ survivesTerm = false, aliveProbes = Infinity } = {}) {
+  let alive = true
+  let probes = 0
+  const kill = vi.fn((target, signal) => {
+    if (!alive) throw new Error('ESRCH')
+    if (signal === 0) {
+      probes++
+      if (!survivesTerm && probes > aliveProbes) alive = false
+      return true
+    }
+    if (signal === 'SIGKILL') alive = false
+    return true
+  })
+  return kill
+}
+
+describe('e2e group escalation', () => {
+  afterEach(() => vi.useRealTimers())
+
+  const owned = procReader([`${RUN_MARKER}=${HOME}`], ['npm', 'exec', 'quasar', 'dev'])
+
+  it('sends SIGKILL to the group when the leader is gone but members live', async () => {
+    vi.useFakeTimers()
+    // The leader exited on SIGTERM; a child ignoring it keeps the group alive.
+    const kill = fakeGroup({ survivesTerm: true })
+    const stopping = stopOwnedGroup(7, HOME, 'quasar', { read: owned, kill })
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(await stopping).toBe(true)
+    expect(kill).toHaveBeenCalledWith(-7, 'SIGTERM')
+    expect(kill).toHaveBeenLastCalledWith(-7, 'SIGKILL')
+    expect(groupAlive(7, kill)).toBe(false)
+  })
+
+  it('sends no SIGKILL when the group exits before the deadline', async () => {
+    vi.useFakeTimers()
+    const kill = fakeGroup({ aliveProbes: 3 })
+    const stopping = stopOwnedGroup(7, HOME, 'quasar', { read: owned, kill })
+    await vi.advanceTimersByTimeAsync(1_000)
+    await stopping
+    expect(kill.mock.calls.map(([, signal]) => signal)).not.toContain('SIGKILL')
+    expect(kill).toHaveBeenCalledWith(-7, 'SIGTERM')
+  })
+
+  it('signals nothing when ownership is not proven', async () => {
+    const kill = vi.fn()
+    const read = procReader(['PATH=/bin'], ['npm', 'exec', 'quasar', 'dev'])
+    expect(await stopOwnedGroup(7, HOME, 'quasar', { read, kill })).toBe(false)
+    expect(kill).not.toHaveBeenCalled()
+  })
+
+  it('ignores a SIGKILL that finds the group already gone', async () => {
+    let probes = 0
+    const kill = vi.fn((target, signal) => {
+      if (signal === 0) {
+        probes++
+        if (probes > 1) throw new Error('ESRCH')
+        return true
+      }
+      if (signal === 'SIGKILL') throw new Error('ESRCH')
+    })
+    // Alive for the loop's check, gone for the final check: no SIGKILL needed.
+    await escalateGroup(7, { kill, timeoutMs: 0 })
+    expect(kill).not.toHaveBeenCalledWith(-7, 'SIGKILL')
+    const stubborn = vi.fn((target, signal) => {
+      if (signal === 'SIGKILL') throw new Error('EPERM')
+      return true
+    })
+    await escalateGroup(7, { kill: stubborn, timeoutMs: 0 })
+    expect(stubborn).toHaveBeenCalledWith(-7, 'SIGKILL')
+  })
+
+  it('probes the real process table by default', async () => {
+    expect(groupAlive(2 ** 30)).toBe(false)
+    await escalateGroup(2 ** 30, { timeoutMs: 0 })
+    expect(await stopOwnedGroup(2 ** 30, HOME, 'quasar')).toBe(false)
   })
 })

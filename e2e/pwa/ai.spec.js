@@ -25,6 +25,8 @@ test.describe('Iris', () => {
     const response = await answer
     expect(response.status(), await response.text()).toBeLessThan(400)
     const suggestion = await response.json()
+    // The draft is patched once the request settles, which also ends the button's loading spinner.
+    await expect(byTest(page, 'suggest').locator('.q-spinner')).toHaveCount(0)
     await expect(byTest(page, 'form-error')).toHaveCount(0)
 
     const typeLabel = suggestion.type[0].toUpperCase() + suggestion.type.slice(1)
