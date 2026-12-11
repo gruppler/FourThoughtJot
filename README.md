@@ -1,86 +1,189 @@
-# FourThought Jot (fourthoughtjot)
+# FourThought Jot
 
-A logging tool for the FourThought protocol — now a Quasar Vite + Pinia browser extension connected to Rhizome.
+Jot is a client for one [Rhizome](https://github.com/speakerjohnash/rhizome) node, called your home node. Rhizome handles federation, so Jot reaches peer and global thoughts through the home node's API and never contacts other nodes.
 
-## Stack
+One repository produces two builds:
 
-- **Quasar 2.27 + Vite 5** (`@quasar/app-vite 2.1.0`), **Vue 3.4**, **Pinia 2**, **Vue Router 4**, **vue-i18n 9**
-- **MV3** browser extension (chrome + firefox service_worker/scripts branching)
-- **Node >=20** (Quasar 2.27 runs on 20; 2.28+ requires Node 22 — pin stays on 2.27 for Node 20 compat)
-- FourThought client `src/services/fourthought.js` talks to Rhizome's `fourthought_blueprint` (`/api/fourthought/*`) via configurable origin with protocol (e.g. `https://rhizome.mypersonaldomain.us` or `http://127.0.0.1:4444`)
+- **PWA:** the full client. Browse and search the feed, read threads, reply, vote, attach references, and stake thoughts one at a time or several at once, with Iris suggestions and AI distillation. Drafts and an outbox of stakes and votes survive going offline.
+- **Browser extension** (Chrome and Firefox, Manifest V3): a popup for staking a thought quickly from any page, pre-filled with the selected text. Open Jot in the popup links to the PWA for everything else.
 
-## Create `.env` file
+Jot needs a Rhizome node with accounts enabled (`RHIZOME_ACCOUNTS_ENABLED=true`). It does not modify Rhizome.
 
-```bash
-cp .env-template .env
-# edit .env — CLIENT_ID for Discord/bex if used, RHIZOME_URL optional default
-```
+## Requirements
 
-## Install the dependencies
+- Node 22 (see `.nvmrc`)
+- Yarn 1 (`corepack enable` provides it)
 
 ```bash
 yarn
 ```
 
-### Start the app in development mode (hot-code reloading, error reporting, etc.)
+## Builds
+
+| Command | Output |
+| --- | --- |
+| `yarn build:pwa` | `dist/pwa` |
+| `yarn build:chrome` | `dist/bex-chrome` |
+| `yarn build:firefox` | `dist/bex-firefox` |
+| `yarn build` | all three |
+
+## Deploying the PWA
+
+The PWA must be served from the same origin as the node's API. Rhizome rejects any write whose `Origin` header differs from the node's own origin, it sends no CORS headers, and its session cookie is `SameSite=Lax`. A reverse proxy on one origin satisfies all three: `/api/*` and `/.well-known/rhizome` go to Rhizome, and every other path serves `dist/pwa`. The PWA uses `window.location.origin` as its home node, so the PWA has no node setting.
+
+The configs in `deploy/` do this:
+
+- proxy `/api/*` and `/.well-known/rhizome` to Rhizome (default `127.0.0.1:4444`, Rhizome's default address)
+- pass the client's `Host` header through unchanged
+- serve every other path from `dist/pwa`, falling back to `index.html` for app routes
+- serve `sw.js` with `Cache-Control: no-cache`, so a new release reaches installed copies, and cache hashed files under `/assets/` for a year
+
+### Forwarded headers and `RHIZOME_TRUSTED_PROXY_IPS`
+
+**Without this setting, every login fails with 403.**
+
+Rhizome compares a write's `Origin` with the node URL it reconstructs from the `Host` header and the request scheme. Behind a proxy that terminates TLS, Rhizome receives plain HTTP: the browser sends `Origin: https://jot.example`, Rhizome computes `http://jot.example`, and refuses the request. The session cookie also gets its `Secure` flag only when Rhizome knows the client used HTTPS.
+
+Two things fix this, and the configs in `deploy/` already do the first:
+
+1. The proxy sets `X-Forwarded-Proto` to the client's scheme and `X-Forwarded-Host` to the client's `Host` value, including any port. It must overwrite these headers, never append to client-supplied values.
+2. Start Rhizome with `RHIZOME_TRUSTED_PROXY_IPS` set to the address the proxy connects from, for example `RHIZOME_TRUSTED_PROXY_IPS=127.0.0.1` when the proxy and Rhizome share a host. Rhizome ignores forwarded headers from any other address.
+
+Keep Rhizome itself private. Bind it to loopback (the default `RHIZOME_HOST=127.0.0.1`) or to a private network, and expose only the proxy.
+
+### Caddy
+
+`deploy/Caddyfile` reads three environment variables:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `JOT_SITE` | `localhost` | Site address. A public domain gets automatic HTTPS; `:8080` serves plain HTTP on port 8080. |
+| `JOT_ROOT` | `/srv/jot` | Path to the `dist/pwa` build |
+| `RHIZOME_UPSTREAM` | `127.0.0.1:4444` | Rhizome's `host:port` |
 
 ```bash
-yarn dev              # SPA mode (for UI dev without BEX)
-yarn dev -m bex -T chrome   # BEX dev
+yarn build:pwa
+RHIZOME_ACCOUNTS_ENABLED=true RHIZOME_TRUSTED_PROXY_IPS=127.0.0.1 \
+  uv run python -m rhizome.cognicist_server     # in the Rhizome checkout
+JOT_SITE=jot.example JOT_ROOT="$PWD/dist/pwa" caddy run --config deploy/Caddyfile
 ```
 
-### Lint the files
+The proxy section of the Caddyfile:
+
+```caddy
+handle /api/* {
+	reverse_proxy {$RHIZOME_UPSTREAM:127.0.0.1:4444} {
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Forwarded-Host {hostport}
+	}
+}
+```
+
+### nginx
+
+nginx does not substitute environment variables in its config, so edit `deploy/nginx.conf` directly: the `server` line in `upstream rhizome_upstream`, `server_name`, and `root`. The file includes a commented TLS example. Include `nginx.conf` from the `http` block, for example as `/etc/nginx/conf.d/jot.conf`.
+
+```nginx
+location /api/ {
+    proxy_pass http://rhizome_upstream;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $http_host;
+}
+```
+
+`$http_host` keeps the port from the client's request; `$host` drops it, which breaks the origin check on a non-default port.
+
+### Docker Compose
+
+`deploy/docker-compose.yml` runs Caddy and Rhizome. Rhizome has no official image; set `RHIZOME_IMAGE` to your own build. Only Caddy publishes ports. Caddy has a fixed address (`172.28.0.10`) on the compose network, and Rhizome's `RHIZOME_TRUSTED_PROXY_IPS` names that address. Rhizome's data lives in the `rhizome_data` volume.
 
 ```bash
-yarn lint
+yarn build:pwa
+cd deploy
+export RHIZOME_IMAGE=my-rhizome:latest JOT_SITE=jot.example
+docker compose run --rm rhizome python -m rhizome.accounts create-admin
+docker compose up -d
 ```
 
-### Format the files
+### Plain HTTP on a LAN
+
+Browsers install PWAs and run service workers only for HTTPS sites or `localhost`. Over plain HTTP on a LAN address, Jot works as an ordinary web app without offline support.
+
+## Installing the extension
+
+1. Build it: `yarn build:chrome` or `yarn build:firefox`.
+2. Load it:
+   - **Chrome:** open `chrome://extensions`, turn on Developer mode, choose **Load unpacked**, and select `dist/bex-chrome`.
+   - **Firefox:** open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and select `dist/bex-firefox/manifest.json`. Firefox removes a temporary add-on when it restarts.
+3. Open the extension's Options page and enter your home node URL, for example `https://jot.example`. Jot keeps only the origin.
+4. Choose **Save**, then approve the browser's request for access to that node. If you decline, the **Grant access** button requests access again.
+5. Log in on the Options page with your Rhizome account.
+
+The popup stakes to the home node. The popup displays the current page's URL and title as context but does not send them, because Rhizome has no field for a source URL. When the current page is a Jot thread on the home node, its thought is added to the stake's references. The **Stake selection in Jot** context menu item opens the popup with the selected text.
+
+## Development
 
 ```bash
-yarn format
+yarn dev              # PWA dev server
+yarn dev:bex          # extension dev build
 ```
 
-### Build the app for production
+The dev server proxies `/api` and `/.well-known/rhizome` to `RHIZOME_URL` (default `http://127.0.0.1:4444`), read from the environment or `.env` (see `.env-template`). The proxy rewrites `Host` to the target and sets `Origin` to the target's origin, so the node's origin check passes. Run a local node with accounts enabled:
 
 ```bash
-yarn build -m bex -T chrome   # -> dist/bex-chrome (MV3)
-yarn build -m bex -T firefox  # -> dist/bex-firefox
+cd ../rhizome
+uv sync
+RHIZOME_ACCOUNTS_ENABLED=true uv run python -m rhizome.cognicist_server
 ```
 
-### Connect to Rhizome (adjacent checkout)
+Rhizome keeps its data in `~/.rhizome`. Set `HOME` to another directory to use a throwaway node.
 
-1. Clone Rhizome adjacent to this repo:
-   ```
-   /Projects/rhizome
-   /Projects/FourThoughtJot
-   ```
-2. Run Rhizome locally:
-   ```bash
-   cd ../rhizome
-   uv sync --all-extras
-   uv run python -m rhizome.cognicist_server  # -> http://127.0.0.1:4444
-   # or with custom host/port:
-   RHIZOME_PORT=4456 RHIZOME_NETWORK_PEER_ENABLED=false uv run python -m rhizome.cognicist_server
-   ```
-3. In FourThought Jot **Options** page, Add Server:
-   - Name: `Rhizome Local`
-   - Address: `http://127.0.0.1:4444` (or `https://rhizome.mypersonaldomain.us` for remote — protocol required, host_permissions allow `https://*/*` and `http://*/*`)
-   - Type: `local` or `global`
-   - Test connection — uses `GET /api/fourthought/range` probe.
+Other commands: `yarn lint`, `yarn format`.
 
-4. In **Popup**, select Type / Thought / Verity / Valence, pick server, **Stake** — posts to `POST /api/fourthought/stake` via `src/services/fourthought.js` (`RhizomeClient`). Private tier stays local (no network).
+## Testing
 
-**Storage contract:** Mirrors `rhizome/fourthought_core.py` (`ALLOWED_TYPES`, `ALLOWED_DOMAINS`, `ALLOWED_TIERS`) via `src/constants/fourthought.js`. Stake payload: `{ thought, type, domain, verity, valence, tier, reply_to, references, iris_assessment_receipt }`.
+### Unit and component tests
 
-### Customize the configuration
+```bash
+yarn test
+```
 
-See [Configuring quasar.config.js](https://quasar.dev/quasar-cli/quasar-conf-js) — now Vite-based (`quasar.config.js` ESM, `index.html` with `<!-- quasar:entry-point -->`).
+Vitest runs the suite with coverage over `src/`, `src-bex/`, and `src-pwa/`. The run fails below 100% lines, branches, functions, or statements.
 
-### Migration notes
+### End-to-end tests
 
-- Vuex -> Pinia (`src/stores/main.js`, `src/stores/index.js`)
-- `quasar.conf.js` (webpack) -> `quasar.config.js` (Vite ESM)
-- `src/index.template.html` -> `index.html` (root, Vite)
-- BEX manifest v2 -> v3 (`src-bex/manifest.json` with `all`/`chrome`/`firefox` branching, `service_worker`, `host_permissions`, `options_ui`)
-- BEX scripts modernized: `src-bex/background.js` + `src-bex/content-script.js` using `createBridge` from `#q-app/bex/*`
+```bash
+yarn e2e --project=pwa    # PWA against a real node
+yarn e2e:chromium         # Chrome extension
+yarn e2e:firefox          # Firefox extension smoke test
+```
+
+The end-to-end tests need a Rhizome checkout at commit `73979fb` with `uv sync` run. The checkout is found at `../rhizome`, or at the path in `RHIZOME_DIR`. Each run starts a throwaway node on a free port, with a temporary `HOME`, accounts enabled, and peering and auto-update off, then deletes the node and its `HOME`. The tests never touch `~/.rhizome`.
+
+- Playwright needs Chromium: `npx playwright install chromium`.
+- `yarn e2e:firefox` builds the Firefox extension and runs Firefox through `web-ext`, so the command needs a display. Use `xvfb-run -a yarn e2e:firefox` on a headless machine. `FIREFOX_BIN` overrides the default `/usr/bin/firefox`.
+- The Iris suggest and distill tests are skipped unless the node has a model key.
+
+CI (`.github/workflows/ci.yml`) runs lint, unit tests, and all three builds, then the end-to-end tests against a Rhizome clone placed beside Jot.
+
+## How the extension passes Rhizome's origin check
+
+Rhizome rejects every write, including login, whose `Origin` is not the node's own origin. An extension's requests carry `chrome-extension://…` or `moz-extension://…`, so without help every write gets a 403.
+
+The extension's background script makes every request to the node; the popup and Options page relay their calls to the background script. The background keeps one `declarativeNetRequest` rule that sets `Origin` to the node origin. The rule's URL filter is anchored on the full node origin, port included, which excludes other ports and subdomains. In Chromium, the rule is further limited to requests the extension itself makes. The background reapplies the rule on install, on startup, when the node changes, and when host access is granted or revoked; without host access, the background removes the rule.
+
+A spike on 2026-12-05 tested the approach against an unmodified node in Chromium 143 and Firefox 161. With the rule, login, stake, vote, and logout succeed, and the browser sends the session cookie. From the background script, Chromium sends `Sec-Fetch-Site: none` and Firefox sends `same-origin`, both of which Rhizome allows, so only `Origin` needs changing.
+
+## Known limits
+
+- Firefox match patterns cannot name a port, so host access in Firefox covers every port on the node's host.
+- In Firefox, the origin rule matches requests to the node origin from any initiator. With a plain-HTTP node on a non-loopback address, a page served from another port of the same host could log you in to an account of its choosing (login CSRF). Prefer an HTTPS or `localhost` node.
+- Background sync runs only while a Jot window is open. Otherwise queued items go out the next time Jot starts or comes back online.
+- An open PWA switches to a new release only after all its windows close.
+- Stakes queued in the outbox are sent without their Iris assessment.
+- Rhizome has no idempotency key. Before resending a stake, the outbox searches for it on the node, but in rare cases a stake can be posted twice.
+
+## License
+
+See `LICENSE`.

@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master, dev]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: yarn
+      - run: corepack enable
+      - run: yarn --frozen-lockfile
+      - run: yarn lint
+      - run: yarn test
+      - run: yarn build
+
+  e2e:
+    needs: unit
+    runs-on: ubuntu-latest
+    env:
+      RHIZOME_DIR: ${{ github.workspace }}/rhizome
+    defaults:
+      run:
+        working-directory: jot
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: jot
+      - uses: actions/checkout@v7
+        with:
+          repository: speakerjohnash/rhizome
+          ref: 73979fb42490b5a6cfa6e0ba9311ad66bcbe5f2c
+          path: rhizome
+      - uses: astral-sh/setup-uv@v7
+      - name: Install Rhizome
+        working-directory: rhizome
+        run: uv sync
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: yarn
+          cache-dependency-path: jot/yarn.lock
+      - run: corepack enable
+      - run: yarn --frozen-lockfile
+      - run: npx playwright install --with-deps chromium
+      # ubuntu-latest ships Firefox and xvfb.
+      - name: Locate Firefox
+        run: |
+          firefox --version
+          echo "FIREFOX_BIN=$(command -v firefox)" >> "$GITHUB_ENV"
+      - run: yarn e2e --project=pwa
+      - run: yarn e2e:chromium
+      - run: xvfb-run -a yarn e2e:firefox
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-results
+          path: |
+            jot/playwright-report
+            jot/test-results
+          if-no-files-found: ignore

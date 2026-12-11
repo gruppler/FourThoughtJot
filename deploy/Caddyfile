@@ -1,0 +1,45 @@
+# Serves the Jot PWA and its Rhizome node from one origin.
+#
+#   JOT_SITE          site address (default: localhost). A domain name gets
+#                     automatic HTTPS; ":8080" serves plain HTTP on port 8080.
+#   JOT_ROOT          the `yarn build:pwa` output (default: /srv/jot)
+#   RHIZOME_UPSTREAM  Rhizome's host:port (default: 127.0.0.1:4444)
+#
+# Rhizome must run with RHIZOME_TRUSTED_PROXY_IPS set to the address Caddy
+# connects from (127.0.0.1 when both run on one host). Without it Rhizome
+# ignores the forwarded headers below, sees plain http, and answers every
+# write, login included, with 403.
+
+{$JOT_SITE:localhost} {
+	encode zstd gzip
+
+	handle /api/* {
+		reverse_proxy {$RHIZOME_UPSTREAM:127.0.0.1:4444} {
+			# Caddy sets both headers by default, overwriting client values.
+			# They are explicit because Rhizome builds the origin it compares
+			# against a write's Origin from them. Host passes through unchanged.
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-Host {hostport}
+		}
+	}
+
+	handle /.well-known/rhizome {
+		reverse_proxy {$RHIZOME_UPSTREAM:127.0.0.1:4444} {
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-Host {hostport}
+		}
+	}
+
+	handle {
+		root * {$JOT_ROOT:/srv/jot}
+
+		@sw path /sw.js
+		header @sw Cache-Control no-cache
+
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+
+		try_files {path} /index.html
+		file_server
+	}
+}

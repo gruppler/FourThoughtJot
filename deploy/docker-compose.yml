@@ -1,0 +1,71 @@
+# Jot PWA and a Rhizome node behind Caddy.
+#
+# Build the PWA first (`yarn build:pwa`), then from this directory:
+#
+#   RHIZOME_IMAGE=my-rhizome:latest JOT_SITE=jot.example docker compose up -d
+#
+# RHIZOME_IMAGE  Your own build of Rhizome (https://github.com/speakerjohnash/rhizome).
+#                No official image exists. The image must run
+#                `python -m rhizome.cognicist_server` by default and provide
+#                `python -m rhizome.accounts`.
+# JOT_SITE       Caddy's site address. A public domain name gets automatic
+#                HTTPS; `:80` serves plain HTTP. Default: localhost.
+#
+# Create the node's administrator once, before the first login:
+#
+#   docker compose run --rm rhizome python -m rhizome.accounts create-admin
+#
+# Rhizome keeps its data in $HOME/.rhizome. HOME is set to /home/rhizome so
+# the `rhizome_data` volume lands there; the image's user must be able to
+# write to it.
+#
+# Only Caddy publishes ports. Rhizome trusts forwarded headers from Caddy's
+# fixed address alone; keep RHIZOME_TRUSTED_PROXY_IPS equal to it.
+
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - rhizome
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      JOT_SITE: ${JOT_SITE:-localhost}
+      JOT_ROOT: /srv/jot
+      RHIZOME_UPSTREAM: rhizome:4444
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../dist/pwa:/srv/jot:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      jot:
+        ipv4_address: 172.28.0.10
+
+  rhizome:
+    image: ${RHIZOME_IMAGE:?set RHIZOME_IMAGE to your Rhizome image}
+    restart: unless-stopped
+    environment:
+      RHIZOME_ACCOUNTS_ENABLED: "true"
+      RHIZOME_HOST: 0.0.0.0
+      RHIZOME_PORT: "4444"
+      RHIZOME_TRUSTED_PROXY_IPS: 172.28.0.10
+      HOME: /home/rhizome
+    volumes:
+      - rhizome_data:/home/rhizome/.rhizome
+    networks:
+      - jot
+
+networks:
+  jot:
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+
+volumes:
+  caddy_data:
+  caddy_config:
+  rhizome_data:
