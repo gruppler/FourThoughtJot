@@ -14,11 +14,13 @@ export class RhizomeError extends Error {
   }
 }
 
-/** The server's error text: `data.error`, then `data.message`, if either is a string. */
+const text = (value) => typeof value === 'string' && value !== ''
+
+/** The server's error text: `data.error`, then `data.message`, if either is a non-empty string. */
 function dataMessage (data) {
   if (data === null || typeof data !== 'object') return null
-  if (typeof data.error === 'string') return data.error
-  if (typeof data.message === 'string') return data.message
+  if (text(data.error)) return data.error
+  if (text(data.message)) return data.message
   return null
 }
 

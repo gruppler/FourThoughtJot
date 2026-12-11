@@ -55,6 +55,12 @@ describe('RhizomeError', () => {
   it('falls back to HTTP <status> without a usable data message', () => {
     expect(new RhizomeError('server', { status: 502, data: null }).message).toBe('HTTP 502')
     expect(new RhizomeError('server', { status: 500, data: 'text' }).message).toBe('HTTP 500')
+    expect(new RhizomeError('server', { status: 503, data: { error: '' } }).message).toBe('HTTP 503')
+    expect(new RhizomeError('server', { status: 504, data: { error: '', message: '' } }).message).toBe('HTTP 504')
+  })
+
+  it('skips an empty data.error for data.message', () => {
+    expect(new RhizomeError('server', { status: 500, data: { error: '', message: 'oops' } }).message).toBe('oops')
   })
 
   it('prefers an explicit message', () => {

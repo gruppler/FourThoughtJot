@@ -35,7 +35,7 @@ export const useSessionStore = defineStore('session', () => {
   let refreshing = null
 
   // Session generation. Ending a session (`clear`, `expire`, `setNode`) or
-  // starting one (`login`) bumps it; an `account()` answer that arrives after
+  // starting one (`login`, a refresh that finds another speaker) bumps it; an `account()` answer that arrives after
   // a bump describes a superseded session and is dropped. A bump also detaches
   // any refresh in flight, so the new session's callers start their own.
   let epoch = 0
@@ -128,7 +128,8 @@ export const useSessionStore = defineStore('session', () => {
    * Fetches a fresh CSRF token. Concurrent callers share one request. Returns
    * null, after `expire()`, when the node no longer knows the session. When
    * the session changed while the request was out, the answer is dropped and
-   * null is returned.
+   * null is returned. When the node answers for another speaker, that session
+   * is applied as a new one and null is returned.
    */
   function refreshCsrf () {
     if (!refreshing) {
@@ -140,6 +141,12 @@ export const useSessionStore = defineStore('session', () => {
           if (epoch !== started) return null
           if (!payload?.authenticated) {
             expire()
+            return null
+          }
+          // Another account signed in on this cookie: never retry the write under it.
+          if (payload.speaker?.speaker_id !== account.value?.speaker?.speaker_id) {
+            bump()
+            await apply(payload)
             return null
           }
           await apply(payload)

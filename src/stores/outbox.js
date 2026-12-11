@@ -72,8 +72,9 @@ export async function findExistingStake (client, payload, queuedAt, speakerId) {
  * found. Votes are resent as they are: Rhizome counts each speaker's latest
  * vote.
  *
- * Outcomes of a send: success removes the item; `auth`, or `csrf` after the
- * session ended, stops with the item queued; `validation`, `forbidden`,
+ * Outcomes of a send: success removes the item; `auth`, or `csrf` once the
+ * item no longer belongs to the current session (it ended, or another
+ * account signed in), stops with the item queued; `validation`, `forbidden`,
  * `notFound` and a final `csrf` mark it `failed`; `network` counts an attempt
  * and stops; any other error counts an attempt and moves on, leaving the item
  * queued.
@@ -193,7 +194,7 @@ export const useOutboxStore = defineStore('outbox', () => {
       await (item.kind === 'stake' ? client.stake(item.payload) : client.vote(item.payload))
     } catch (err) {
       const kind = KINDS.includes(err.kind) ? err.kind : 'server'
-      const ended = kind === 'auth' || (kind === 'csrf' && session.status !== 'authenticated')
+      const ended = kind === 'auth' || (kind === 'csrf' && !isCurrent(item))
       const patch = { lastError: { kind, message: err.message } }
       if (!ended && FAILED_KINDS.has(kind)) patch.state = 'failed'
       else if (!ended) patch.attempts = item.attempts + 1

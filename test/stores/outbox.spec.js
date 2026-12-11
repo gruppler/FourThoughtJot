@@ -431,6 +431,20 @@ describe('useOutboxStore', () => {
       expect(outbox.items[0]).toMatchObject({ attempts: 0, lastError: { kind: 'csrf' } })
     })
 
+    it('keeps the item queued when another account signed in on the cookie', async () => {
+      const queued = item({ queuedAt: '2026-12-05T09:00:00.000Z' })
+      const outbox = await seeded([queued, item()])
+      const stakes = requestsTo('/api/fourthought/stake')
+      rhizome.signIn('reader')
+      await outbox.flush()
+      expect(stakes).toHaveLength(1)
+      expect(useSessionStore().displayName).toBe('Reader')
+      expect(rhizome.state.entries.some((e) => e.thought === STAKE.thought)).toBe(false)
+      expect(outbox.items.map((i) => i.state)).toEqual(['queued', 'queued'])
+      expect(outbox.items[0]).toMatchObject({ attempts: 0, lastError: { kind: 'csrf' } })
+      expect((await stored()).map((i) => i.attempts)).toEqual([0, 0])
+    })
+
     it('stops when the session ends during the flush', async () => {
       const outbox = await seeded([item({ queuedAt: '2026-12-05T09:00:00.000Z' }), item({ payload: { ...STAKE, thought: 'Second.' } })])
       const stake = useRhizome().stake

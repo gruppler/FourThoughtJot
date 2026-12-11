@@ -69,6 +69,22 @@ describe('useRhizome', () => {
     expect(entry.thought).toBe('One claim.')
     expect(session.csrfToken).toBe('rotated')
   })
+
+  it('never resends a write after another account signed in on the cookie', async () => {
+    const session = useSessionStore()
+    await session.login(...ALICE)
+    const reader = rhizome.signIn('reader')
+    const stakes = []
+    server.events.on('request:start', ({ request }) => {
+      if (new URL(request.url).pathname === '/api/fourthought/stake') stakes.push(request)
+    })
+    const err = await useRhizome().stake({ thought: 'One claim.', tier: 'local' }).catch((e) => e)
+    expect(err).toMatchObject({ kind: 'csrf' })
+    expect(stakes).toHaveLength(1)
+    expect(rhizome.state.entries.some((e) => e.thought === 'One claim.')).toBe(false)
+    expect(session.displayName).toBe('Reader')
+    expect(session.csrfToken).toBe(reader.csrf_token)
+  })
 })
 
 describe('session store', () => {
@@ -364,6 +380,24 @@ describe('session store', () => {
       expect(await session.refreshCsrf()).toBeNull()
       expect(session.status).toBe('anonymous')
       expect(session.csrfToken).toBeNull()
+    })
+
+    it('returns null and applies the new account when another speaker signed in', async () => {
+      const session = useSessionStore()
+      await session.login(...ALICE)
+      const held = holdAccount(await useRhizome().account())
+      const init = session.init()
+      await vi.waitFor(() => expect(held.pending()).toBe(true))
+      const reader = rhizome.signIn('reader')
+      expect(await session.refreshCsrf()).toBeNull()
+      expect(session.status).toBe('authenticated')
+      expect(session.displayName).toBe('Reader')
+      expect(session.csrfToken).toBe(reader.csrf_token)
+      expect(await getKV().get(KEYS.account)).toEqual({ account: reader.account, speaker: reader.speaker })
+      // The bump drops the answer of the init started under alice.
+      held.release()
+      await init
+      expect(session.displayName).toBe('Reader')
     })
 
     it('rethrows other errors and keeps the session', async () => {
