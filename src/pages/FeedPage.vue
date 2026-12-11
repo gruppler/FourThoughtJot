@@ -54,7 +54,7 @@
       </q-btn>
     </q-page-sticky>
 
-    <compose-dialog :model-value="composeOpen" @update:model-value="setOpen" />
+    <compose-dialog :model-value="composeOpen" @update:model-value="setOpen" @done="feed.load()" />
   </q-page>
 </template>
 
@@ -75,7 +75,8 @@ import ICONS from "src/icons.js";
  * empty, error and offline states. Opening a card goes to its thread, with
  * `?peer=` for a peer's thought; Vote opens the thread with `?vote=1`. The
  * Compose button and Reply open the compose dialog in place; `/compose`
- * renders this page with the dialog open.
+ * renders this page with the dialog open. A stake from the dialog reloads
+ * the list.
  */
 export default defineComponent({
   name: "FeedPage",

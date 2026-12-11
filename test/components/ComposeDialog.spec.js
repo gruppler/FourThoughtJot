@@ -9,6 +9,7 @@ import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { useComposerStore } from 'src/stores/composer.js'
+import { useFeedStore } from 'src/stores/feed.js'
 import FeedPage from 'src/pages/FeedPage.vue'
 import ComposeDialog from 'src/components/ComposeDialog.vue'
 import ThoughtComposer from 'src/components/ThoughtComposer.vue'
@@ -205,6 +206,25 @@ describe('ComposeDialog', () => {
       composer.vm.$emit('queued')
       await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/'))
       expect(replace).toHaveBeenCalledTimes(1)
+    })
+
+    it('reloads the feed once after a run that stakes several and queues some', async () => {
+      const { wrapper } = await mountCompose('/compose')
+      const load = vi.spyOn(useFeedStore(), 'load')
+      const composer = wrapper.findComponent(ThoughtComposer)
+      composer.vm.$emit('staked', { id: 4 })
+      composer.vm.$emit('staked', { id: 5 })
+      composer.vm.$emit('queued')
+      await flushPromises()
+      expect(load).toHaveBeenCalledTimes(1)
+    })
+
+    it('leaves the feed as it is when closed without a stake', async () => {
+      const { wrapper } = await mountCompose('/compose')
+      const load = vi.spyOn(useFeedStore(), 'load')
+      dialog(wrapper).findComponent(QDialog).vm.$emit('update:modelValue', false)
+      await flushPromises()
+      expect(load).not.toHaveBeenCalled()
     })
 
     it('goes to the feed after staking', async () => {

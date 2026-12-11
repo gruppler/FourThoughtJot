@@ -36,7 +36,8 @@ import ICONS from "src/icons.js";
 
 /**
  * The composer in a dialog, about 480px wide and full-screen on phones. The
- * first stake or queue of a run closes it; a multi run can report several.
+ * first stake or queue of a run closes it and emits `done` once; a multi run
+ * can report several.
  * The composer store outlives the dialog, so closing it, or unmounting it,
  * restores single mode.
  */
@@ -46,7 +47,7 @@ export default defineComponent({
   props: {
     modelValue: { type: Boolean, default: false },
   },
-  emits: ["update:modelValue"],
+  emits: ["update:modelValue", "done"],
   setup(props, { emit }) {
     const { t } = useI18n();
     const composer = useComposerStore();
@@ -63,6 +64,7 @@ export default defineComponent({
       if (leaving) return;
       leaving = true;
       emit("update:modelValue", false);
+      emit("done");
     }
 
     const single = () => {
