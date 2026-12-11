@@ -3,6 +3,7 @@ import { h } from 'vue'
 import { RouterView, createMemoryHistory, createRouter } from 'vue-router'
 import { mount, flushPromises } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
+import { QBtn, QTooltip } from 'quasar'
 import { installWebExt } from '../fakes/webext.js'
 import { NODE, server } from '../msw/server.js'
 import { rhizome } from '../msw/handlers.js'
@@ -15,6 +16,7 @@ import PopupPage from 'src/pages/PopupPage.vue'
 import routes from 'src/router/routes.js'
 import { authGuard } from 'src/router/index.js'
 import ThoughtComposer from 'src/components/ThoughtComposer.vue'
+import ICONS from 'src/icons.js'
 
 installQuasarPlugin()
 
@@ -44,6 +46,13 @@ const find = (wrapper, name) => wrapper.find(`[data-test="${name}"]`)
 const sentTypes = () => fake.runtime.sendMessage.mock.calls.map(([m]) => m.type)
 const prefill = (value) => { fake.state.storage[KEYS.popupPrefill] = value }
 
+/** The text of the tooltip inside `el`, once shown. */
+async function tooltip (el) {
+  el.findComponent(QTooltip).vm.show()
+  await vi.waitFor(() => expect(document.body.querySelector('.q-tooltip')).not.toBeNull())
+  return [...document.body.querySelectorAll('.q-tooltip')].at(-1).textContent
+}
+
 describe('PopupPage', () => {
   it('prefills from the saved context-menu selection and removes it', async () => {
     prefill({ text: '  Selected text.  ', url: 'https://example.com/a', title: 'Article' })
@@ -51,7 +60,7 @@ describe('PopupPage', () => {
     expect(useComposerStore().draft.thought).toBe('Selected text.')
     expect(KEYS.popupPrefill in fake.state.storage).toBe(false)
     expect(sentTypes()).not.toContain('selection.get')
-    expect(find(wrapper, 'context').text()).toContain('Article')
+    expect(find(wrapper, 'context').exists()).toBe(false)
     expect(useComposerStore().draft.references).toEqual([])
   })
 
@@ -60,7 +69,7 @@ describe('PopupPage', () => {
     const wrapper = await mountPopup()
     expect(sentTypes()).toContain('selection.get')
     expect(useComposerStore().draft.thought).toBe('Picked text.')
-    expect(find(wrapper, 'context').text()).toContain('Example')
+    expect(find(wrapper, 'page-link').exists()).toBe(true)
   })
 
   it('never overwrites an unsent draft', async () => {
@@ -68,36 +77,72 @@ describe('PopupPage', () => {
     prefill({ text: 'New selection.', url: '', title: '' })
     const wrapper = await mountPopup()
     expect(useComposerStore().draft.thought).toBe('Unsent.')
-    expect(find(wrapper, 'context').exists()).toBe(false)
+    expect(find(wrapper, 'page-link').exists()).toBe(false)
   })
 
-  it('adds a thread on the home node as a reference', async () => {
+  it('adds a thread on the home node as a reference with its preview, and no page link', async () => {
     prefill({ text: '', url: `${NODE}/t/1?x=y`, title: '' })
     const wrapper = await mountPopup()
     expect(useComposerStore().draft.references.map((r) => r.id)).toEqual([1])
-    expect(find(wrapper, 'context').text()).toContain(`${NODE}/t/1?x=y`)
+    await vi.waitFor(() => expect(find(wrapper, 'reference').text()).toContain('The river is rising.'))
+    expect(find(wrapper, 'page-link').exists()).toBe(false)
+    expect(find(wrapper, 'context').exists()).toBe(false)
   })
 
-  it('shows the page as context that is never staked, and can dismiss it', async () => {
+  it('stakes nothing about the page unless asked', async () => {
     prefill({ text: 'Rivers rise.', url: 'https://example.com/a', title: 'Article' })
     const wrapper = await mountPopup()
     const bodies = []
     server.events.on('request:start', async ({ request }) => {
       if (request.method === 'POST') bodies.push(await request.clone().json())
     })
+    expect(wrapper.text()).not.toContain('Article')
     await find(wrapper, 'stake').trigger('click')
     await vi.waitFor(() => expect(bodies).toHaveLength(1))
     expect(JSON.stringify(bodies[0])).not.toContain('example.com')
     expect(bodies[0].references).toEqual([])
-    await find(wrapper, 'context').find('.q-chip__icon--remove').trigger('click')
-    expect(find(wrapper, 'context').exists()).toBe(false)
   })
 
-  it('links to the composer on the home node', async () => {
+  it('appends the page link on its own line once, then disables the button', async () => {
+    prefill({ text: 'Rivers rise.', url: 'https://example.com/a', title: 'Article' })
+    const wrapper = await mountPopup()
+    const button = find(wrapper, 'page-link')
+    expect(button.text()).toContain('Add page link')
+    expect(await tooltip(button)).toBe('https://example.com/a')
+    await button.trigger('click')
+    expect(useComposerStore().draft.thought).toBe('Rivers rise.\nhttps://example.com/a')
+    expect(find(wrapper, 'page-link').attributes('disabled')).toBeDefined()
+    await find(wrapper, 'page-link').trigger('click')
+    expect(useComposerStore().draft.thought).toBe('Rivers rise.\nhttps://example.com/a')
+    useComposerStore().update({ thought: 'Edited.' })
+    await flushPromises()
+    expect(find(wrapper, 'page-link').attributes('disabled')).toBeUndefined()
+  })
+
+  it('makes the page link the whole thought when the thought is empty', async () => {
+    prefill({ text: '', url: 'http://example.com/b', title: '' })
+    const wrapper = await mountPopup()
+    await find(wrapper, 'page-link').trigger('click')
+    expect(useComposerStore().draft.thought).toBe('http://example.com/b')
+  })
+
+  it.each(['chrome://extensions/', 'about:blank', 'file:///tmp/a.html', 'https://'])('offers no page link for %s', async (url) => {
+    prefill({ text: 'Text.', url, title: 'Page' })
+    const wrapper = await mountPopup()
+    expect(find(wrapper, 'page-link').exists()).toBe(false)
+  })
+
+  it('opens the composer on the home node from an icon button', async () => {
     const wrapper = await mountPopup()
     const link = find(wrapper, 'open-jot')
     expect(link.attributes('href')).toBe(`${NODE}/compose`)
     expect(link.attributes('target')).toBe('_blank')
+    expect(link.attributes('rel')).toBe('noopener')
+    expect(link.attributes('aria-label')).toBe('Open Jot')
+    expect(link.classes()).toEqual(expect.arrayContaining(['q-btn--flat', 'q-btn--round']))
+    expect(wrapper.findAllComponents(QBtn).find((b) => b.attributes('data-test') === 'open-jot').props('icon')).toBe('open_external')
+    expect(ICONS.open_external).toBe('mdi-open-in-new')
+    expect(await tooltip(link)).toBe('Open Jot')
   })
 
   it('asks a logged-out user to log in from Options, through chrome in Chromium', async () => {
@@ -214,13 +259,13 @@ describe('PopupPage', () => {
       message.type === 'selection.get' ? Promise.reject(new Error('gone')) : send(message))
     const wrapper = await mountPopup({ login: null })
     expect(useComposerStore().draft.thought).toBe('')
-    expect(find(wrapper, 'context').exists()).toBe(false)
+    expect(find(wrapper, 'page-link').exists()).toBe(false)
   })
 
   it('ignores a prefill without text', async () => {
     prefill({ text: 5, url: 'https://example.com/a' })
     const wrapper = await mountPopup()
     expect(useComposerStore().draft.thought).toBe('')
-    expect(find(wrapper, 'context').text()).toContain('https://example.com/a')
+    expect(find(wrapper, 'page-link').exists()).toBe(true)
   })
 })

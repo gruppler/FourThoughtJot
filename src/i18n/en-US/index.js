@@ -2,6 +2,7 @@ export default {
   appTitle: "FourThought Jot",
 
   Account: "Account",
+  "Add page link": "Add page link",
   "Add reference": "Add reference",
   "Add thought": "Add thought",
   Aligned: "Aligned",

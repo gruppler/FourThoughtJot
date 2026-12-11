@@ -97,7 +97,8 @@ test('sets the node, logs in, stakes the selected text and logs out', async ({ c
     const popup = await context.newPage()
     await popup.goto(pageUrl('popup'))
     await expect(byTest(popup, 'thought')).toHaveValue(text)
-    await expect(byTest(popup, 'context')).toContainText('Selection source')
+    await expect(byTest(popup, 'context')).toHaveCount(0)
+    await expect(byTest(popup, 'page-link')).toBeVisible()
     await byTest(popup, 'stake').click()
     await expect(byTest(popup, 'success')).toBeVisible()
 

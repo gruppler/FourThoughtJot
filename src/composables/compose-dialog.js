@@ -10,7 +10,8 @@ const PREFILL_KEYS = ['text', 'title', 'ref', 'reply']
 
 const first = (value) => (Array.isArray(value) ? value[0] : value)
 
-function isWebUrl (text) {
+/** Whether `text` is an http(s) URL. */
+export function isWebUrl (text) {
   if (!/^https?:\/\//i.test(text ?? '')) return false
   try {
     new URL(text)
@@ -18,6 +19,12 @@ function isWebUrl (text) {
   } catch {
     return false
   }
+}
+
+/** Appends `url` to the draft's thought on its own line; it is the whole thought when that is empty. */
+export function appendWebUrl (composer, url) {
+  const thought = composer.draft.thought
+  composer.update({ thought: thought ? `${thought}\n${url}` : url })
 }
 
 /**
@@ -49,10 +56,7 @@ export function useComposeDialog () {
     const refText = first(query.ref)
     const ref = parseReference(refText, session.nodeUrl)
     if (ref !== null) composer.addReference({ id: ref })
-    else if (isWebUrl(refText)) {
-      const thought = composer.draft.thought
-      composer.update({ thought: thought ? `${thought}\n${refText}` : refText })
-    }
+    else if (isWebUrl(refText)) appendWebUrl(composer, refText)
     const reply = parseReference(first(query.reply), session.nodeUrl)
     if (reply !== null) composer.setReplyTarget({ id: reply })
     const rest = Object.fromEntries(Object.entries(query).filter(([key]) => !PREFILL_KEYS.includes(key)))

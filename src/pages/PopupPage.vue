@@ -1,15 +1,36 @@
 <template>
   <q-card class="popup-page" square flat>
-    <q-card-section class="row items-center no-wrap q-py-sm">
-      <div class="col text-subtitle1">{{ t("appTitle") }}</div>
-      <a
+    <q-card-section class="popup-page__header row items-center no-wrap q-py-sm">
+      <div class="col ellipsis text-subtitle1">{{ t("appTitle") }}</div>
+      <q-btn
+        v-if="pageLink && session.status !== 'anonymous' && !success"
+        data-test="page-link"
+        flat
+        dense
+        no-caps
+        padding="4px 8px"
+        icon="link"
+        :label="t('Add page link')"
+        :disable="linked"
+        @click="addPageLink"
+      >
+        <q-tooltip class="popup-page__url" max-width="340px">{{ pageLink }}</q-tooltip>
+      </q-btn>
+      <q-btn
         v-if="session.nodeUrl"
         data-test="open-jot"
-        class="text-primary"
+        flat
+        round
+        dense
+        color="primary"
+        icon="open_external"
         :href="`${session.nodeUrl}/compose`"
         target="_blank"
         rel="noopener"
-      >{{ t("Open Jot") }}</a>
+        :aria-label="t('Open Jot')"
+      >
+        <q-tooltip>{{ t("Open Jot") }}</q-tooltip>
+      </q-btn>
     </q-card-section>
 
     <q-card-section v-if="session.status === 'anonymous'" data-test="logged-out" class="column q-gutter-sm">
@@ -23,30 +44,19 @@
       <q-banner v-if="success" data-test="success" class="bg-positive text-white q-mb-sm" dense>
         {{ t(success === "queued" ? "Saved to the outbox" : "Staked") }}
       </q-banner>
-      <q-chip
-        v-if="page"
-        data-test="context"
-        class="q-ml-none"
-        icon="url"
-        removable
-        dense
-        :title="page.url"
-        @remove="page = null"
-      >
-        <span class="ellipsis context-label">{{ page.title || page.url }}</span>
-      </q-chip>
       <thought-composer v-if="!success" compact @staked="staked" @queued="queued" />
     </q-card-section>
   </q-card>
 </template>
 
 <script>
-import { defineComponent, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, defineComponent, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useComposerStore } from "stores/composer";
 import { threadId } from "src/services/rhizome/stake.js";
 import { useSessionStore } from "stores/session";
 import { KEYS, getKV } from "src/persistence/index.js";
+import { appendWebUrl, isWebUrl } from "src/composables/compose-dialog.js";
 import ThoughtComposer from "components/ThoughtComposer.vue";
 
 const CLOSE_MS = 1500;
@@ -68,7 +78,8 @@ export default defineComponent({
     const { t } = useI18n();
     const session = useSessionStore();
     const composer = useComposerStore();
-    const page = ref(null);
+    const pageLink = ref(null);
+    const linked = computed(() => composer.draft.thought.includes(pageLink.value));
     const success = ref(false);
     let closeTimer;
 
@@ -88,14 +99,12 @@ export default defineComponent({
     }
 
     onMounted(async () => {
-      const [{ text, url, title }] = await Promise.all([prefill(), composer.load()]);
+      const [{ text, url }] = await Promise.all([prefill(), composer.load()]);
       const thought = typeof text === "string" ? text.trim() : "";
       if (thought && !composer.draft.thought) composer.update({ thought });
-      if (url) {
-        page.value = { url, title: title ?? "" };
-        const id = threadId(url, session.nodeUrl);
-        if (id !== null) composer.addReference({ id });
-      }
+      const id = threadId(url, session.nodeUrl);
+      if (id !== null) composer.addReference({ id });
+      else if (isWebUrl(url)) pageLink.value = url;
     });
 
     // `success` is false, "staked" or "queued".
@@ -111,8 +120,9 @@ export default defineComponent({
     onBeforeUnmount(() => clearTimeout(closeTimer));
 
     const openOptions = () => webext().runtime.openOptionsPage();
+    const addPageLink = () => appendWebUrl(composer, pageLink.value);
 
-    return { t, session, page, success, staked, queued, openOptions };
+    return { t, session, pageLink, linked, success, staked, queued, openOptions, addPageLink };
   },
 });
 </script>
@@ -121,7 +131,13 @@ export default defineComponent({
 .popup-page {
   width: 380px;
 }
-.context-label {
-  max-width: 300px;
+.popup-page__header {
+  gap: 4px;
+}
+</style>
+
+<style>
+.popup-page__url {
+  word-break: break-all;
 }
 </style>
