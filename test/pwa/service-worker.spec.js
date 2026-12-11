@@ -113,8 +113,9 @@ describe('custom service worker', () => {
     expect(handlerFor('/api/account?x=1')).toBe('network-only')
   })
 
-  it('leaves a fetch of the node discovery document to the network', () => {
+  it('leaves the node discovery document to the network', () => {
     expect(handlerFor('/.well-known/rhizome', 'cors')).toBeUndefined()
+    expect(handlerFor('/.well-known/rhizome')).toBeUndefined()
   })
 
   it('has no app-shell route outside production builds', async () => {

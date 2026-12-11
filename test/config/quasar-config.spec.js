@@ -38,15 +38,21 @@ describe('quasar.config.js', () => {
     expect(Object.keys(proxy)).toEqual(['/api', '/.well-known/rhizome'])
     for (const rule of Object.values(proxy)) {
       expect(rule.target).toBe('http://127.0.0.1:4444')
-      expect(rule.changeOrigin).toBe(false)
+      expect(rule.changeOrigin).toBe(true)
       expect(rewrittenOrigin(rule)).toEqual(['origin', 'http://127.0.0.1:4444'])
     }
+  })
+
+  it('rejects an invalid RHIZOME_URL when the config loads', () => {
+    vi.stubEnv('RHIZOME_URL', 'not a url')
+    expect(() => createConfig({ modeName: 'pwa', prod: false })).toThrow(TypeError)
   })
 
   it('proxies to RHIZOME_URL, with Origin set to its origin', () => {
     vi.stubEnv('RHIZOME_URL', 'https://node.example:8443/some/path')
     const { proxy } = createConfig({ modeName: 'pwa', prod: false }).devServer
     expect(proxy['/api'].target).toBe('https://node.example:8443/some/path')
+    expect(proxy['/api'].changeOrigin).toBe(true)
     expect(rewrittenOrigin(proxy['/api'])).toEqual(['origin', 'https://node.example:8443'])
     expect(rewrittenOrigin(proxy['/.well-known/rhizome'])).toEqual(['origin', 'https://node.example:8443'])
   })

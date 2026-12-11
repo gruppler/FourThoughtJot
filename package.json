@@ -7,7 +7,7 @@
   "private": true,
   "scripts": {
     "lint": "eslint --ext .js,.vue ./",
-    "icons": "icongenie g -i app-icon.png --quality 12 --theme-color 121212 --skip-trim",
+    "icons": "npx @quasar/icongenie g -i app-icon.png --quality 12 --theme-color 121212 --skip-trim",
     "format": "prettier --write \"**/*.{js,vue,scss,html,md,json}\" --ignore-path .gitignore",
     "test": "vitest run --coverage",
     "test:watch": "vitest",
@@ -53,9 +53,7 @@
     "vitest": "^4.1.12",
     "web-ext": "^10.9.0",
     "workbox-build": "^7.0.0",
-    "workbox-cacheable-response": "^7.0.0",
     "workbox-core": "^7.0.0",
-    "workbox-expiration": "^7.0.0",
     "workbox-precaching": "^7.0.0",
     "workbox-routing": "^7.0.0",
     "workbox-strategies": "^7.0.0"

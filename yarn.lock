@@ -8189,7 +8189,7 @@ workbox-build@^7.0.0:
     workbox-sw "7.4.1"
     workbox-window "7.4.1"
 
-workbox-cacheable-response@7.4.1, workbox-cacheable-response@^7.0.0:
+workbox-cacheable-response@7.4.1:
   version "7.4.1"
   resolved "https://registry.yarnpkg.com/workbox-cacheable-response/-/workbox-cacheable-response-7.4.1.tgz#a18a4f23132de3f5596d3e714c75249232e1993a"
   integrity sha512-8xaFoJdDc2OjrlbbL3gEeBO1WKcMwRqwLRupgqahYXu75yXajPLuwrbXMrIGZuWYXrQwk0xDjOxZ/ujCy/oJYw==
@@ -8201,7 +8201,7 @@ workbox-core@7.4.1, workbox-core@^7.0.0:
   resolved "https://registry.yarnpkg.com/workbox-core/-/workbox-core-7.4.1.tgz#5a8811ba5d25a2049821a7b66f63ee9b204dc691"
   integrity sha512-DT+vu46eh/2vRsSHTY4Xmc32Z1rr9PRlQUXr1Dx30ZuXRWwOsvZgGgcwxcasubQLQmbTNYZjv44LkBAQ4tT5tQ==
 
-workbox-expiration@7.4.1, workbox-expiration@^7.0.0:
+workbox-expiration@7.4.1:
   version "7.4.1"
   resolved "https://registry.yarnpkg.com/workbox-expiration/-/workbox-expiration-7.4.1.tgz#24d234859d2b19604827b30f0de3458e72e0c51a"
   integrity sha512-lRKUF7b+OGbeXkQk1s6MHXOa3d7Xxf7Of31W6c6hCfipfIyrtdWZ89stq21AHZMaoG7VNFoHply4Ox+rU31TWg==

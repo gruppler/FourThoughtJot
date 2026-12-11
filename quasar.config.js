@@ -10,17 +10,19 @@ try {
 } catch {}
 
 /**
- * Forwards a path to the Rhizome node with `Origin` set to the node's own
- * origin, which its cross-origin check requires on writes. Rhizome also
- * rejects `Sec-Fetch-Site: cross-site` and `same-site`; through this proxy
- * the browser sends `same-origin`, so only `Origin` needs rewriting.
+ * Forwards a path to the Rhizome node. On writes Rhizome requires `Origin`
+ * to equal the origin built from the `Host` it receives: `changeOrigin`
+ * rewrites `Host` to the target and `proxyReq` sets `Origin` to match.
+ * Rhizome also rejects `Sec-Fetch-Site: cross-site` and `same-site`; through
+ * this proxy the browser sends `same-origin`, which passes.
+ * An invalid `target` throws when the config loads.
  */
 function rhizomeProxy (target) {
+  const origin = new URL(target).origin
   return {
     target,
-    changeOrigin: false,
-    configure: (proxy, options) =>
-      proxy.on('proxyReq', (req) => req.setHeader('origin', new URL(options.target).origin))
+    changeOrigin: true,
+    configure: (proxy) => proxy.on('proxyReq', (req) => req.setHeader('origin', origin))
   }
 }
 
