@@ -46,7 +46,12 @@ import { typeColor } from "src/utils/type-color.js";
 const STEPS = 6;
 
 // Valence as the thought cards show it, with a sign on zero too: "+0.00".
-const signed = (value) => `${value >= 0 ? "+" : ""}${value.toFixed(2)}`;
+// A small negative value rounds to "-0.00", which reads as zero.
+function signed(value) {
+  const fixed = value.toFixed(2);
+  if (fixed === "-0.00") return "+0.00";
+  return value >= 0 ? `+${fixed}` : fixed;
+}
 
 /**
  * The verity and valence sliders in the colour of `type`. Each has its name

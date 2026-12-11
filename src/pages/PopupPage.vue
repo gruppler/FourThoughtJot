@@ -9,9 +9,9 @@
         dense
         no-caps
         padding="4px 8px"
-        icon="link"
-        :label="t('Add page link')"
-        :disable="linked"
+        :icon="linked ? 'check' : 'link'"
+        :label="t(linked ? 'Page link added' : 'Add page link')"
+        :disable="linked || composer.staking"
         @click="addPageLink"
       >
         <q-tooltip class="popup-page__url" max-width="340px">{{ pageLink }}</q-tooltip>
@@ -65,10 +65,11 @@ const webext = () => globalThis.browser ?? globalThis.chrome;
 
 /**
  * The extension popup. Prefills from the context menu's saved selection, or
- * else asks the background for the active tab's selection. The page's URL and
- * title are shown for context only and never staked; a Jot thread URL on the
- * home node adds that thought as a reference. Text never replaces a thought
- * already in the draft. After a stake only the success banner shows until
+ * else asks the background for the active tab's selection. Offers the page's
+ * http(s) URL as an opt-in "Add page link", which appends it to the thought;
+ * nothing about the page is staked otherwise. A Jot thread URL on the home
+ * node adds that thought as a reference instead. Text never replaces a
+ * thought already in the draft. After a stake only the success banner shows until
  * the popup closes.
  */
 export default defineComponent({
@@ -79,7 +80,8 @@ export default defineComponent({
     const session = useSessionStore();
     const composer = useComposerStore();
     const pageLink = ref(null);
-    const linked = computed(() => composer.draft.thought.includes(pageLink.value));
+    // The URL counts as added only as a whole whitespace-separated token.
+    const linked = computed(() => composer.draft.thought.split(/\s+/).includes(pageLink.value));
     const success = ref(false);
     let closeTimer;
 
@@ -122,7 +124,7 @@ export default defineComponent({
     const openOptions = () => webext().runtime.openOptionsPage();
     const addPageLink = () => appendWebUrl(composer, pageLink.value);
 
-    return { t, session, pageLink, linked, success, staked, queued, openOptions, addPageLink };
+    return { t, session, composer, pageLink, linked, success, staked, queued, openOptions, addPageLink };
   },
 });
 </script>

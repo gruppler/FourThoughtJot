@@ -5,6 +5,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
 import { QBtn, QTooltip } from 'quasar'
 import { installWebExt } from '../fakes/webext.js'
+import { HttpResponse } from 'msw'
 import { NODE, server } from '../msw/server.js'
 import { rhizome } from '../msw/handlers.js'
 import { plugins, resetApp } from '../helpers/app.js'
@@ -45,6 +46,7 @@ async function mountPopup ({ login = 'alice' } = {}) {
 const find = (wrapper, name) => wrapper.find(`[data-test="${name}"]`)
 const sentTypes = () => fake.runtime.sendMessage.mock.calls.map(([m]) => m.type)
 const prefill = (value) => { fake.state.storage[KEYS.popupPrefill] = value }
+const icon = (wrapper) => wrapper.findAllComponents(QBtn).find((b) => b.attributes('data-test') === 'page-link').props('icon')
 
 /** The text of the tooltip inside `el`, once shown. */
 async function tooltip (el) {
@@ -109,14 +111,43 @@ describe('PopupPage', () => {
     const button = find(wrapper, 'page-link')
     expect(button.text()).toContain('Add page link')
     expect(await tooltip(button)).toBe('https://example.com/a')
+    expect(icon(wrapper)).toBe('link')
     await button.trigger('click')
     expect(useComposerStore().draft.thought).toBe('Rivers rise.\nhttps://example.com/a')
     expect(find(wrapper, 'page-link').attributes('disabled')).toBeDefined()
+    expect(find(wrapper, 'page-link').text()).toContain('Page link added')
+    expect(icon(wrapper)).toBe('check')
     await find(wrapper, 'page-link').trigger('click')
     expect(useComposerStore().draft.thought).toBe('Rivers rise.\nhttps://example.com/a')
     useComposerStore().update({ thought: 'Edited.' })
     await flushPromises()
     expect(find(wrapper, 'page-link').attributes('disabled')).toBeUndefined()
+  })
+
+  it('does not count a longer URL that starts with the page URL as the page link', async () => {
+    prefill({ text: 'See https://example.com/a/b', url: 'https://example.com/a', title: '' })
+    const wrapper = await mountPopup()
+    expect(find(wrapper, 'page-link').attributes('disabled')).toBeUndefined()
+    expect(find(wrapper, 'page-link').text()).toContain('Add page link')
+  })
+
+  it('disables the page link while staking', async () => {
+    prefill({ text: 'Slow.', url: 'https://example.com/a', title: '' })
+    const wrapper = await mountPopup()
+    let release
+    server.use(...rhizome({
+      'POST /api/fourthought/stake': () => new Promise((resolve) => {
+        release = () => resolve(HttpResponse.json({ id: 99, thought: 'Slow.' }))
+      })
+    }))
+    vi.spyOn(window, 'close').mockImplementation(() => {})
+    await find(wrapper, 'stake').trigger('click')
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'))
+    expect(find(wrapper, 'page-link').attributes('disabled')).toBeDefined()
+    await find(wrapper, 'page-link').trigger('click')
+    expect(useComposerStore().draft.thought).toBe('Slow.')
+    release()
+    await vi.waitFor(() => expect(find(wrapper, 'success').exists()).toBe(true))
   })
 
   it('makes the page link the whole thought when the thought is empty', async () => {

@@ -71,6 +71,9 @@ describe('ThoughtComposer', () => {
     await flushPromises()
     expect(find(wrapper, 'verity-value').text()).toBe('Certainly False · 7%')
     expect(find(wrapper, 'valence-value').text()).toBe('Good · +0.52')
+    useComposerStore().update({ valence: -0.004 })
+    await flushPromises()
+    expect(find(wrapper, 'valence-value').text()).toBe('Neutral · +0.00')
   })
 
   it('keeps the number on the dimmed verity pill of a question', async () => {
@@ -454,6 +457,44 @@ describe('ThoughtComposer', () => {
       expect(composer.draft.verity).toBe(0.5)
       expect(await getKV().get(KEYS.draft)).toBeUndefined()
       wrapper.unmount()
+    })
+
+    it('sits left of Stake all in the multi editor', async () => {
+      const wrapper = await mountComposer()
+      useComposerStore().mode = 'multi'
+      await flushPromises()
+      const names = wrapper.findAll('.multi-stake-editor__actions > .q-btn').map((b) => b.attributes('data-test'))
+      expect(names).toEqual(['reset', 'stake-all'])
+    })
+
+    it('Discard in multi mode empties the rows and returns to single mode', async () => {
+      const wrapper = await mountComposer()
+      const composer = useComposerStore()
+      await composer.distill('One. Two.')
+      await flushPromises()
+      expect(composer.multi).toHaveLength(2)
+      await find(wrapper, 'reset').trigger('click')
+      await flushPromises()
+      expect(confirmOpen(wrapper)).toBe(true)
+      await btn(wrapper, 'reset-discard').trigger('click')
+      await flushPromises()
+      expect(composer.multi).toEqual([])
+      expect(composer.mode).toBe('single')
+      expect(wrapper.findComponent(MultiStakeEditor).exists()).toBe(false)
+    })
+
+    it('leaves the distill text empty', async () => {
+      const wrapper = await mountComposer()
+      const composer = useComposerStore()
+      composer.mode = 'multi'
+      await flushPromises()
+      await find(wrapper, 'distill-input').setValue('Pasted text.')
+      await find(wrapper, 'reset').trigger('click')
+      await flushPromises()
+      expect(composer.mode).toBe('single')
+      composer.mode = 'multi'
+      await flushPromises()
+      expect(find(wrapper, 'distill-input').element.value).toBe('')
     })
 
     it('is disabled while staking', async () => {

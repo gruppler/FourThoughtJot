@@ -51,6 +51,7 @@ export default {
   "Open Options": "Open Options",
   Options: "Options",
   Outbox: "Outbox",
+  "Page link added": "Page link added",
   "Page not found": "Page not found",
   "Go home": "Go home",
   "Paste text to split into separate thoughts.": "Paste text to split into separate thoughts.",

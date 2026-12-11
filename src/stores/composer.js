@@ -51,9 +51,11 @@ export const useComposerStore = defineStore('composer', () => {
   const fieldErrors = ref({})
 
   let loading = null
+  // Reads of the stored draft still out; `clear()` guards against them.
+  let reading = 0
   let timer = null
   let nextKey = 1
-  // Bumped by `forgetAccount()`; a request started before the bump is dropped.
+  // Bumped by `forgetAccount()` and `clear()`; a request started before the bump is dropped.
   let generation = 0
   // Fields set before the stored draft is applied; the stored values are older.
   const dirty = new Set()
@@ -106,7 +108,9 @@ export const useComposerStore = defineStore('composer', () => {
    */
   function load () {
     if (!loading) {
+      reading++
       loading = read().then((ok) => {
+        reading--
         if (!ok) loading = null
       })
     }
@@ -144,13 +148,18 @@ export const useComposerStore = defineStore('composer', () => {
   }
 
   /**
-   * `reset()`, and back to single mode with no multi rows. A `load()` still
-   * reading keeps the cleared fields instead of the stored ones.
+   * `reset()`, and back to single mode with no multi rows. The answers of a
+   * suggest or distill still out are dropped. A stake still out that fails
+   * would be neither queued nor shown, so the composer offers this only
+   * while not staking. While a `load()` is reading, every draft field is
+   * marked as edited so that read keeps the cleared fields; a read that
+   * finds no speaker leaves those marks until `forgetAccount()`.
    */
   async function clear () {
+    generation++
     mode.value = 'single'
     multi.value = []
-    for (const key of Object.keys(DRAFT_FIELDS)) dirty.add(key)
+    if (reading) for (const key of Object.keys(DRAFT_FIELDS)) dirty.add(key)
     await reset()
   }
 

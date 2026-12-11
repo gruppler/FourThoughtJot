@@ -76,6 +76,15 @@ describe('MultiStakeEditor', () => {
     expect(findAll(wrapper, 'row-thought')[1].element.value).toBe('Will it flood?')
   })
 
+  it('empties the distill text when the composer is cleared', async () => {
+    const wrapper = await mountEditor()
+    useComposerStore().mode = 'multi'
+    await find(wrapper, 'distill-input').setValue('Pasted text.')
+    await useComposerStore().clear()
+    await flushPromises()
+    expect(find(wrapper, 'distill-input').element.value).toBe('')
+  })
+
   it('stakes all rows and reports the run', async () => {
     const wrapper = await mountEditor()
     await useComposerStore().distill('One. Two.')

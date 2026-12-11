@@ -76,7 +76,9 @@
       />
     </div>
 
-    <div class="row justify-end">
+    <div class="multi-stake-editor__actions row items-center no-wrap">
+      <composer-reset />
+      <q-space />
       <q-btn
         data-test="stake-all"
         class="jot-action"
@@ -94,11 +96,12 @@
 </template>
 
 <script>
-import { computed, defineComponent, ref } from "vue";
+import { computed, defineComponent, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useComposerStore } from "stores/composer";
 import { ALLOWED_TYPES } from "src/constants/fourthought.js";
 import ThoughtSliders from "components/ThoughtSliders.vue";
+import ComposerReset from "components/ComposerReset.vue";
 import { typeColor } from "src/utils/type-color.js";
 
 const capitalize = (word) => word[0].toUpperCase() + word.slice(1);
@@ -108,10 +111,11 @@ const capitalize = (word) => word[0].toUpperCase() + word.slice(1);
  * order. Emits `done({ staked, queued, failed })` after a stake run; rows
  * that failed on the network went to the outbox and count in `queued`. Each
  * row's sliders take its own type's colour; the actions take the draft's.
+ * Reset sits beside Stake all; leaving multi mode empties the pasted text.
  */
 export default defineComponent({
   name: "MultiStakeEditor",
-  components: { ThoughtSliders },
+  components: { ThoughtSliders, ComposerReset },
   props: {
     disable: { type: Boolean, default: false },
   },
@@ -120,6 +124,12 @@ export default defineComponent({
     const { t } = useI18n();
     const composer = useComposerStore();
     const text = ref("");
+    watch(
+      () => composer.mode,
+      (mode) => {
+        if (mode === "single") text.value = "";
+      }
+    );
     const colors = computed(() => typeColor(composer.draft.type));
 
     const typeOptions = computed(() =>
@@ -142,3 +152,9 @@ export default defineComponent({
   },
 });
 </script>
+
+<style scoped>
+.multi-stake-editor__actions {
+  gap: 8px;
+}
+</style>

@@ -368,6 +368,41 @@ describe('useComposerStore', () => {
       await loading
       expect(composer.draft).toEqual(DEFAULTS)
     })
+
+    it('leaves nothing behind that would hide a later stored draft once no load is pending', async () => {
+      const composer = useComposerStore()
+      await composer.load()
+      await composer.clear()
+      await asAlice()
+      await getKV().set(KEYS.draft, own({ thought: 'Stored.', verity: 0.9 }))
+      await composer.load()
+      expect(composer.draft).toMatchObject({ thought: 'Stored.', verity: 0.9 })
+    })
+
+    it('drops a distill answer that arrives after it', async () => {
+      const composer = await signedIn()
+      let release
+      vi.spyOn(useRhizome(), 'distill').mockReturnValue(new Promise((resolve) => { release = resolve }))
+      const pending = composer.distill('A. B.')
+      await composer.clear()
+      release({ thoughts: [{ thought: 'A.' }, { thought: 'B.' }] })
+      await pending
+      expect(composer.multi).toEqual([])
+      expect(composer.mode).toBe('single')
+    })
+
+    it('drops a suggestion that arrives after it, even for the same text', async () => {
+      const composer = await signedIn()
+      let release
+      vi.spyOn(useRhizome(), 'suggest').mockReturnValue(new Promise((resolve) => { release = resolve }))
+      composer.update({ thought: 'Same.' })
+      const pending = composer.suggest()
+      await composer.clear()
+      composer.update({ thought: 'Same.' })
+      release({ type: 'prediction', verity: 0.9 })
+      await pending
+      expect(composer.draft).toMatchObject({ thought: 'Same.', type: 'statement', verity: 0.5 })
+    })
   })
 
   describe('forgetAccount', () => {
