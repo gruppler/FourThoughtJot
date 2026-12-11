@@ -335,6 +335,41 @@ describe('useComposerStore', () => {
     })
   })
 
+  describe('clear', () => {
+    it('returns to a fresh single draft with the settings defaults and removes the stored draft', async () => {
+      const composer = await signedIn()
+      useSettingsStore().setDefaults({ tier: 'global', domain: 'health' })
+      composer.addRow()
+      composer.mode = 'multi'
+      composer.setReplyTarget({ id: 1, thought: 'Parent.' })
+      composer.addReference({ id: 2 })
+      persistTimers()
+      composer.update({ thought: 'pending', type: 'question', verity: 0.9, valence: -0.4, iris_assessment_receipt: { r: 1 } })
+      composer.fieldErrors = { thought: 'x' }
+      await composer.clear()
+      await vi.advanceTimersByTimeAsync(1000)
+      vi.useRealTimers()
+      expect(composer.draft).toEqual({ ...DEFAULTS, tier: 'global', domain: 'health' })
+      expect(composer.replyTarget).toBeNull()
+      expect(composer.mode).toBe('single')
+      expect(composer.multi).toEqual([])
+      expect(composer.fieldErrors).toEqual({})
+      expect(await getKV().get(KEYS.draft)).toBeUndefined()
+      expect(useSessionStore().account.speaker.speaker_id).toBe('spk-alice')
+    })
+
+    it('is not undone by a load still reading the stored draft', async () => {
+      await asAlice()
+      await getKV().set(KEYS.draft, own({ thought: 'Stored.', verity: 0.9, references: [{ id: 3 }] }))
+      vi.spyOn(getKV(), 'remove').mockRejectedValue(new Error('disk'))
+      const composer = useComposerStore()
+      const loading = composer.load()
+      await composer.clear()
+      await loading
+      expect(composer.draft).toEqual(DEFAULTS)
+    })
+  })
+
   describe('forgetAccount', () => {
     it('clears everything held in memory and keeps the stored draft', async () => {
       const composer = await signedIn()

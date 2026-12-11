@@ -77,7 +77,9 @@
         @update:model-value="(tier) => composer.update({ tier })"
       />
 
-      <div class="row justify-end no-wrap q-gutter-x-sm">
+      <div class="thought-composer__actions row items-center no-wrap">
+        <composer-reset />
+        <q-space />
         <q-btn
           data-test="suggest"
           class="jot-action"
@@ -116,6 +118,7 @@ import ThoughtSliders from "components/ThoughtSliders.vue";
 import ReferencePicker from "components/ReferencePicker.vue";
 import MultiStakeEditor from "components/MultiStakeEditor.vue";
 import ComposerHeader from "components/ComposerHeader.vue";
+import ComposerReset from "components/ComposerReset.vue";
 import { typeColor } from "src/utils/type-color.js";
 
 const capitalize = (word) => word[0].toUpperCase() + word.slice(1);
@@ -130,7 +133,7 @@ const capitalize = (word) => word[0].toUpperCase() + word.slice(1);
  */
 export default defineComponent({
   name: "ThoughtComposer",
-  components: { ComposerHeader, ThoughtSliders, ReferencePicker, MultiStakeEditor },
+  components: { ComposerHeader, ComposerReset, ThoughtSliders, ReferencePicker, MultiStakeEditor },
   props: {
     compact: { type: Boolean, default: false },
   },
@@ -205,5 +208,8 @@ export default defineComponent({
 .thought-composer {
   gap: 12px;
   min-width: 0;
+}
+.thought-composer__actions {
+  gap: 8px;
 }
 </style>

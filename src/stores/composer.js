@@ -144,6 +144,17 @@ export const useComposerStore = defineStore('composer', () => {
   }
 
   /**
+   * `reset()`, and back to single mode with no multi rows. A `load()` still
+   * reading keeps the cleared fields instead of the stored ones.
+   */
+  async function clear () {
+    mode.value = 'single'
+    multi.value = []
+    for (const key of Object.keys(DRAFT_FIELDS)) dirty.add(key)
+    await reset()
+  }
+
+  /**
    * Restores the defaults in memory, empties the multi rows, drops a pending
    * save and the answers of requests still out, and makes the next `load()`
    * read again. The stored draft is left for its owner.
@@ -353,6 +364,7 @@ export const useComposerStore = defineStore('composer', () => {
     update,
     cancelPersist,
     reset,
+    clear,
     forgetAccount,
     setReplyTarget,
     addReference,

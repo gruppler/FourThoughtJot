@@ -45,9 +45,13 @@ import { typeColor } from "src/utils/type-color.js";
 // `labels.verity` and `labels.valence` hold seven labels each, spread evenly over the range.
 const STEPS = 6;
 
+// Valence as the thought cards show it, with a sign on zero too: "+0.00".
+const signed = (value) => `${value >= 0 ? "+" : ""}${value.toFixed(2)}`;
+
 /**
  * The verity and valence sliders in the colour of `type`. Each has its name
- * and current label above the track and the ends of its range below it.
+ * and current label and number ("Uncertain · 50%", "Neutral · +0.00") above
+ * the track and the ends of its range below it.
  * Right-clicking a slider resets it to its default (verity 0.5, valence 0);
  * a disabled verity slider stays put.
  */
@@ -77,7 +81,7 @@ export default defineComponent({
         min: 0,
         max: 1,
         disable: props.disableVerity,
-        label: t(`labels.verity.${Math.round(props.verity * STEPS)}`),
+        label: `${t(`labels.verity.${Math.round(props.verity * STEPS)}`)} · ${Math.round(props.verity * 100)}%`,
         low: t("False"),
         high: t("True"),
         reset: resetVerity,
@@ -89,7 +93,7 @@ export default defineComponent({
         min: -1,
         max: 1,
         disable: false,
-        label: t(`labels.valence.${Math.round(((props.valence + 1) / 2) * STEPS)}`),
+        label: `${t(`labels.valence.${Math.round(((props.valence + 1) / 2) * STEPS)}`)} · ${signed(props.valence)}`,
         low: t("Harmful"),
         high: t("Aligned"),
         reset: () => emit("update:valence", 0),

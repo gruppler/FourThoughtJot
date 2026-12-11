@@ -1,17 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
-import { QBtnToggle, QSelect, QSlider } from 'quasar'
+import { QBtn, QBtnToggle, QDialog, QSelect, QSlider } from 'quasar'
 import { HttpResponse } from 'msw'
-import { server } from '../msw/server.js'
+import { NODE, server } from '../msw/server.js'
 import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, plugins, resetApp } from '../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { useComposerStore } from 'src/stores/composer.js'
 import { useOutboxStore } from 'src/stores/outbox.js'
+import { KEYS, getKV } from 'src/persistence/index.js'
 import ThoughtComposer from 'src/components/ThoughtComposer.vue'
 import MultiStakeEditor from 'src/components/MultiStakeEditor.vue'
 import ReferencePicker from 'src/components/ReferencePicker.vue'
+import ComposerReset from 'src/components/ComposerReset.vue'
+import ICONS from 'src/icons.js'
 
 installQuasarPlugin()
 
@@ -56,14 +59,26 @@ describe('ThoughtComposer', () => {
       thought: 'The dam held.', type: 'prediction', tier: 'global', domain: 'health', verity: 0.9, valence: -0.4
     })
     expect(toggle(wrapper, 'tier').props('options').map((o) => o.value)).toEqual(['private', 'local', 'global'])
-    expect(find(wrapper, 'verity-value').text()).toBe('Probably True')
-    expect(find(wrapper, 'valence-value').text()).toBe('Somewhat Bad')
+    expect(find(wrapper, 'verity-value').text()).toBe('Probably True · 90%')
+    expect(find(wrapper, 'valence-value').text()).toBe('Somewhat Bad · -0.40')
   })
 
-  it('labels the sliders from the label scheme', async () => {
+  it('labels the sliders from the label scheme, with the number', async () => {
     const wrapper = await mountComposer()
-    expect(find(wrapper, 'verity-value').text()).toBe('Uncertain')
-    expect(find(wrapper, 'valence-value').text()).toBe('Neutral')
+    expect(find(wrapper, 'verity-value').text()).toBe('Uncertain · 50%')
+    expect(find(wrapper, 'valence-value').text()).toBe('Neutral · +0.00')
+    useComposerStore().update({ verity: 0.07, valence: 0.52 })
+    await flushPromises()
+    expect(find(wrapper, 'verity-value').text()).toBe('Certainly False · 7%')
+    expect(find(wrapper, 'valence-value').text()).toBe('Good · +0.52')
+  })
+
+  it('keeps the number on the dimmed verity pill of a question', async () => {
+    const wrapper = await mountComposer()
+    useComposerStore().update({ type: 'question', verity: 0.8 })
+    await flushPromises()
+    expect(find(wrapper, 'verity-block').classes()).toContain('thought-slider--disabled')
+    expect(find(wrapper, 'verity-value').text()).toBe('Probably True · 80%')
   })
 
   it('names each slider and the ends of its range around it', async () => {
@@ -349,5 +364,114 @@ describe('ThoughtComposer', () => {
     expect(toggle(wrapper, 'mode')).toBeUndefined()
     expect(wrapper.findComponent(MultiStakeEditor).exists()).toBe(false)
     expect(wrapper.findComponent(ReferencePicker).exists()).toBe(true)
+  })
+
+  describe('reset', () => {
+    const btn = (wrapper, name) => wrapper.findAllComponents(QBtn).find((c) => c.attributes('data-test') === name)
+    const confirmOpen = (wrapper) => wrapper.findComponent(ComposerReset).findComponent(QDialog).props('modelValue')
+
+    async function mountWithStoredDraft (fields, props) {
+      rhizome.signIn('alice')
+      await useSessionStore().init()
+      await getKV().set(KEYS.draft, { speakerId: 'spk-alice', nodeUrl: NODE, thought: '', ...fields })
+      const wrapper = mount(ThoughtComposer, { props, attachTo: document.body, global: { plugins: plugins() } })
+      await flushPromises()
+      return wrapper
+    }
+
+    afterEach(() => document.body.querySelectorAll('[data-test="reset-confirm"]').forEach((el) => el.remove()))
+
+    it('sits left of Suggest as a flat Reset button', async () => {
+      const wrapper = await mountComposer()
+      const names = wrapper.findAll('.thought-composer__actions > .q-btn').map((b) => b.attributes('data-test'))
+      expect(names).toEqual(['reset', 'suggest', 'stake'])
+      const reset = find(wrapper, 'reset')
+      expect(reset.classes()).toContain('q-btn--flat')
+      expect(reset.text()).toContain('Reset')
+      expect(wrapper.findComponent(ComposerReset).findComponent(QBtn).props('icon')).toBe('reset')
+      expect(ICONS.reset).toBe('mdi-restore')
+    })
+
+    it('clears straight away when only settings-like fields changed', async () => {
+      const wrapper = await mountComposer()
+      const composer = useComposerStore()
+      composer.update({ type: 'prediction', tier: 'global', domain: 'health' })
+      composer.update({ thought: '  ' })
+      await flushPromises()
+      await find(wrapper, 'reset').trigger('click')
+      await flushPromises()
+      expect(confirmOpen(wrapper)).toBe(false)
+      expect(composer.draft).toMatchObject({ thought: '', type: 'statement', tier: 'local', domain: 'cognicism' })
+    })
+
+    it.each([
+      ['thought text', (c) => c.update({ thought: 'Draft.' })],
+      ['a reference', (c) => c.addReference({ id: 1 })],
+      ['a reply target', (c) => c.setReplyTarget({ id: 1, thought: 'Parent.' })],
+      ['multi rows', (c) => c.addRow()],
+      ['a moved verity', (c) => c.update({ verity: 0.6 })],
+      ['a moved valence', (c) => c.update({ valence: -0.1 })]
+    ])('asks first when the draft has %s; Cancel keeps it', async (_, change) => {
+      const wrapper = await mountComposer()
+      const composer = useComposerStore()
+      change(composer)
+      await flushPromises()
+      const before = JSON.parse(JSON.stringify({ draft: composer.draft, multi: composer.multi }))
+      await find(wrapper, 'reset').trigger('click')
+      await flushPromises()
+      expect(confirmOpen(wrapper)).toBe(true)
+      await btn(wrapper, 'reset-cancel').trigger('click')
+      await flushPromises()
+      expect(confirmOpen(wrapper)).toBe(false)
+      expect(JSON.parse(JSON.stringify({ draft: composer.draft, multi: composer.multi }))).toEqual(before)
+    })
+
+    it('keeps the draft when the confirmation is dismissed', async () => {
+      const wrapper = await mountComposer()
+      await type(wrapper, 'Draft.')
+      await find(wrapper, 'reset').trigger('click')
+      wrapper.findComponent(ComposerReset).findComponent(QDialog).vm.$emit('update:modelValue', false)
+      await flushPromises()
+      expect(confirmOpen(wrapper)).toBe(false)
+      expect(useComposerStore().draft.thought).toBe('Draft.')
+    })
+
+    it('Discard clears the draft and removes the stored copy', async () => {
+      const wrapper = await mountWithStoredDraft({ thought: 'Stored.', verity: 0.9 })
+      const composer = useComposerStore()
+      await vi.waitFor(() => expect(composer.draft.thought).toBe('Stored.'))
+      await find(wrapper, 'reset').trigger('click')
+      await vi.waitFor(() => expect(document.body.querySelector('[data-test="reset-confirm"]')).not.toBeNull())
+      const card = document.body.querySelector('[data-test="reset-confirm"]')
+      expect(card.textContent).toContain('Discard this draft?')
+      const discard = btn(wrapper, 'reset-discard')
+      expect(discard.classes()).toContain('text-negative')
+      expect(btn(wrapper, 'reset-cancel').text()).toBe('Cancel')
+      await discard.trigger('click')
+      await flushPromises()
+      expect(confirmOpen(wrapper)).toBe(false)
+      expect(composer.draft.thought).toBe('')
+      expect(composer.draft.verity).toBe(0.5)
+      expect(await getKV().get(KEYS.draft)).toBeUndefined()
+      wrapper.unmount()
+    })
+
+    it('is disabled while staking', async () => {
+      const wrapper = await mountComposer()
+      let release
+      server.use(...rhizome({
+        'POST /api/fourthought/stake': () => new Promise((resolve) => {
+          release = () => resolve(HttpResponse.json({ id: 99, thought: 'Slow.' }))
+        })
+      }))
+      await type(wrapper, 'Slow.')
+      expect(disabled(find(wrapper, 'reset'))).toBe(false)
+      await find(wrapper, 'stake').trigger('click')
+      await vi.waitFor(() => expect(release).toBeTypeOf('function'))
+      expect(disabled(find(wrapper, 'reset'))).toBe(true)
+      release()
+      await vi.waitFor(() => expect(wrapper.emitted('staked')).toHaveLength(1))
+      expect(disabled(find(wrapper, 'reset'))).toBe(false)
+    })
   })
 })

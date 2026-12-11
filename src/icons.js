@@ -30,6 +30,7 @@ export default {
   reflection: "mdi-mirror",
   remote: "mdi-earth",
   replies: "mdi-comment-outline",
+  reset: "mdi-restore",
   reply: "mdi-reply",
   search: "mdi-magnify",
   settings: "mdi-cog",
