@@ -2,6 +2,7 @@ import { KEYS, getKV } from '../src/persistence/index.js'
 import { RhizomeError } from '../src/services/rhizome/errors.js'
 import { fetchTransport } from '../src/services/rhizome/transport.js'
 import { normalizeNodeUrl } from '../src/services/rhizome/node-url.js'
+import { isFirefox } from '../src/services/rhizome/node-permission.js'
 import { applyOriginRule, hasNodePermission } from './origin-rule.js'
 
 const MENU_ID = 'jot-stake-selection'
@@ -30,7 +31,7 @@ export function createRelay (api) {
   // Chromium limits the rule to the extension's own requests. Recent Chromium
   // also defines a `browser` global, so the browser is told apart by the
   // extension URL scheme.
-  const ruleOptions = () => (api.runtime.getURL('').startsWith('chrome-extension:') ? { extensionId: api.runtime.id } : {})
+  const ruleOptions = () => (isFirefox(api) ? {} : { extensionId: api.runtime.id })
 
   // Rule updates read then write the dynamic rules, so they run one at a time.
   // Each step starts after the previous one settles, whether or not it failed.

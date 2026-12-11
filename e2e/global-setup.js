@@ -25,10 +25,10 @@ async function waitForApp (url, child, log) {
 
 /**
  * Starts the Rhizome node, then `quasar dev -m pwa` proxying to it, unless
- * `JOT_E2E_NO_APP=1` (set by `playwright.config.js` when only extension
- * projects run), which leaves out the dev server and `appUrl`. What is
- * running is recorded in `e2e/.node.json` as soon as it exists (`url`,
- * `home`, `pids.rhizome`, then `pids.vite`, then the app URL and accounts), so
+ * `JOT_E2E_NO_APP=1` (set by `yarn e2e:chromium`), which leaves out the dev
+ * server and `appUrl`. What is running is recorded in `e2e/.node.json` as
+ * soon as it exists (`url`, `home`, `pids.rhizome`, then `pids.vite`, then
+ * the app URL and accounts), so
  * `global-teardown.js` can stop whatever was started. Until setup finishes, a
  * SIGINT, SIGTERM or process exit kills both process groups and removes the
  * node's temporary HOME. A record left by a run that ended without teardown

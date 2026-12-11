@@ -14,6 +14,7 @@ async function run (config, results) {
   results.set = await api.runtime.sendMessage({ type: 'node.set', nodeUrl: config.nodeUrl })
   const status = await api.runtime.sendMessage({ type: 'node.status' })
   results.granted = status.granted
+  results.rules = await api.declarativeNetRequest.getDynamicRules()
 
   const login = await call({
     method: 'POST',

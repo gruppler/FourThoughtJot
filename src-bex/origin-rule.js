@@ -4,10 +4,13 @@ const RULE_ID = 1
 
 /**
  * The declarativeNetRequest rule that sets `Origin` to `nodeOrigin` on the
- * extension's requests to that node's host. With `extensionId` (Chromium),
- * `initiatorDomains` limits it to requests the extension itself makes.
- * Firefox has no `initiatorDomains`, so there the rule matches requests to the
- * node from any initiator, gated only by the extension's host permission.
+ * extension's requests to that node. `urlFilter` anchors it on the full
+ * origin, port included, so other ports and subdomains of the host never
+ * match. With `extensionId` (Chromium), `initiatorDomains` limits it to
+ * requests the extension itself makes. Firefox has no `initiatorDomains` and
+ * accepts `tabIds` only in session rules, so there the rule matches requests
+ * to the node origin from any initiator, gated by the extension's host
+ * permission.
  *
  * @param {string} nodeOrigin
  * @param {{ extensionId?: string }} [options]
@@ -15,6 +18,7 @@ const RULE_ID = 1
 export function buildOriginRule (nodeOrigin, { extensionId } = {}) {
   const condition = {
     requestDomains: [new URL(nodeOrigin).hostname],
+    urlFilter: '|' + nodeOrigin + '/',
     resourceTypes: ['xmlhttprequest', 'other']
   }
   if (extensionId) condition.initiatorDomains = [extensionId]
@@ -48,5 +52,5 @@ export async function applyOriginRule (api, nodeOrigin, options) {
 
 /** Whether host access to the node at `nodeOrigin` is granted (see `nodeHostPattern`). */
 export function hasNodePermission (api, nodeOrigin) {
-  return api.permissions.contains({ origins: [nodeHostPattern(nodeOrigin)] })
+  return api.permissions.contains({ origins: [nodeHostPattern(nodeOrigin, api)] })
 }

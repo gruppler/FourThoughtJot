@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { chromium, expect, request, test as base } from '@playwright/test'
 import { byTest, node, unique } from '../helpers.js'
-import { nodeHostPattern } from '../../src/services/rhizome/node-permission.js'
 import { serve, testCopy } from './fixtures.js'
 
 // Playwright transpiles e2e files to CommonJS, which provides `__dirname`.
@@ -49,7 +48,7 @@ test('sets the node, logs in, stakes the selected text and logs out', async ({ c
   const text = unique('E2E Chromium extension selection')
   const site = await serve(() => ({
     type: 'text/html; charset=utf-8',
-    body: `<!doctype html><title>Selection source</title><p id="quote">${text}</p>`
+    body: '<!doctype html><title>Selection source</title><p id="quote"></p>'
   }))
 
   try {
@@ -62,12 +61,13 @@ test('sets the node, logs in, stakes the selected text and logs out', async ({ c
     await expect(options.locator('input[name="login_name"]')).toBeVisible()
     await expect(byTest(options, 'node-error')).toHaveCount(0)
     await expect(byTest(options, 'grant')).toHaveCount(0)
-    expect(await options.evaluate((pattern) => chrome.permissions.contains({ origins: [pattern] }), nodeHostPattern(nodeUrl))).toBe(true)
+    expect(await options.evaluate((origin) => chrome.permissions.contains({ origins: [origin + '/*'] }), nodeUrl)).toBe(true)
 
     const rules = await worker.evaluate(() => chrome.declarativeNetRequest.getDynamicRules())
     expect(rules).toHaveLength(1)
     expect(rules[0].id).toBe(1)
     expect(rules[0].condition.requestDomains).toEqual([new URL(nodeUrl).hostname])
+    expect(rules[0].condition.urlFilter).toBe(`|${nodeUrl}/`)
     expect(rules[0].condition.initiatorDomains).toEqual([extensionId])
     expect(rules[0].action.requestHeaders).toEqual([{ header: 'origin', operation: 'set', value: nodeUrl }])
 
@@ -78,6 +78,7 @@ test('sets the node, logs in, stakes the selected text and logs out', async ({ c
 
     const source = await context.newPage()
     await source.goto(site.url)
+    await source.locator('#quote').evaluate((quote, value) => { quote.textContent = value }, text)
     const selected = await source.evaluate(() => {
       const range = document.createRange()
       range.selectNodeContents(document.getElementById('quote'))

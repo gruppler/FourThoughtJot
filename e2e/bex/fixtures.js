@@ -33,7 +33,8 @@ export async function assertBuildPages (buildDir) {
 /**
  * Copies the extension build in `buildDir` to a new `jot-e2e-bex-*` folder in
  * the system temp dir and adds the node's host pattern (the one the extension
- * requests, `nodeHostPattern`), plus one for each of `extraOrigins`, to the
+ * requests, `nodeHostPattern`, for the build's browser: a Firefox build has
+ * a gecko id), plus one for each of `extraOrigins`, to the
  * copy's `host_permissions`, so host access is held from install without a
  * permission prompt. `edit` may change the manifest further before it is
  * written. Resolves the copy's path.
@@ -49,7 +50,10 @@ export async function testCopy (buildDir, nodeUrl, { extraOrigins = [], edit } =
     await cp(buildDir, dir, { recursive: true, filter: (src) => !src.endsWith('.zip') })
     const file = join(dir, 'manifest.json')
     const manifest = JSON.parse(await readFile(file, 'utf8'))
-    const origins = [nodeUrl, ...extraOrigins].map(nodeHostPattern)
+    // The extension URL scheme is all `nodeHostPattern` reads from the API.
+    const scheme = manifest.browser_specific_settings?.gecko ? 'moz-extension:' : 'chrome-extension:'
+    const api = { runtime: { getURL: () => `${scheme}//test/` } }
+    const origins = [nodeUrl, ...extraOrigins].map((origin) => nodeHostPattern(origin, api))
     manifest.host_permissions = [...new Set([...(manifest.host_permissions ?? []), ...origins])]
     edit?.(manifest)
     await writeFile(file, JSON.stringify(manifest, null, 2))

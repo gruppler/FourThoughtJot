@@ -15,6 +15,7 @@ const rule = (extra = {}) => ({
   },
   condition: {
     requestDomains: ['node.example.com'],
+    urlFilter: '|https://node.example.com/',
     resourceTypes: ['xmlhttprequest', 'other'],
     ...extra
   }
@@ -32,9 +33,14 @@ describe('buildOriginRule', () => {
     expect('initiatorDomains' in buildOriginRule(NODE, { extensionId: '' }).condition).toBe(false)
   })
 
-  it('matches on hostname only, ignoring the port', () => {
+  it('anchors an origin without a port on that origin', () => {
+    expect(buildOriginRule(NODE).condition.urlFilter).toBe('|https://node.example.com/')
+  })
+
+  it('anchors an origin with a port on that origin and port', () => {
     const built = buildOriginRule('http://127.0.0.1:8765')
     expect(built.condition.requestDomains).toEqual(['127.0.0.1'])
+    expect(built.condition.urlFilter).toBe('|http://127.0.0.1:8765/')
     expect(built.action.requestHeaders[0].value).toBe('http://127.0.0.1:8765')
   })
 })
@@ -105,7 +111,7 @@ describe('node permission', () => {
     expect(originRule).not.toHaveProperty('requestNodePermission')
   })
 
-  it('checks the <origin>/* host pattern', async () => {
+  it('in Chromium checks <origin>/* for an origin without a port', async () => {
     const fake = installWebExt()
     await expect(hasNodePermission(fake, NODE)).resolves.toBe(false)
     fake.state.permissions.origins.push(NODE + '/*')
@@ -113,8 +119,16 @@ describe('node permission', () => {
     expect(fake.permissions.contains).toHaveBeenCalledWith({ origins: [NODE + '/*'] })
   })
 
-  it('checks the host without its port', async () => {
+  it('in Chromium checks <origin>/* with the port kept', async () => {
     const fake = installWebExt()
+    fake.state.permissions.origins.push('https://node.example.com/*')
+    await expect(hasNodePermission(fake, 'https://node.example.com:8443')).resolves.toBe(false)
+    expect(fake.permissions.contains).toHaveBeenCalledWith({ origins: ['https://node.example.com:8443/*'] })
+  })
+
+  it('in Firefox checks <scheme>://<hostname>/* with the port dropped', async () => {
+    const fake = installWebExt()
+    fake.runtime.getURL.mockImplementation((path = '') => `moz-extension://fake-uuid/${path}`)
     fake.state.permissions.origins.push('https://node.example.com/*')
     await expect(hasNodePermission(fake, 'https://node.example.com:8443')).resolves.toBe(true)
     expect(fake.permissions.contains).toHaveBeenCalledWith({ origins: ['https://node.example.com/*'] })

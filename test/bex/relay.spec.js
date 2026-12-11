@@ -150,12 +150,13 @@ describe('node.set message', () => {
     expect(fake.state.dynamicRules[0].condition.initiatorDomains).toEqual(['fake-extension-id'])
   })
 
-  it('leaves out initiatorDomains in Firefox', async () => {
+  it('leaves out initiatorDomains and tabIds in Firefox', async () => {
     fake.runtime.getURL.mockImplementation((path = '') => `moz-extension://fake-uuid/${path}`)
     grant()
     await createRelay(fake).handle({ type: 'node.set', nodeUrl: NODE })
     expect(fake.state.dynamicRules).toHaveLength(1)
     expect('initiatorDomains' in fake.state.dynamicRules[0].condition).toBe(false)
+    expect('tabIds' in fake.state.dynamicRules[0].condition).toBe(false)
   })
 
   it('saves the node and removes the rule when permission is missing', async () => {

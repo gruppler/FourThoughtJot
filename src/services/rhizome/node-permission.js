@@ -1,15 +1,20 @@
+/** Whether `api` is Firefox's WebExtension API, told apart by its extension URL scheme. */
+export function isFirefox (api) {
+  return api.runtime.getURL('').startsWith('moz-extension:')
+}
+
 /**
- * The host permission pattern for a node: `<scheme>://<hostname>/*`, without
- * the port. Firefox reports a pattern with a port as granted but does not
- * let the extension's requests through with it; a pattern without a port
- * covers every port in both browsers.
+ * The host permission pattern for the node at `origin`: `<origin>/*` in
+ * Chromium, `<scheme>://<hostname>/*` in Firefox. Firefox match patterns
+ * cannot carry a port (bugs 1362809, 1468162).
  *
  * @param {string} origin
+ * @param {object} api the WebExtension API (`browser` or `chrome`)
  * @returns {string}
  */
-export function nodeHostPattern (origin) {
+export function nodeHostPattern (origin, api) {
   const url = new URL(origin)
-  return `${url.protocol}//${url.hostname}/*`
+  return isFirefox(api) ? `${url.protocol}//${url.hostname}/*` : `${url.origin}/*`
 }
 
 /**
@@ -26,5 +31,5 @@ export function nodeHostPattern (origin) {
  * @returns {Promise<boolean>}
  */
 export function requestNodePermission (api, origin) {
-  return api.permissions.request({ origins: [nodeHostPattern(origin)] })
+  return api.permissions.request({ origins: [nodeHostPattern(origin, api)] })
 }

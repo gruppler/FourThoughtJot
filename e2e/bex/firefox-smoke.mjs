@@ -110,7 +110,13 @@ async function main () {
     const payload = JSON.parse(body)
     if (!payload.ok) throw new Error(`harness failed: ${payload.error}; so far: ${JSON.stringify(payload.results)}`)
     const { results } = payload
+    if (results.set?.ok !== true) throw new Error(`node.set failed: ${JSON.stringify(results.set)}`)
     if (results.granted !== true) throw new Error(`host access not granted: ${JSON.stringify(results)}`)
+    const [rule, ...extra] = results.rules ?? []
+    const condition = rule?.condition ?? {}
+    if (extra.length || rule?.id !== 1 || condition.urlFilter !== `|${node.url}/`) {
+      throw new Error(`unexpected Origin rule: ${JSON.stringify(results.rules)}`)
+    }
     for (const step of ['login', 'stake', 'vote', 'logout']) {
       if (results[step] !== 200) throw new Error(`${step} answered ${results[step]}: ${JSON.stringify(results)}`)
     }
