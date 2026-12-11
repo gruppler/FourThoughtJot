@@ -205,11 +205,12 @@ export default defineComponent({
     }
 
     // A run that stopped at a failing row leaves that row on screen, so only a
-    // complete run reports its entries.
+    // complete run reports its entries and returns to single mode.
     function multiDone({ staked, queued: count, failed }) {
       if (failed) return;
       for (const entry of staked) emit("staked", entry);
       if (count) confirmQueued();
+      composer.mode = "single";
     }
 
     return {

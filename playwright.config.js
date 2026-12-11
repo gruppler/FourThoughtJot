@@ -1,0 +1,31 @@
+import { defineConfig, devices } from '@playwright/test'
+
+/**
+ * End-to-end tests against a real Rhizome node. `e2e/global-setup.js` starts
+ * the node and the PWA dev server and records both in `e2e/.node.json`;
+ * Playwright's own `webServer` starts before `globalSetup`, too early to
+ * receive the node URL, so it is not used. The specs share one node and run
+ * one at a time.
+ */
+export default defineConfig({
+  testDir: './e2e',
+  outputDir: './test-results',
+  reporter: [['list'], ['html', { outputFolder: 'playwright-report', open: 'never' }]],
+  globalSetup: './e2e/global-setup.js',
+  globalTeardown: './e2e/global-teardown.js',
+  workers: 1,
+  fullyParallel: false,
+  retries: 0,
+  timeout: 60_000,
+  expect: { timeout: 15_000 },
+  use: {
+    trace: 'retain-on-failure'
+  },
+  projects: [
+    {
+      name: 'pwa',
+      testDir: './e2e/pwa',
+      use: { ...devices['Desktop Chrome'] }
+    }
+  ]
+})

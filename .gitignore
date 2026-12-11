@@ -37,3 +37,4 @@ yarn-error.log*
 /coverage
 /test-results
 /playwright-report
+/e2e/.node.json

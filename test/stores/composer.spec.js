@@ -130,6 +130,15 @@ describe('useComposerStore', () => {
       expect(composer.draft.thought).toBe('Later.')
     })
 
+    it('keeps fields changed before load() is called', async () => {
+      await getKV().set(KEYS.draft, { thought: 'Stored.', valence: 0.5 })
+      const composer = useComposerStore()
+      composer.setReplyTarget({ id: 7, thought: 'Parent.' })
+      await composer.load()
+      expect(composer.draft).toMatchObject({ thought: 'Stored.', valence: 0.5, reply_to: 7 })
+      expect(composer.replyTarget).toMatchObject({ id: 7, thought: 'Parent.' })
+    })
+
     it('keeps fields changed while the read is out', async () => {
       await getKV().set(KEYS.draft, { thought: 'Stored.', valence: 0.5 })
       const composer = useComposerStore()
@@ -660,14 +669,14 @@ describe('useComposerStore', () => {
       expect(composer.multi[0]).toMatchObject({ error: SINGLE_CLAIM_MESSAGE, iris_assessment_receipt: null })
     })
 
-    it('returns to single mode when every row is staked', async () => {
+    it('empties the rows and stays in multi mode when every row is staked', async () => {
       const composer = await signedIn()
       await composer.distill('One. Two.')
       const { staked, failed } = await composer.stakeMulti()
       expect(staked).toHaveLength(2)
       expect(failed).toBeNull()
       expect(composer.multi).toEqual([])
-      expect(composer.mode).toBe('single')
+      expect(composer.mode).toBe('multi')
     })
 
     it('stakes once while a stake is out', async () => {
@@ -698,7 +707,6 @@ describe('useComposerStore', () => {
       expect(result.queued).toBe(1)
       expect(result.failed).toBeNull()
       expect(composer.multi).toEqual([])
-      expect(composer.mode).toBe('single')
       expect(composer.staking).toBe(false)
       expect(useOutboxStore().items.map((i) => i.payload.thought)).toEqual(['Two.'])
     })

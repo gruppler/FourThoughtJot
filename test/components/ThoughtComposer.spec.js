@@ -249,10 +249,25 @@ describe('ThoughtComposer', () => {
     const editor = wrapper.findComponent(MultiStakeEditor)
     expect(editor.exists()).toBe(true)
     expect(find(wrapper, 'thought').exists()).toBe(false)
+    editor.vm.$emit('done', { staked: [{ id: 6 }], failed: { key: 1 } })
+    expect(wrapper.emitted('staked')).toBeUndefined()
+    expect(useComposerStore().mode).toBe('multi')
     editor.vm.$emit('done', { staked: [{ id: 4 }, { id: 5 }], failed: null })
     expect(wrapper.emitted('staked')).toEqual([[{ id: 4 }], [{ id: 5 }]])
-    editor.vm.$emit('done', { staked: [{ id: 6 }], failed: { key: 1 } })
-    expect(wrapper.emitted('staked')).toHaveLength(2)
+    expect(useComposerStore().mode).toBe('single')
+  })
+
+  it('reports a real multi run before returning to single mode', async () => {
+    const wrapper = await mountComposer()
+    const composer = useComposerStore()
+    toggle(wrapper, 'mode').vm.$emit('update:modelValue', 'multi')
+    composer.addRow()
+    composer.updateRow(composer.multi[0].key, { thought: 'One.' })
+    await flushPromises()
+    await find(wrapper, 'stake-all').trigger('click')
+    await vi.waitFor(() => expect(wrapper.emitted('staked')).toHaveLength(1))
+    expect(wrapper.emitted('staked')[0][0]).toMatchObject({ thought: 'One.' })
+    expect(composer.mode).toBe('single')
   })
 
   it('hides the domain and the mode switch when compact', async () => {

@@ -48,7 +48,9 @@ export default configure(function (ctx) {
         [
           VueI18nPlugin,
           {
-            include: [resolve(__dirname, './src/i18n/**')],
+            // Locale directories only: the plugin compiles every matched file
+            // as a message resource, which would empty `src/i18n/index.js`.
+            include: [resolve(__dirname, './src/i18n/*/**')],
             compositionOnly: false,
             fullInstall: true
           }

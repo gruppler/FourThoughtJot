@@ -45,7 +45,7 @@ export const useComposerStore = defineStore('composer', () => {
   let loading = null
   let timer = null
   let nextKey = 1
-  // Fields set since the running `load()` started; the stored values are older.
+  // Fields set before the stored draft is applied; the stored values are older.
   const dirty = new Set()
 
   function persist () {
@@ -58,7 +58,6 @@ export const useComposerStore = defineStore('composer', () => {
   }
 
   async function read () {
-    dirty.clear()
     await settings.load()
     let saved
     try {
@@ -75,6 +74,7 @@ export const useComposerStore = defineStore('composer', () => {
       next.references = next.references.filter((r) => r && isThoughtId(r.id))
     }
     draft.value = next
+    dirty.clear()
     if (next.reply_to !== null && !replyTarget.value) replyTarget.value = { id: next.reply_to, thought: '', speaker: '' }
     return true
   }
@@ -260,7 +260,8 @@ export const useComposerStore = defineStore('composer', () => {
   /**
    * Stakes the rows in order, removing each one staked or queued in the
    * outbox. The first other failure stops the run and stays, marked.
-   * Resolves `{ staked, queued, failed }`.
+   * Resolves `{ staked, queued, failed }`. `mode` is left as it is: the
+   * multi editor reports the run first, which it cannot do once unmounted.
    */
   async function stakeMulti () {
     const staked = []
@@ -282,7 +283,6 @@ export const useComposerStore = defineStore('composer', () => {
         }
         removeRow(current.key)
       }
-      mode.value = 'single'
       return { staked, queued, failed: null }
     } finally {
       staking.value = false
