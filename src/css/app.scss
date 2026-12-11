@@ -46,8 +46,8 @@ $on-types: (
     flex-wrap: nowrap;
     white-space: nowrap;
   }
-  // Quasar's focus overlay lightens the last-clicked segment; keyboard focus keeps it.
-  .q-btn:not(:focus-visible) .q-focus-helper {
+  // Quasar's focus overlay lightens the last-clicked segment; keyboard focus and hover keep it.
+  .q-btn:not(:focus-visible):not(:hover) .q-focus-helper {
     display: none;
   }
 }

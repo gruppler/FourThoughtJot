@@ -229,7 +229,7 @@ describe('ComposeDialog', () => {
       expect(load).toHaveBeenCalledTimes(1)
     })
 
-    it('reports a dismissal only when it closes without a stake', async () => {
+    it('a stake does not report a dismissal; a later close does', async () => {
       const { wrapper } = await mountCompose('/compose')
       const q = dialog(wrapper).findComponent(QDialog)
       q.vm.$emit('update:modelValue', true)
