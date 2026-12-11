@@ -12,14 +12,15 @@ import { parseReference } from "src/services/rhizome/stake.js";
 import { useSessionStore } from "stores/session";
 import ThoughtComposer from "components/ThoughtComposer.vue";
 
-const PREFILL_KEYS = ["text", "ref", "reply"];
+const PREFILL_KEYS = ["text", "title", "ref", "reply"];
 
 const first = (value) => (Array.isArray(value) ? value[0] : value);
 
 /**
  * The composer page. `?text`, `?ref` (a thought id or thread URL) and
  * `?reply` (a thought id) prefill the draft once, then leave the URL so a
- * reload does not apply them again.
+ * reload does not apply them again. `?title` comes from the Web Share
+ * Target and becomes the thought only when there is no `?text`.
  */
 export default defineComponent({
   name: "ComposePage",
@@ -34,7 +35,7 @@ export default defineComponent({
       const query = route.query;
       if (!PREFILL_KEYS.some((key) => key in query)) return;
       await composer.load();
-      const text = first(query.text);
+      const text = first(query.text) || first(query.title);
       if (text) composer.update({ thought: text });
       const ref = parseReference(first(query.ref), session.nodeUrl);
       if (ref !== null) composer.addReference({ id: ref });

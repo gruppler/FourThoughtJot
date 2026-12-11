@@ -55,6 +55,17 @@ export default defineComponent({
     window.addEventListener("online", onOnline);
     onBeforeUnmount(() => window.removeEventListener("online", onOnline));
 
+    // The service worker answers a Background Sync by asking each window to
+    // flush. Without a session the watch above flushes after login.
+    const onWorkerMessage = (event) => {
+      if (event.data?.type === "outbox.flush" && session.status === "authenticated") flushOutbox();
+    };
+    const worker = navigator.serviceWorker;
+    if (worker) {
+      worker.addEventListener("message", onWorkerMessage);
+      onBeforeUnmount(() => worker.removeEventListener("message", onWorkerMessage));
+    }
+
     return { session };
   },
 });

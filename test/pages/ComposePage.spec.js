@@ -68,6 +68,18 @@ describe('ComposePage', () => {
     expect(router.currentRoute.value.fullPath).toBe('/compose')
   })
 
+  it('uses a shared title as the thought when there is no text', async () => {
+    const { router } = await mountCompose('/compose?title=Shared%20title&keep=y')
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/compose?keep=y'))
+    expect(useComposerStore().draft.thought).toBe('Shared title')
+  })
+
+  it('prefers shared text over a shared title', async () => {
+    const { router } = await mountCompose('/compose?title=Ignored&text=Body')
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/compose'))
+    expect(useComposerStore().draft.thought).toBe('Body')
+  })
+
   it('leaves the URL alone without prefill keys', async () => {
     let replace
     const { router } = await mountCompose('/compose?keep=y', (r) => { replace = vi.spyOn(r, 'replace') })

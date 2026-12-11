@@ -9,7 +9,24 @@ try {
   envParsed = configDotenv().parsed || {}
 } catch {}
 
+/**
+ * Forwards a path to the Rhizome node with `Origin` set to the node's own
+ * origin, which its cross-origin check requires on writes. Rhizome also
+ * rejects `Sec-Fetch-Site: cross-site` and `same-site`; through this proxy
+ * the browser sends `same-origin`, so only `Origin` needs rewriting.
+ */
+function rhizomeProxy (target) {
+  return {
+    target,
+    changeOrigin: false,
+    configure: (proxy, options) =>
+      proxy.on('proxyReq', (req) => req.setHeader('origin', new URL(options.target).origin))
+  }
+}
+
 export default configure(function (ctx) {
+  const rhizomeUrl = process.env.RHIZOME_URL || envParsed.RHIZOME_URL || 'http://127.0.0.1:4444'
+
   return {
     supportTS: false,
     boot: ['i18n', 'pinia'],
@@ -23,7 +40,7 @@ export default configure(function (ctx) {
         browser: ['es2022', 'firefox115', 'chrome115', 'safari16'],
         node: 'node20'
       },
-      vueRouterMode: 'history',
+      vueRouterMode: ctx.modeName === 'bex' ? 'hash' : 'history',
       env: envParsed,
 
       vitePlugins: [
@@ -41,7 +58,11 @@ export default configure(function (ctx) {
     devServer: {
       server: { type: 'http' },
       port: 8080,
-      open: true
+      open: true,
+      proxy: {
+        '/api': rhizomeProxy(rhizomeUrl),
+        '/.well-known/rhizome': rhizomeProxy(rhizomeUrl)
+      }
     },
 
     framework: {
@@ -57,28 +78,14 @@ export default configure(function (ctx) {
       middlewares: [ctx.prod ? 'compression' : '', 'render']
     },
 
+    // The manifest is src-pwa/manifest.json; the service worker is
+    // src-pwa/custom-service-worker.js.
     pwa: {
-      workboxMode: 'generateSW',
+      workboxMode: 'InjectManifest',
       injectPwaMetaTags: true,
       swFilename: 'sw.js',
       manifestFilename: 'manifest.json',
-      useCredentialsForManifestTag: false,
-      manifest: {
-        name: 'FourThought Jot',
-        short_name: 'FourThought Jot',
-        description: 'A logging tool for the FourThought protocol',
-        display: 'standalone',
-        orientation: 'portrait',
-        background_color: '#1d1d1d',
-        theme_color: '#888',
-        icons: [
-          { src: 'icons/icon-128x128.png', sizes: '128x128', type: 'image/png' },
-          { src: 'icons/icon-192x192.png', sizes: '192x192', type: 'image/png' },
-          { src: 'icons/icon-256x256.png', sizes: '256x256', type: 'image/png' },
-          { src: 'icons/icon-384x384.png', sizes: '384x384', type: 'image/png' },
-          { src: 'icons/icon-512x512.png', sizes: '512x512', type: 'image/png' }
-        ]
-      }
+      useCredentialsForManifestTag: false
     },
 
     cordova: {},

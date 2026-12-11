@@ -199,6 +199,48 @@ describe('App', () => {
       expect(init).toHaveBeenCalledTimes(1)
     })
 
+    describe('service worker messages', () => {
+      let container
+      beforeEach(() => {
+        container = new EventTarget()
+        Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: container })
+      })
+      afterEach(() => { delete navigator.serviceWorker })
+
+      const message = (data) => container.dispatchEvent(new MessageEvent('message', { data }))
+
+      it('flushes on an outbox.flush message while authenticated, until unmounted', async () => {
+        const { wrapper } = await mountApp()
+        await vi.waitFor(() => expect(useSessionStore().status).toBe('authenticated'))
+        await flushPromises()
+        const flush = vi.spyOn(useOutboxStore(), 'flush')
+        message({ type: 'something.else' })
+        message(null)
+        await flushPromises()
+        expect(flush).not.toHaveBeenCalled()
+        message({ type: 'outbox.flush' })
+        await vi.waitFor(() => expect(flush).toHaveBeenCalledTimes(1))
+        wrapper.unmount()
+        message({ type: 'outbox.flush' })
+        await flushPromises()
+        expect(flush).toHaveBeenCalledTimes(1)
+      })
+
+      it('ignores an outbox.flush message while anonymous', async () => {
+        const router = memoryRouter([{ path: '/', component: Home }])
+        mount(App, { global: { plugins: plugins(router) } })
+        const session = useSessionStore()
+        await vi.waitFor(() => expect(session.status).toBe('anonymous'))
+        await flushPromises()
+        const flush = vi.spyOn(useOutboxStore(), 'flush')
+        const init = vi.spyOn(session, 'init')
+        message({ type: 'outbox.flush' })
+        await flushPromises()
+        expect(flush).not.toHaveBeenCalled()
+        expect(init).not.toHaveBeenCalled()
+      })
+    })
+
     it('flushes after a later login, but not while anonymous', async () => {
       await getKV().set(KEYS.outbox, [queued('Later.')])
       const stakes = countStakes()
