@@ -12,6 +12,7 @@
     "test": "vitest run --coverage",
     "test:watch": "vitest",
     "e2e": "playwright test",
+    "e2e:firefox": "yarn build:firefox && node e2e/bex/firefox-smoke.mjs",
     "dev": "quasar dev -m pwa",
     "dev:bex": "quasar dev -m bex",
     "build": "yarn build:pwa && yarn build:chrome && yarn build:firefox",

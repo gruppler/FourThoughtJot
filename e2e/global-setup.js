@@ -24,7 +24,9 @@ async function waitForApp (url, child, log) {
 }
 
 /**
- * Starts the Rhizome node, then `quasar dev -m pwa` proxying to it. What is
+ * Starts the Rhizome node, then `quasar dev -m pwa` proxying to it, unless
+ * `JOT_E2E_NO_APP=1` (set by `playwright.config.js` when only extension
+ * projects run), which leaves out the dev server and `appUrl`. What is
  * running is recorded in `e2e/.node.json` as soon as it exists (`url`,
  * `home`, `pids.rhizome`, then `pids.vite`, then the app URL and accounts), so
  * `global-teardown.js` can stop whatever was started. Until setup finishes, a
@@ -51,6 +53,12 @@ export default async function globalSetup () {
   })
 
   try {
+    if (process.env.JOT_E2E_NO_APP === '1') {
+      Object.assign(record, { admin: node.admin, member: node.member })
+      save()
+      release()
+      return
+    }
     const port = await freePort()
     const appUrl = `http://127.0.0.1:${port}`
     let log = ''

@@ -8,10 +8,10 @@
     },
     "action": {
       "default_title": "FourThought Jot",
-      "default_popup": "index.html#/popup"
+      "default_popup": "www/index.html#/popup"
     },
     "options_ui": {
-      "page": "index.html#/options",
+      "page": "www/index.html#/options",
       "open_in_tab": true
     },
     "permissions": [
@@ -39,12 +39,6 @@
       "gecko": {
         "id": "jot@fourthought.invalid"
       }
-    },
-    "action": {
-      "default_popup": "www/index.html#/popup"
-    },
-    "options_ui": {
-      "page": "www/index.html#/options"
     }
   }
 }

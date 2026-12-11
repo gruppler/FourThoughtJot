@@ -12,6 +12,12 @@ describe('requestNodePermission', () => {
     expect(fake.state.permissions.origins).toEqual([NODE + '/*'])
   })
 
+  it('requests the host without its port', async () => {
+    const fake = installWebExt()
+    await requestNodePermission(fake, 'http://127.0.0.1:8765')
+    expect(fake.permissions.request).toHaveBeenCalledWith({ origins: ['http://127.0.0.1/*'] })
+  })
+
   it('calls permissions.request synchronously', () => {
     const fake = installWebExt()
     requestNodePermission(fake, NODE)

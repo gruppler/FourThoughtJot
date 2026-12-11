@@ -112,4 +112,11 @@ describe('node permission', () => {
     await expect(hasNodePermission(fake, NODE)).resolves.toBe(true)
     expect(fake.permissions.contains).toHaveBeenCalledWith({ origins: [NODE + '/*'] })
   })
+
+  it('checks the host without its port', async () => {
+    const fake = installWebExt()
+    fake.state.permissions.origins.push('https://node.example.com/*')
+    await expect(hasNodePermission(fake, 'https://node.example.com:8443')).resolves.toBe(true)
+    expect(fake.permissions.contains).toHaveBeenCalledWith({ origins: ['https://node.example.com/*'] })
+  })
 })

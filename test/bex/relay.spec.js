@@ -133,7 +133,6 @@ describe('node.set message', () => {
   })
 
   it('saves the normalized origin, checks permission and applies the rule', async () => {
-    delete globalThis.browser
     grant('https://node.example.com')
     const reply = await createRelay(fake).handle({ type: 'node.set', nodeUrl: ' Node.Example.com/some/path ' })
     expect(reply).toEqual({ ok: true, granted: true })
@@ -144,7 +143,15 @@ describe('node.set message', () => {
     expect(fake.state.dynamicRules[0].condition.initiatorDomains).toEqual(['fake-extension-id'])
   })
 
-  it('leaves out initiatorDomains when browser is defined', async () => {
+  it('limits the rule to the extension in Chromium even with a browser global', async () => {
+    grant()
+    expect(globalThis.browser).toBe(fake)
+    await createRelay(fake).handle({ type: 'node.set', nodeUrl: NODE })
+    expect(fake.state.dynamicRules[0].condition.initiatorDomains).toEqual(['fake-extension-id'])
+  })
+
+  it('leaves out initiatorDomains in Firefox', async () => {
+    fake.runtime.getURL.mockImplementation((path = '') => `moz-extension://fake-uuid/${path}`)
     grant()
     await createRelay(fake).handle({ type: 'node.set', nodeUrl: NODE })
     expect(fake.state.dynamicRules).toHaveLength(1)

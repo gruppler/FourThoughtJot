@@ -19,10 +19,11 @@ describe.each(['chrome', 'firefox'])('%s manifest', (name) => {
     expect(m).not.toHaveProperty('web_accessible_resources')
   })
 
+  // Quasar builds the pages into `www/` beside `manifest.json`.
   it('keeps the popup, options page and icons', () => {
     expect(m.manifest_version).toBe(3)
-    expect(m.action.default_popup).toMatch(/index\.html#\/popup$/)
-    expect(m.options_ui.page).toMatch(/index\.html#\/options$/)
+    expect(m.action.default_popup).toBe('www/index.html#/popup')
+    expect(m.options_ui.page).toBe('www/index.html#/options')
     expect(Object.keys(m.icons)).toEqual(['16', '48', '128'])
   })
 })

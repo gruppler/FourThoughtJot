@@ -27,8 +27,10 @@ function serialize (err) {
  * @param {object} api the WebExtension API (`browser` or `chrome`)
  */
 export function createRelay (api) {
-  // Chromium has no `browser` global and needs the rule limited to the extension's own requests.
-  const ruleOptions = () => (typeof globalThis.browser === 'undefined' ? { extensionId: api.runtime.id } : {})
+  // Chromium limits the rule to the extension's own requests. Recent Chromium
+  // also defines a `browser` global, so the browser is told apart by the
+  // extension URL scheme.
+  const ruleOptions = () => (api.runtime.getURL('').startsWith('chrome-extension:') ? { extensionId: api.runtime.id } : {})
 
   // Rule updates read then write the dynamic rules, so they run one at a time.
   // Each step starts after the previous one settles, whether or not it failed.

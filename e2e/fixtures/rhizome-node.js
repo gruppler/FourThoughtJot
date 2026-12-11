@@ -7,7 +7,8 @@ import { join, resolve } from 'node:path'
 import { RUN_MARKER, appendCapped, cleanEnv, escalateGroup, guardCleanup, isRunHome, signalOwnedGroup } from './process-utils.js'
 
 // Playwright transpiles e2e files to CommonJS, which provides `__dirname`.
-const SEED = join(__dirname, 'seed.py')
+// Plain Node ES module scripts have no `__dirname` and pass `seed` instead.
+const defaultSeed = () => join(__dirname, 'seed.py')
 const HEALTH_TIMEOUT_MS = 60_000
 
 export const ADMIN = Object.freeze({ login: 'e2e-admin', password: 'admin-password-e2e' })
@@ -71,10 +72,10 @@ export async function killGroup (child, timeoutMs = 10_000) {
 /**
  * Starts a throwaway Rhizome node from the checkout at `rhizomeDir`, under a
  * temporary `HOME`, with accounts on, peering and auto-update off, and an
- * admin and a staking member account. `stop()` kills the server and deletes
- * the temporary `HOME`.
+ * admin and a staking member account, created by the `seed` script.
+ * `stop()` kills the server and deletes the temporary `HOME`.
  */
-export async function startNode ({ rhizomeDir = process.env.RHIZOME_DIR || '../rhizome' } = {}) {
+export async function startNode ({ rhizomeDir = process.env.RHIZOME_DIR || '../rhizome', seed = defaultSeed() } = {}) {
   const dir = resolve(rhizomeDir)
   const python = join(dir, '.venv', 'bin', 'python')
   const home = await mkdtemp(join(tmpdir(), 'jot-e2e-rhizome-'))
@@ -91,7 +92,7 @@ export async function startNode ({ rhizomeDir = process.env.RHIZOME_DIR || '../r
   })
 
   try {
-    await run(python, [SEED, ADMIN.login, ADMIN.password, MEMBER.login, MEMBER.password], {
+    await run(python, [seed, ADMIN.login, ADMIN.password, MEMBER.login, MEMBER.password], {
       cwd: dir,
       env: cleanEnv(process.env, home)
     })

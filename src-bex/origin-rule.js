@@ -1,6 +1,6 @@
-const RULE_ID = 1
+import { nodeHostPattern } from '../src/services/rhizome/node-permission.js'
 
-const hostPattern = (origin) => origin + '/*'
+const RULE_ID = 1
 
 /**
  * The declarativeNetRequest rule that sets `Origin` to `nodeOrigin` on the
@@ -46,7 +46,7 @@ export async function applyOriginRule (api, nodeOrigin, options) {
   })
 }
 
-/** Whether host access to `<nodeOrigin>/*` is granted. */
+/** Whether host access to the node at `nodeOrigin` is granted (see `nodeHostPattern`). */
 export function hasNodePermission (api, nodeOrigin) {
-  return api.permissions.contains({ origins: [hostPattern(nodeOrigin)] })
+  return api.permissions.contains({ origins: [nodeHostPattern(nodeOrigin)] })
 }
