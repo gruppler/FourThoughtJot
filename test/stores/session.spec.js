@@ -595,10 +595,42 @@ describe('session store', () => {
       await session.revalidate()
       expect(session.status).toBe('authenticated')
       expect(session.csrfToken).toBe(payload.csrf_token)
-      expect(session.lastError).toBeNull()
+      expect(session.lastError).toMatchObject({ kind: 'network', message: expect.any(String) })
       server.resetHandlers()
       rhizome.signIn('reader')
       await session.init()
+      expect(session.displayName).toBe('Reader')
+      expect(session.lastError).toBeNull()
+    })
+
+    it('coalesces calls made while one is out into one trailing run', async () => {
+      const session = useSessionStore()
+      await session.login(...ALICE)
+      const calls = []
+      server.events.on('request:start', ({ request }) => {
+        if (new URL(request.url).pathname === '/api/account') calls.push(request)
+      })
+      const first = session.revalidate()
+      const second = session.revalidate()
+      const third = session.revalidate()
+      await third
+      expect(calls).toHaveLength(2)
+      await Promise.all([first, second])
+      await session.revalidate()
+      expect(calls).toHaveLength(3)
+    })
+
+    it('runs a trailing revalidation after the answer to the first', async () => {
+      const session = useSessionStore()
+      await session.login(...ALICE)
+      const held = holdAccount(await useRhizome().account())
+      const first = session.revalidate()
+      await vi.waitFor(() => expect(held.pending()).toBe(true))
+      server.resetHandlers()
+      rhizome.signIn('reader')
+      session.revalidate()
+      held.release()
+      await first
       expect(session.displayName).toBe('Reader')
     })
 
@@ -835,6 +867,15 @@ describe('session store', () => {
       expect(get).toHaveBeenCalledTimes(2)
       expect(session.status).toBe('authenticated')
       expect(session.lastError).toBeNull()
+    })
+
+    it('keeps an established session with a server lastError when a revalidation cannot read storage', async () => {
+      const session = useSessionStore()
+      await session.login(...ALICE)
+      vi.spyOn(getKV(), 'get').mockRejectedValueOnce(new Error('IndexedDB is broken'))
+      await session.revalidate()
+      expect(session.status).toBe('authenticated')
+      expect(session.lastError).toEqual({ kind: 'server', message: 'IndexedDB is broken' })
     })
 
     it('logs in when saving the display account fails', async () => {

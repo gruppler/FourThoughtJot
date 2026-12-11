@@ -16,10 +16,12 @@ const speakerOf = (payload) => payload?.speaker?.speaker_id ?? null
  * `access` and `csrfToken` live in memory only.
  *
  * `status` is `unknown` until `init()` settles, then `anonymous` or
- * `authenticated`. `lastError` (`{ kind, message }`) is set when `init()`
- * could not reach the node or read storage (storage failures as kind
- * `server`), and when a `logout()` request failed, so the UI can tell offline
- * or missing host access apart from being logged out. A successful `init()`,
+ * `authenticated`. `lastError` (`{ kind, message }`) is set when `init()` or
+ * `revalidate()` could not reach the node or read storage (storage failures
+ * as kind `server`), and when a `logout()` request failed, so the UI can tell
+ * offline or missing host access apart from being logged out. An
+ * `authenticated` session the node could not confirm stays `authenticated`
+ * with `lastError` set. A successful `init()`,
  * `login()`, refresh or `logout()` clears it, as does `setNode()`.
  *
  * `login()`, `logout()` and `expire()` announce the change to the other tabs
@@ -40,6 +42,8 @@ export const useSessionStore = defineStore('session', () => {
 
   let initializing = null
   let refreshing = null
+  let revalidating = null
+  let again = false
   // Counts `load()` runs; only the latest one's answer is applied.
   let loads = 0
 
@@ -90,9 +94,10 @@ export const useSessionStore = defineStore('session', () => {
 
   /**
    * Reads the saved node and display account, then asks the node. Never
-   * rejects: a storage failure or an unreachable node ends in `anonymous`
-   * with `lastError` (storage failures as kind `server`) and is not kept as
-   * the `init()` result; an `authenticated` session is then left as it is.
+   * rejects: a storage failure or an unreachable node sets `lastError`
+   * (storage failures as kind `server`) and is not kept as the `init()`
+   * result; it ends in `anonymous`, except that an `authenticated` session
+   * keeps its state.
    * In bex mode without a saved node it asks nothing. A run superseded by a
    * later one applies nothing and settles with it. An answer for another
    * speaker starts a new session generation.
@@ -116,6 +121,7 @@ export const useSessionStore = defineStore('session', () => {
     if (run !== loads) return initializing
     if (failure && failure.kind !== 'auth' && status.value === 'authenticated') {
       initializing = null
+      lastError.value = { kind: failure.kind ?? 'server', message: failure.message }
       return
     }
     nodeUrl.value = saved
@@ -143,10 +149,29 @@ export const useSessionStore = defineStore('session', () => {
     return initializing
   }
 
-  /** Asks the node again, whatever `init()` learned before. Never rejects. */
+  /**
+   * Asks the node again, whatever `init()` learned before. Never rejects.
+   * Single-flight: calls made while one is out return its promise and make
+   * it ask exactly once more when it settles, so the last call's question
+   * is always answered after it was asked.
+   */
   function revalidate () {
-    initializing = null
-    return init()
+    if (revalidating) {
+      again = true
+      return revalidating
+    }
+    revalidating = (async () => {
+      try {
+        do {
+          again = false
+          initializing = null
+          await init()
+        } while (again)
+      } finally {
+        revalidating = null
+      }
+    })()
+    return revalidating
   }
 
   /**
