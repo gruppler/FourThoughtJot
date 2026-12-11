@@ -44,10 +44,11 @@ The configs in `deploy/` do this:
 
 Rhizome compares a write's `Origin` with the node URL it reconstructs from the `Host` header and the request scheme. Behind a proxy that terminates TLS, Rhizome receives plain HTTP: the browser sends `Origin: https://jot.example`, Rhizome computes `http://jot.example`, and refuses the request. The session cookie also gets its `Secure` flag only when Rhizome knows the client used HTTPS.
 
-Two things fix this, and the configs in `deploy/` already do the first:
+Three settings fix this, and the configs in `deploy/` already apply the first two:
 
 1. The proxy sets `X-Forwarded-Proto` to the client's scheme and `X-Forwarded-Host` to the client's `Host` value, including any port. It must overwrite these headers, never append to client-supplied values.
-2. Start Rhizome with `RHIZOME_TRUSTED_PROXY_IPS` set to the address the proxy connects from, for example `RHIZOME_TRUSTED_PROXY_IPS=127.0.0.1` when the proxy and Rhizome share a host. Rhizome ignores forwarded headers from any other address.
+2. The proxy also overwrites `X-Forwarded-For` with the connecting client's address. Rhizome keys its login throttle on the last `X-Forwarded-For` entry from a trusted proxy, so a client-supplied value would let an attacker evade the throttle. nginx needs `proxy_set_header X-Forwarded-For $remote_addr;`. Caddy does this by default, as long as its `trusted_proxies` option stays unset.
+3. Start Rhizome with `RHIZOME_TRUSTED_PROXY_IPS` set to the address the proxy connects from, for example `RHIZOME_TRUSTED_PROXY_IPS=127.0.0.1` when the proxy and Rhizome share a host. Rhizome ignores forwarded headers from any other address.
 
 Keep Rhizome itself private. Bind it to loopback (the default `RHIZOME_HOST=127.0.0.1`) or to a private network, and expose only the proxy.
 
@@ -63,8 +64,11 @@ Keep Rhizome itself private. Bind it to loopback (the default `RHIZOME_HOST=127.
 
 ```bash
 yarn build:pwa
+# in the Rhizome checkout, with the same HOME for both commands
+uv run python -m rhizome.accounts create-admin   # once per node
 RHIZOME_ACCOUNTS_ENABLED=true RHIZOME_TRUSTED_PROXY_IPS=127.0.0.1 \
-  uv run python -m rhizome.cognicist_server     # in the Rhizome checkout
+  uv run python -m rhizome.cognicist_server
+# back in the Jot checkout
 JOT_SITE=jot.example JOT_ROOT="$PWD/dist/pwa" caddy run --config deploy/Caddyfile
 ```
 
@@ -89,6 +93,7 @@ location /api/ {
     proxy_set_header Host $http_host;
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_set_header X-Forwarded-Host $http_host;
+    proxy_set_header X-Forwarded-For $remote_addr;
 }
 ```
 
@@ -134,10 +139,11 @@ The dev server proxies `/api` and `/.well-known/rhizome` to `RHIZOME_URL` (defau
 ```bash
 cd ../rhizome
 uv sync
+uv run python -m rhizome.accounts create-admin   # once per node
 RHIZOME_ACCOUNTS_ENABLED=true uv run python -m rhizome.cognicist_server
 ```
 
-Rhizome keeps its data in `~/.rhizome`. Set `HOME` to another directory to use a throwaway node.
+Rhizome keeps its data in `$HOME/.rhizome`. For a throwaway node, set `HOME` to another directory and use that same `HOME` for both `create-admin` and the server; otherwise the server finds no administrator and refuses to start.
 
 Other commands: `yarn lint`, `yarn format`.
 

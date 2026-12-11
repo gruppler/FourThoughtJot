@@ -11,6 +11,9 @@ const caddy = uncomment(read('deploy/Caddyfile'))
 const nginx = uncomment(read('deploy/nginx.conf'))
 const compose = parse(read('deploy/docker-compose.yml'))
 
+/** An IPv4 address as an unsigned 32-bit integer. */
+const ipv4 = (address) => address.split('.').reduce((n, octet) => ((n << 8) | Number(octet)) >>> 0, 0)
+
 /** The body of the first `<opener> {` block, matching braces. */
 function block (text, opener) {
   const start = text.indexOf(opener)
@@ -30,18 +33,36 @@ describe('Caddyfile', () => {
     expect(body).toMatch(/reverse_proxy \{\$RHIZOME_UPSTREAM:127\.0\.0\.1:4444\}/)
     expect(body).toMatch(/header_up X-Forwarded-Proto \{scheme\}/)
     expect(body).toMatch(/header_up X-Forwarded-Host \{hostport\}/)
+    expect(body).not.toMatch(/try_files/)
   })
 
   it('preserves Host', () => {
     expect(caddy).not.toMatch(/header_up\s+Host\b/i)
   })
 
+  // Without `trusted_proxies`, Caddy replaces X-Forwarded-For with the peer
+  // address, which Rhizome's login throttle relies on.
+  it('never passes a client X-Forwarded-For upstream', () => {
+    expect(caddy).not.toMatch(/header_up\s+[+]?X-Forwarded-For\b/i)
+    expect(caddy).not.toMatch(/trusted_proxies/)
+  })
+
   it('serves the PWA with an SPA fallback and an uncached service worker', () => {
-    expect(caddy).toMatch(/root \* \{\$JOT_ROOT:\/srv\/jot\}/)
-    expect(caddy).toMatch(/try_files \{path\} \/index\.html/)
-    expect(caddy).toMatch(/file_server/)
-    expect(caddy).toMatch(/@sw path \/sw\.js/)
-    expect(caddy).toMatch(/header @sw Cache-Control no-cache/)
+    const body = block(caddy, 'handle {')
+    expect(body).toMatch(/root \* \{\$JOT_ROOT:\/srv\/jot\}/)
+    expect(body).toMatch(/try_files \{path\} \/index\.html/)
+    expect(body).toMatch(/file_server/)
+    expect(body).toMatch(/@sw path \/sw\.js/)
+    expect(body).toMatch(/header @sw Cache-Control no-cache/)
+  })
+
+  it('serves hashed assets with a long cache and no index.html fallback', () => {
+    const body = block(caddy, 'handle /assets/*')
+    expect(body).toMatch(/root \* \{\$JOT_ROOT:\/srv\/jot\}/)
+    expect(body).toMatch(/header Cache-Control "public, max-age=31536000, immutable"/)
+    expect(body).toMatch(/file_server/)
+    expect(body).not.toMatch(/try_files/)
+    expect(block(caddy, 'handle {')).not.toMatch(/immutable/)
   })
 })
 
@@ -57,6 +78,7 @@ describe('nginx.conf', () => {
     expect(body).toMatch(/proxy_set_header Host \$http_host;/)
     expect(body).toMatch(/proxy_set_header X-Forwarded-Proto \$scheme;/)
     expect(body).toMatch(/proxy_set_header X-Forwarded-Host \$http_host;/)
+    expect(body).toMatch(/proxy_set_header X-Forwarded-For \$remote_addr;/)
   })
 
   it('serves the PWA with an SPA fallback and an uncached service worker', () => {
@@ -80,8 +102,9 @@ describe('docker-compose.yml', () => {
   it('gives Caddy a fixed address inside the network subnet and trusts only it', () => {
     expect(caddyIp).toMatch(/^\d+\.\d+\.\d+\.\d+$/)
     const network = Object.keys(proxy.networks)[0]
-    const subnet = compose.networks[network].ipam.config[0].subnet
-    expect(caddyIp.split('.').slice(0, 3)).toEqual(subnet.split('.').slice(0, 3))
+    const [base, prefix] = compose.networks[network].ipam.config[0].subnet.split('/')
+    const mask = Number(prefix) === 0 ? 0 : (~0 << (32 - Number(prefix))) >>> 0
+    expect((ipv4(caddyIp) & mask) >>> 0).toBe((ipv4(base) & mask) >>> 0)
     expect(env(rhizome).RHIZOME_TRUSTED_PROXY_IPS).toBe(caddyIp)
   })
 

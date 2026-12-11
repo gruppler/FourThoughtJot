@@ -9,6 +9,12 @@
 # connects from (127.0.0.1 when both run on one host). Without it Rhizome
 # ignores the forwarded headers below, sees plain http, and answers every
 # write, login included, with 403.
+#
+# Rhizome keys its login throttle on the last X-Forwarded-For entry from a
+# trusted proxy. With no `trusted_proxies` option, Caddy discards the
+# client's X-Forwarded-* values and sends X-Forwarded-For as the connecting
+# peer's address alone. Do not add `trusted_proxies` or a `header_up
+# X-Forwarded-For` here unless another proxy in front of Caddy overwrites it.
 
 {$JOT_SITE:localhost} {
 	encode zstd gzip
@@ -30,14 +36,18 @@
 		}
 	}
 
+	# Hashed build files: a missing one is a 404, never the app shell.
+	handle /assets/* {
+		root * {$JOT_ROOT:/srv/jot}
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
 	handle {
 		root * {$JOT_ROOT:/srv/jot}
 
 		@sw path /sw.js
 		header @sw Cache-Control no-cache
-
-		@assets path /assets/*
-		header @assets Cache-Control "public, max-age=31536000, immutable"
 
 		try_files {path} /index.html
 		file_server

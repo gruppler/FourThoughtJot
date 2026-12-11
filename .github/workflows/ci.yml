@@ -17,11 +17,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - run: corepack enable
       - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: yarn
-      - run: corepack enable
       - run: yarn --frozen-lockfile
       - run: yarn lint
       - run: yarn test
@@ -48,12 +48,12 @@ jobs:
       - name: Install Rhizome
         working-directory: rhizome
         run: uv sync
+      - run: corepack enable
       - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: yarn
           cache-dependency-path: jot/yarn.lock
-      - run: corepack enable
       - run: yarn --frozen-lockfile
       - run: npx playwright install --with-deps chromium
       # ubuntu-latest ships Firefox and xvfb.
