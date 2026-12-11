@@ -23,19 +23,30 @@ export async function login (page, who = 'member') {
   return account
 }
 
-/** Picks the q-btn-toggle option labelled `name` inside the `data-test` group `group`. */
-export async function pick (page, group, name) {
-  await byTest(page, group).getByRole('button', { name }).click()
+/** Picks the q-btn-toggle option labelled `name` inside the `data-test` group `group` within `scope`. */
+export async function pick (scope, group, name) {
+  await byTest(scope, group).getByRole('button', { name }).click()
 }
 
-/** Opens the composer, types `text` and stakes it with the current settings. */
+/**
+ * Opens `/compose`, the compose dialog's deep link, and resolves the dialog;
+ * the feed renders behind it, so composer controls are found inside it.
+ */
+export async function openCompose (page) {
+  await page.goto(`${node().appUrl}/compose`)
+  const dialog = byTest(page, 'compose-dialog')
+  await expect(dialog).toBeVisible()
+  return dialog
+}
+
+/** Opens the compose dialog, types `text` and stakes it with the current settings. */
 export async function stakeThought (page, text, { type, tier } = {}) {
-  const { appUrl } = node()
-  await page.goto(`${appUrl}/compose`)
-  if (type) await pick(page, 'type', type)
-  if (tier) await pick(page, 'tier', tier)
-  await byTest(page, 'thought').fill(text)
-  await byTest(page, 'stake').click()
+  const dialog = await openCompose(page)
+  if (type) await pick(dialog, 'type', type)
+  if (tier) await pick(dialog, 'tier', tier)
+  await byTest(dialog, 'thought').fill(text)
+  await byTest(dialog, 'stake').click()
+  return dialog
 }
 
 /** Stakes `payload` directly on the node as the page's signed-in account and resolves the entry. */

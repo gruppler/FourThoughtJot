@@ -1,14 +1,14 @@
 import { expect, test } from '@playwright/test'
-import { byTest, listOnNode, login, node, unique } from '../helpers.js'
+import { byTest, listOnNode, login, openCompose, unique } from '../helpers.js'
 
 test('a stake made offline is sent exactly once when back online', async ({ page, context }) => {
   await login(page)
-  await page.goto(`${node().appUrl}/compose`)
+  const dialog = await openCompose(page)
   const text = unique('E2E offline thought')
-  await byTest(page, 'thought').fill(text)
+  await byTest(dialog, 'thought').fill(text)
 
   await context.setOffline(true)
-  await byTest(page, 'stake').click()
+  await byTest(dialog, 'stake').click()
   const badge = byTest(page, 'outbox-badge')
   await expect(badge).toHaveText('1')
 
