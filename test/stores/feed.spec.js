@@ -50,6 +50,36 @@ describe('useFeedStore', () => {
   })
 
   describe('load', () => {
+    it('never saves a page asked for under a speaker that has since changed', async () => {
+      const feed = await signedIn()
+      let answer
+      const list = useRhizome().list
+      vi.spyOn(useRhizome(), 'list').mockImplementation((query) => new Promise((resolve) => {
+        answer = () => resolve(list(query))
+      }))
+      const loading = feed.load()
+      await vi.waitFor(() => expect(answer).toBeTypeOf('function'))
+      await useSessionStore().login('reader', 'fictional reader password')
+      answer()
+      await loading
+      expect(await getKV().get(KEYS.feedLastPage)).toBeUndefined()
+    })
+
+    it('never saves a page asked for on a node that has since changed', async () => {
+      const feed = await signedIn()
+      let answer
+      const list = useRhizome().list
+      vi.spyOn(useRhizome(), 'list').mockImplementation((query) => new Promise((resolve) => {
+        answer = () => resolve(list(query))
+      }))
+      const loading = feed.load()
+      await vi.waitFor(() => expect(answer).toBeTypeOf('function'))
+      useSessionStore().nodeUrl = 'https://other.test'
+      answer()
+      await loading
+      expect(await getKV().get(KEYS.feedLastPage)).toBeUndefined()
+    })
+
     it('loads root thoughts with reply counts and keeps the cursor', async () => {
       const feed = await signedIn()
       const seen = requestsTo('/api/fourthought/list')

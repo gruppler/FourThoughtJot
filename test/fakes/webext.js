@@ -44,6 +44,10 @@ function pick (store, keys) {
  *   - `sendMessageResponse`: value `runtime.sendMessage` resolves with when
  *     listeners exist but none responds
  *
+ * `storage.local.set`, `remove` and `clear` dispatch `storage.onChanged` with
+ * `(changes, 'local')`, where `changes` maps each key written or removed to
+ * `{ oldValue, newValue }`; nothing is dispatched when no key changed.
+ *
  * `runtime.sendMessage` dispatches to `runtime.onMessage` listeners and resolves
  * with the first listener's response (a returned promise, or a `sendResponse` call).
  * Like browsers, it rejects when there is no listener, and when a listener's
@@ -64,6 +68,20 @@ export function installWebExt () {
   }
 
   const onMessage = createEvent()
+  const onStorageChanged = createEvent()
+  const changed = (changes) => {
+    if (Object.keys(changes).length) onStorageChanged.dispatch(changes, 'local')
+  }
+  // Like browsers, removing a key that is not stored reports no change.
+  const removeKeys = (keys) => {
+    const changes = {}
+    for (const k of keys) {
+      if (!(k in state.storage)) continue
+      changes[k] = { oldValue: state.storage[k] }
+      delete state.storage[k]
+    }
+    changed(changes)
+  }
   const fake = {
     state,
     runtime: {
@@ -99,16 +117,17 @@ export function installWebExt () {
       local: {
         get: vi.fn(async (keys) => pick(state.storage, keys)),
         set: vi.fn(async (items) => {
-          for (const [k, v] of Object.entries(items)) state.storage[k] = clone(v)
+          const changes = {}
+          for (const [k, v] of Object.entries(items)) {
+            changes[k] = { oldValue: state.storage[k], newValue: clone(v) }
+            state.storage[k] = clone(v)
+          }
+          changed(changes)
         }),
-        remove: vi.fn(async (keys) => {
-          for (const k of [].concat(keys)) delete state.storage[k]
-        }),
-        clear: vi.fn(async () => {
-          for (const k of Object.keys(state.storage)) delete state.storage[k]
-        })
+        remove: vi.fn(async (keys) => removeKeys([].concat(keys))),
+        clear: vi.fn(async () => removeKeys(Object.keys(state.storage)))
       },
-      onChanged: createEvent()
+      onChanged: onStorageChanged
     },
     permissions: {
       contains: vi.fn(async ({ origins = [], permissions = [] } = {}) =>

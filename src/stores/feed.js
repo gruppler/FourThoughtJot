@@ -22,7 +22,8 @@ const isDefault = (filters) => Object.keys(DEFAULT_FILTERS).every((key) => filte
  *
  * Each `load()` supersedes any load or `loadMore()` still out: only the
  * latest one's answer is applied. The first page of the default filters is
- * saved under `KEYS.feedLastPage` with its owner (`speakerId`, `nodeUrl`).
+ * saved under `KEYS.feedLastPage` with its owner (`speakerId`, `nodeUrl`),
+ * unless the owner changed while the page was out.
  * When the node cannot be reached, `offline` is set and the list holds that
  * page only for the default filters and the same owner, without a cursor;
  * otherwise it is empty. `auth` errors expire the session, as does `'mine'`
@@ -116,9 +117,10 @@ export const useFeedStore = defineStore('feed', () => {
     show(ownedByCurrent(saved) ? saved.entries : [], null)
   }
 
-  function save (page) {
+  // Saved only for the owner the page was asked for, and only while that owner is current.
+  function save (page, asked) {
     const { speakerId, nodeUrl } = owner()
-    if (!speakerId || !isDefault(filters.value)) return
+    if (!speakerId || speakerId !== asked.speakerId || nodeUrl !== asked.nodeUrl || !isDefault(filters.value)) return
     const value = plain({
       speakerId,
       nodeUrl,
@@ -133,6 +135,7 @@ export const useFeedStore = defineStore('feed', () => {
   /** Loads the first page for the current filters. Never rejects. */
   async function load () {
     const started = ++generation
+    const asked = owner()
     moreFailed = false
     loading.value = true
     try {
@@ -142,7 +145,7 @@ export const useFeedStore = defineStore('feed', () => {
       offline.value = false
       error.value = null
       loading.value = false
-      await save(page)
+      await save(page, asked)
     } catch (err) {
       if (started !== generation) return
       if (err.kind === 'network') await showSaved(started)

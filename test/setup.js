@@ -5,10 +5,15 @@ import { useComposerStore } from 'src/stores/composer.js'
 import { server } from './msw/server.js'
 import { rhizome } from './msw/handlers.js'
 import { uninstallWebExt } from './fakes/webext.js'
+import { FakeBroadcastChannel } from './fakes/broadcast-channel.js'
+import { closeSessionChannel } from 'src/services/session-sync.js'
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
 
-beforeEach(() => setActivePinia(createPinia()))
+beforeEach(() => {
+  setActivePinia(createPinia())
+  globalThis.BroadcastChannel = FakeBroadcastChannel
+})
 
 afterEach(() => {
   // A pending debounced draft save would otherwise land in the next test's storage.
@@ -17,6 +22,8 @@ afterEach(() => {
   server.resetHandlers()
   rhizome.reset()
   uninstallWebExt()
+  closeSessionChannel()
+  FakeBroadcastChannel.reset()
   setActivePinia(undefined)
 })
 

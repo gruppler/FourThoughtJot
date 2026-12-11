@@ -14,6 +14,7 @@ import { useSettingsStore } from "stores/settings";
 import { useOutboxStore } from "stores/outbox";
 import { watchSessionExpiry } from "src/router/session-redirect.js";
 import { resetOnSessionChange } from "src/stores/reset-on-session.js";
+import { revalidateOnSessionChange } from "src/services/session-sync.js";
 import ICONS from "./icons";
 
 export default defineComponent({
@@ -33,6 +34,9 @@ export default defineComponent({
 
     onBeforeUnmount(watchSessionExpiry(useRouter(), session));
     onBeforeUnmount(resetOnSessionChange());
+    // Tabs and extension pages share the session cookie, so another context
+    // may have signed in as someone else.
+    onBeforeUnmount(revalidateOnSessionChange(session));
     session.init().catch(() => {});
     settings.load();
 

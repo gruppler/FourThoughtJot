@@ -13,6 +13,9 @@ import { KEYS, getKV } from 'src/persistence/index.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { useSettingsStore } from 'src/stores/settings.js'
 import { useFeedStore } from 'src/stores/feed.js'
+import { useThreadStore } from 'src/stores/thread.js'
+import { useComposerStore } from 'src/stores/composer.js'
+import { postFromAnotherTab } from './fakes/broadcast-channel.js'
 import createStore from 'src/stores/index.js'
 import App from 'src/App.vue'
 
@@ -69,6 +72,52 @@ describe('App', () => {
     wrapper.unmount()
     useSessionStore().nodeUrl = 'https://other.test'
     expect(reset).toHaveBeenCalledTimes(1)
+  })
+
+  describe('a session changed in another tab', () => {
+    async function aliceWorking () {
+      const { router, wrapper } = await mountApp()
+      await router.push('/')
+      await flushPromises()
+      const session = useSessionStore()
+      await vi.waitFor(() => expect(session.status).toBe('authenticated'))
+      const feed = useFeedStore()
+      await feed.load()
+      await useThreadStore().open('1')
+      const composer = useComposerStore()
+      await composer.load()
+      composer.setReplyTarget({ id: 1, thought: 'Private parent.', username: 'Alice' })
+      composer.update({ thought: 'Alice\'s reply.' })
+      return { router, wrapper, session, feed, composer }
+    }
+
+    it('revalidates on a message from another tab and resets everything scoped to the old account', async () => {
+      const { session, feed, composer } = await aliceWorking()
+      const thread = useThreadStore()
+      expect(feed.ids.length).toBeGreaterThan(0)
+      rhizome.signIn('reader')
+      postFromAnotherTab('jot-session', { type: 'session.changed' })
+      await vi.waitFor(() => expect(session.displayName).toBe('Reader'))
+      expect(feed.ids).toEqual([])
+      expect(thread.nodes).toEqual({})
+      expect(composer.draft.thought).toBe('')
+      expect(composer.replyTarget).toBeNull()
+    })
+
+    it('revalidates when the page becomes visible, until unmounted', async () => {
+      const { wrapper, session } = await aliceWorking()
+      const revalidate = vi.spyOn(session, 'revalidate')
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
+      try {
+        document.dispatchEvent(new Event('visibilitychange'))
+        expect(revalidate).toHaveBeenCalledTimes(1)
+        wrapper.unmount()
+        document.dispatchEvent(new Event('visibilitychange'))
+        expect(revalidate).toHaveBeenCalledTimes(1)
+      } finally {
+        delete document.visibilityState
+      }
+    })
   })
 
   it('swallows a rejected init', async () => {

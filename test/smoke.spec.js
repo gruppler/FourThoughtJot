@@ -18,6 +18,26 @@ describe('test harness', () => {
     expect(fake.state.storage).toEqual({ a: 1 })
   })
 
+  it('reports storage.local changes like a browser', async () => {
+    const fake = installWebExt()
+    const seen = []
+    fake.storage.onChanged.addListener((changes, area) => seen.push([changes, area]))
+    await fake.storage.local.set({ a: 1 })
+    await fake.storage.local.set({ a: 2 })
+    await fake.storage.local.remove(['a', 'missing'])
+    await fake.storage.local.remove('missing')
+    await fake.storage.local.set({ b: 1, c: 2 })
+    await fake.storage.local.clear()
+    await fake.storage.local.clear()
+    expect(seen).toEqual([
+      [{ a: { oldValue: undefined, newValue: 1 } }, 'local'],
+      [{ a: { oldValue: 1, newValue: 2 } }, 'local'],
+      [{ a: { oldValue: 2 } }, 'local'],
+      [{ b: { oldValue: undefined, newValue: 1 }, c: { oldValue: undefined, newValue: 2 } }, 'local'],
+      [{ b: { oldValue: 1 }, c: { oldValue: 2 } }, 'local']
+    ])
+  })
+
   it('starts each test with a fresh web extension fake', () => {
     expect(globalThis.chrome).toBeUndefined()
   })

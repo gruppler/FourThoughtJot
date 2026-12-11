@@ -3,6 +3,7 @@ import { http, HttpResponse } from 'msw'
 import { NODE, server } from '../msw/server.js'
 import { rhizome } from '../msw/handlers.js'
 import { installWebExt } from '../fakes/webext.js'
+import { FakeBroadcastChannel } from '../fakes/broadcast-channel.js'
 import { atNodeOrigin, resetApp } from '../helpers/app.js'
 import { KEYS, getKV } from 'src/persistence/index.js'
 import { RhizomeError } from 'src/services/rhizome/errors.js'
@@ -529,6 +530,101 @@ describe('session store', () => {
 
     expect(session.status).toBe('authenticated')
     expect(await getKV().get(KEYS.draft)).toEqual(draft)
+  })
+
+  describe('revalidate', () => {
+    it('asks the node again after init settled and applies another speaker', async () => {
+      const session = useSessionStore()
+      await session.login(...ALICE)
+      await session.init()
+      const reader = rhizome.signIn('reader')
+      await session.revalidate()
+      expect(session.status).toBe('authenticated')
+      expect(session.displayName).toBe('Reader')
+      expect(session.csrfToken).toBe(reader.csrf_token)
+      expect(await getKV().get(KEYS.account)).toEqual({ account: reader.account, speaker: reader.speaker })
+    })
+
+    it('ends the session when the node no longer knows it', async () => {
+      const session = useSessionStore()
+      await session.login(...ALICE)
+      rhizome.state.session = null
+      await session.revalidate()
+      expect(session.status).toBe('anonymous')
+      expect(session.account).toBeNull()
+    })
+
+    it('keeps an established session when the node cannot be reached', async () => {
+      const session = useSessionStore()
+      const payload = await session.login(...ALICE)
+      offline('GET /api/account')
+      await session.revalidate()
+      expect(session.status).toBe('authenticated')
+      expect(session.csrfToken).toBe(payload.csrf_token)
+      expect(session.lastError).toBeNull()
+      server.resetHandlers()
+      rhizome.signIn('reader')
+      await session.init()
+      expect(session.displayName).toBe('Reader')
+    })
+
+    it('never lets an older answer overwrite a newer one, and waits for the newer', async () => {
+      const session = useSessionStore()
+      const held = holdAccount(await useRhizome().account())
+      const first = session.init()
+      await vi.waitFor(() => expect(held.pending()).toBe(true))
+      rhizome.signIn('reader')
+      const second = session.revalidate()
+      let firstDone = false
+      first.then(() => { firstDone = true })
+      held.release()
+      await second
+      await first
+      expect(firstDone).toBe(true)
+      expect(session.displayName).toBe('Reader')
+    })
+
+    it('makes a refresh in flight return null once it applies another speaker', async () => {
+      const session = useSessionStore()
+      await session.login(...ALICE)
+      rhizome.signIn('reader')
+      const held = holdAccount(await useRhizome().account())
+      const refresh = session.refreshCsrf()
+      await vi.waitFor(() => expect(held.pending()).toBe(true))
+      await session.revalidate()
+      expect(session.displayName).toBe('Reader')
+      held.release()
+      expect(await refresh).toBeNull()
+    })
+  })
+
+  describe('announcing changes to other tabs', () => {
+    const announced = () => FakeBroadcastChannel.posted.filter((p) => p.name === 'jot-session' && p.data?.type === 'session.changed').length
+
+    it('announces login, logout and expire, but not init, refresh or revalidate', async () => {
+      const session = useSessionStore()
+      rhizome.signIn('alice')
+      await session.init()
+      await session.refreshCsrf()
+      await session.revalidate()
+      expect(announced()).toBe(0)
+      await session.logout()
+      expect(announced()).toBe(1)
+      await session.login(...ALICE)
+      expect(announced()).toBe(2)
+      session.expire()
+      expect(announced()).toBe(3)
+    })
+
+    it('announces nothing in bex mode', async () => {
+      vi.stubEnv('MODE', 'bex')
+      const fake = installWebExt()
+      fake.runtime.onMessage.addListener(async () => ({ ok: true, res: { status: 200, data: rhizome.signIn('alice') } }))
+      const session = useSessionStore()
+      await session.login(...ALICE)
+      session.expire()
+      expect(announced()).toBe(0)
+    })
   })
 
   describe('late account answers', () => {

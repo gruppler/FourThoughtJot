@@ -4,8 +4,10 @@ import { KEYS, getKV } from 'src/persistence/index.js'
 import { RhizomeError } from 'src/services/rhizome/errors.js'
 import { normalizeNodeUrl } from 'src/services/rhizome/node-url.js'
 import { resetRhizome, useRhizome } from 'src/services/rhizome/index.js'
+import { announceSessionChange } from 'src/services/session-sync.js'
 
 const isBex = () => process.env.MODE === 'bex'
+const speakerOf = (payload) => payload?.speaker?.speaker_id ?? null
 
 /**
  * The signed-in session. Rhizome keeps the session itself in an httponly
@@ -19,6 +21,10 @@ const isBex = () => process.env.MODE === 'bex'
  * `server`), and when a `logout()` request failed, so the UI can tell offline
  * or missing host access apart from being logged out. A successful `init()`,
  * `login()`, refresh or `logout()` clears it, as does `setNode()`.
+ *
+ * `login()`, `logout()` and `expire()` announce the change to the other tabs
+ * of the PWA (`announceSessionChange`); `revalidate()` is how a context
+ * learns a change made elsewhere.
  */
 export const useSessionStore = defineStore('session', () => {
   const nodeUrl = ref(isBex() ? null : window.location.origin)
@@ -33,6 +39,8 @@ export const useSessionStore = defineStore('session', () => {
 
   let initializing = null
   let refreshing = null
+  // Counts `load()` runs; only the latest one's answer is applied.
+  let loads = 0
 
   // Session generation. Ending a session (`clear`, `expire`, `setNode`) or
   // starting one (`login`, a refresh that finds another speaker) bumps it; an `account()` answer that arrives after
@@ -83,10 +91,14 @@ export const useSessionStore = defineStore('session', () => {
    * Reads the saved node and display account, then asks the node. Never
    * rejects: a storage failure or an unreachable node ends in `anonymous`
    * with `lastError` (storage failures as kind `server`) and is not kept as
-   * the `init()` result. In bex mode without a saved node it asks nothing.
+   * the `init()` result; an `authenticated` session is then left as it is.
+   * In bex mode without a saved node it asks nothing. A run superseded by a
+   * later one applies nothing and settles with it. An answer for another
+   * speaker starts a new session generation.
    */
   async function load () {
     const started = epoch
+    const run = ++loads
     let saved = nodeUrl.value
     let display = null
     let payload = null
@@ -100,6 +112,11 @@ export const useSessionStore = defineStore('session', () => {
       failure = err
     }
     if (epoch !== started) return
+    if (run !== loads) return initializing
+    if (failure && failure.kind !== 'auth' && status.value === 'authenticated') {
+      initializing = null
+      return
+    }
     nodeUrl.value = saved
     lastError.value = null
     if (failure && failure.kind !== 'auth') {
@@ -108,6 +125,7 @@ export const useSessionStore = defineStore('session', () => {
       status.value = 'anonymous'
       lastError.value = { kind: failure.kind ?? 'server', message: failure.message }
     } else if (payload?.authenticated) {
+      if (speakerOf(payload) !== speakerOf(account.value)) bump()
       await apply(payload)
     } else {
       await clear()
@@ -122,6 +140,12 @@ export const useSessionStore = defineStore('session', () => {
   function init () {
     if (!initializing) initializing = load()
     return initializing
+  }
+
+  /** Asks the node again, whatever `init()` learned before. Never rejects. */
+  function revalidate () {
+    initializing = null
+    return init()
   }
 
   /**
@@ -144,7 +168,7 @@ export const useSessionStore = defineStore('session', () => {
             return null
           }
           // Another account signed in on this cookie: never retry the write under it.
-          if (payload.speaker?.speaker_id !== account.value?.speaker?.speaker_id) {
+          if (speakerOf(payload) !== speakerOf(account.value)) {
             bump()
             await apply(payload)
             return null
@@ -170,6 +194,7 @@ export const useSessionStore = defineStore('session', () => {
     const payload = await useRhizome().login(name, password)
     bump()
     await apply(payload)
+    announceSessionChange()
     return payload
   }
 
@@ -187,6 +212,7 @@ export const useSessionStore = defineStore('session', () => {
     }
     await clear()
     lastError.value = failure
+    announceSessionChange()
     // The saved feed page and draft belong to the account that just left; an expiry keeps them.
     await getKV().remove(KEYS.feedLastPage).catch(() => {})
     await getKV().remove(KEYS.draft).catch(() => {})
@@ -198,6 +224,7 @@ export const useSessionStore = defineStore('session', () => {
     csrfToken.value = null
     access.value = null
     status.value = 'anonymous'
+    announceSessionChange()
   }
 
   /**
@@ -239,6 +266,7 @@ export const useSessionStore = defineStore('session', () => {
     canStake,
     displayName,
     init,
+    revalidate,
     refreshCsrf,
     login,
     logout,
