@@ -1,9 +1,12 @@
 import { spawn } from 'node:child_process'
+import { rmSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { appendCapped, cleanEnv, guardCleanup } from './process-utils.js'
 
+// Playwright transpiles e2e files to CommonJS, which provides `__dirname`.
 const SEED = join(__dirname, 'seed.py')
 const HEALTH_TIMEOUT_MS = 60_000
 
@@ -23,23 +26,12 @@ export function freePort () {
   })
 }
 
-/**
- * The parent environment without anything Rhizome or a model provider would
- * read, so the node never sees the user's own configuration or keys.
- */
-function cleanEnv (home, extra = {}) {
-  const env = Object.fromEntries(
-    Object.entries(process.env).filter(([key]) => !/^(RHIZOME_|ANTHROPIC_|OPENAI_|UV_|VIRTUAL_ENV)/.test(key))
-  )
-  return { ...env, HOME: home, ...extra }
-}
-
 function run (command, args, options) {
   return new Promise((done, fail) => {
     const child = spawn(command, args, { ...options, stdio: ['ignore', 'pipe', 'pipe'] })
     let output = ''
-    child.stdout.on('data', (chunk) => (output += chunk))
-    child.stderr.on('data', (chunk) => (output += chunk))
+    child.stdout.on('data', (chunk) => (output = appendCapped(output, chunk)))
+    child.stderr.on('data', (chunk) => (output = appendCapped(output, chunk)))
     child.on('error', fail)
     child.on('exit', (code) => (code === 0 ? done(output) : fail(new Error(`${command} exited ${code}:\n${output}`))))
   })
@@ -89,11 +81,21 @@ export async function startNode ({ rhizomeDir = process.env.RHIZOME_DIR || '../r
     await killGroup(server)
     await rm(home, { recursive: true, force: true })
   }
+  // Until the node is healthy and handed to the caller, an interrupt or exit
+  // still kills the detached server and removes HOME.
+  const release = guardCleanup(() => {
+    if (server) {
+      try {
+        process.kill(-server.pid, 'SIGKILL')
+      } catch {}
+    }
+    rmSync(home, { recursive: true, force: true })
+  })
 
   try {
     await run(python, [SEED, ADMIN.login, ADMIN.password, MEMBER.login, MEMBER.password], {
       cwd: dir,
-      env: cleanEnv(home)
+      env: cleanEnv(process.env, home)
     })
 
     const port = await freePort()
@@ -103,7 +105,7 @@ export async function startNode ({ rhizomeDir = process.env.RHIZOME_DIR || '../r
       cwd: dir,
       detached: true,
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: cleanEnv(home, {
+      env: cleanEnv(process.env, home, {
         RHIZOME_ACCOUNTS_ENABLED: 'true',
         RHIZOME_NETWORK_PEER_ENABLED: 'false',
         RHIZOME_AUTOUPDATE: 'off',
@@ -113,13 +115,15 @@ export async function startNode ({ rhizomeDir = process.env.RHIZOME_DIR || '../r
         RHIZOME_LAUNCHER_PROTOCOL: '2'
       })
     })
-    server.stdout.on('data', (chunk) => (log += chunk))
-    server.stderr.on('data', (chunk) => (log += chunk))
+    server.stdout.on('data', (chunk) => (log = appendCapped(log, chunk)))
+    server.stderr.on('data', (chunk) => (log = appendCapped(log, chunk)))
     await waitForHealth(`${url}/api/health`, server, () => log)
 
     return { url, home, pid: server.pid, admin: { ...ADMIN }, member: { ...MEMBER }, stop }
   } catch (err) {
     await stop()
     throw err
+  } finally {
+    release()
   }
 }

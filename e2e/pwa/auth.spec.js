@@ -21,6 +21,7 @@ test('login, reload keeps the session, logout', async ({ page }) => {
 test('a wrong password shows an error and stays on login', async ({ page }) => {
   const { appUrl, member } = node()
   await page.goto(`${appUrl}/login`)
+  await expect(page.getByText('FourThought Jot')).toBeVisible()
   await page.locator('input[name="login_name"]').fill(member.login)
   await page.locator('input[name="password"]').fill('not-the-password')
   await page.getByRole('button', { name: 'Log In' }).click()

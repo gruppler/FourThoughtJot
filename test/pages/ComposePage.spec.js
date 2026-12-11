@@ -157,4 +157,12 @@ describe('ComposePage', () => {
     wrapper.findComponent(ThoughtComposer).vm.$emit('staked', { id: 4 })
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/'))
   })
+
+  it('returns the composer to single mode when the page is left', async () => {
+    const { router } = await mountCompose('/compose')
+    useComposerStore().mode = 'multi'
+    await router.push('/')
+    await flushPromises()
+    expect(useComposerStore().mode).toBe('single')
+  })
 })

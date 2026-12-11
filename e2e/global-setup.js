@@ -1,9 +1,12 @@
 import { spawn } from 'node:child_process'
-import { writeFile } from 'node:fs/promises'
+import { rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { freePort, killGroup, startNode } from './fixtures/rhizome-node.js'
+import { appendCapped, guardCleanup } from './fixtures/process-utils.js'
 import { NODE_FILE } from './node-file.js'
+import globalTeardown from './global-teardown.js'
 
+// Playwright transpiles e2e files to CommonJS, which provides `__dirname`.
 const ROOT = resolve(__dirname, '..')
 const VITE_TIMEOUT_MS = 180_000
 
@@ -21,14 +24,34 @@ async function waitForApp (url, child, log) {
 }
 
 /**
- * Starts the Rhizome node, then `quasar dev -m pwa` proxying to it, and writes
- * both (URLs, credentials, process ids, the node's temporary HOME) to
- * `e2e/.node.json` for the specs and for `global-teardown.js`.
+ * Starts the Rhizome node, then `quasar dev -m pwa` proxying to it. What is
+ * running is recorded in `e2e/.node.json` as soon as it exists (`url`,
+ * `home`, `pids.rhizome`, then `pids.vite`, then the app URL and accounts), so
+ * `global-teardown.js` can stop whatever was started. Until setup finishes, a
+ * SIGINT, SIGTERM or process exit kills both process groups and removes the
+ * node's temporary HOME. A record left by a run that ended without teardown
+ * (such as a runner killed outright) is torn down first.
  */
 export default async function globalSetup () {
+  await globalTeardown()
   const node = await startNode()
   process.env.RHIZOME_URL = node.url
+  const record = { url: node.url, home: node.home, pids: { rhizome: node.pid } }
+  const save = () => writeFileSync(NODE_FILE, JSON.stringify(record, null, 2))
+  save()
+
   let vite = null
+  const release = guardCleanup(() => {
+    for (const pid of [vite?.pid, node.pid]) {
+      if (!pid) continue
+      try {
+        process.kill(-pid, 'SIGKILL')
+      } catch {}
+    }
+    rmSync(node.home, { recursive: true, force: true })
+    rmSync(NODE_FILE, { force: true })
+  })
+
   try {
     const port = await freePort()
     const appUrl = `http://127.0.0.1:${port}`
@@ -40,21 +63,20 @@ export default async function globalSetup () {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env, RHIZOME_URL: node.url }
     })
-    vite.stdout.on('data', (chunk) => (log += chunk))
-    vite.stderr.on('data', (chunk) => (log += chunk))
+    record.pids.vite = vite.pid
+    save()
+    vite.stdout.on('data', (chunk) => (log = appendCapped(log, chunk)))
+    vite.stderr.on('data', (chunk) => (log = appendCapped(log, chunk)))
     await waitForApp(appUrl, vite, () => log)
 
-    await writeFile(NODE_FILE, JSON.stringify({
-      url: node.url,
-      appUrl,
-      admin: node.admin,
-      member: node.member,
-      home: node.home,
-      pids: { rhizome: node.pid, vite: vite.pid }
-    }, null, 2))
+    Object.assign(record, { appUrl, admin: node.admin, member: node.member })
+    save()
+    release()
   } catch (err) {
+    release()
     await killGroup(vite)
     await node.stop()
+    rmSync(NODE_FILE, { force: true })
     throw err
   }
 }

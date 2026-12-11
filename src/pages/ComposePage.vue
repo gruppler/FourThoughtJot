@@ -5,7 +5,7 @@
 </template>
 
 <script>
-import { defineComponent, onMounted } from "vue";
+import { defineComponent, onBeforeUnmount, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useComposerStore } from "stores/composer";
 import { parseReference } from "src/services/rhizome/stake.js";
@@ -60,6 +60,11 @@ export default defineComponent({
       if (reply !== null) composer.setReplyTarget({ id: reply });
       const rest = Object.fromEntries(Object.entries(query).filter(([key]) => !PREFILL_KEYS.includes(key)));
       await router.replace({ path: route.path, query: rest, hash: route.hash });
+    });
+
+    // A multi run cut short by leaving cannot switch modes itself.
+    onBeforeUnmount(() => {
+      composer.mode = "single";
     });
 
     // A multi run can report several stakes and a queue; the first navigates.

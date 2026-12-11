@@ -12,8 +12,16 @@ test.describe('Iris', () => {
     await byTest(page, 'thought').fill(unique('Regular walking improves long-term health'))
     const answer = page.waitForResponse((response) => response.url().includes('/api/fourthought/suggest'))
     await byTest(page, 'suggest').click()
-    expect((await answer).status()).toBeLessThan(400)
+    const response = await answer
+    expect(response.status(), await response.text()).toBeLessThan(400)
+    const suggestion = await response.json()
     await expect(byTest(page, 'form-error')).toHaveCount(0)
+    const typeLabel = suggestion.type[0].toUpperCase() + suggestion.type.slice(1)
+    await expect(byTest(page, 'type').getByRole('button', { name: typeLabel })).toHaveAttribute('aria-pressed', 'true')
+    if (suggestion.type !== 'question' && Number.isFinite(suggestion.verity)) {
+      await expect(byTest(page, 'verity')).toHaveAttribute('aria-valuenow', String(suggestion.verity))
+    }
+    await expect(byTest(page, 'valence')).toHaveAttribute('aria-valuenow', String(suggestion.valence))
   })
 
   test('distill splits text into rows', async ({ page }) => {
