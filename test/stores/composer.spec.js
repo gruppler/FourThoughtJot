@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { HttpResponse } from 'msw'
-import { server } from '../msw/server.js'
+import { NODE, server } from '../msw/server.js'
 import { rhizome, SINGLE_CLAIM_MESSAGE } from '../msw/handlers.js'
 import { atNodeOrigin, resetApp } from '../helpers/app.js'
 import { KEYS, getKV } from 'src/persistence/index.js'
@@ -28,9 +28,16 @@ const DEFAULTS = {
   iris_assessment_receipt: null
 }
 
-async function signedIn () {
+async function asAlice () {
   rhizome.signIn('alice')
   await useSessionStore().init()
+}
+
+/** A stored draft owned by alice on the fake node, unless `owner` says otherwise. */
+const own = (fields, owner = {}) => ({ speakerId: 'spk-alice', nodeUrl: NODE, ...owner, ...fields })
+
+async function signedIn () {
+  await asAlice()
   const composer = useComposerStore()
   await composer.load()
   return composer
@@ -64,7 +71,8 @@ describe('useComposerStore', () => {
     })
 
     it('merges valid stored fields and ignores invalid ones', async () => {
-      await getKV().set(KEYS.draft, {
+      await asAlice()
+      await getKV().set(KEYS.draft, own({
         thought: 'Saved thought.',
         type: 'oracle',
         domain: 'health',
@@ -75,7 +83,7 @@ describe('useComposerStore', () => {
         peer_id: 'rhizome:peer',
         references: [{ id: 4 }, { id: 'nope' }, null, { id: 'fourthought:stake:y' }],
         iris_assessment_receipt: 'r-1'
-      })
+      }))
       const composer = useComposerStore()
       await composer.load()
       expect(composer.draft).toEqual({
@@ -92,9 +100,10 @@ describe('useComposerStore', () => {
     })
 
     it('ignores wrong field types', async () => {
-      await getKV().set(KEYS.draft, {
+      await asAlice()
+      await getKV().set(KEYS.draft, own({
         thought: 5, verity: 'high', reply_to: 0, peer_id: '', references: 'x', iris_assessment_receipt: 3
-      })
+      }))
       const composer = useComposerStore()
       await composer.load()
       expect(composer.draft).toEqual(DEFAULTS)
@@ -102,13 +111,42 @@ describe('useComposerStore', () => {
     })
 
     it('ignores a stored value that is not an object', async () => {
+      await asAlice()
       await getKV().set(KEYS.draft, 'junk')
       const composer = useComposerStore()
       await composer.load()
       expect(composer.draft).toEqual(DEFAULTS)
     })
 
+    it('ignores a stored draft owned by another speaker or node, or by nobody', async () => {
+      await asAlice()
+      for (const stored of [
+        own({ thought: 'Reader\'s.' }, { speakerId: 'spk-reader' }),
+        own({ thought: 'Other node.' }, { nodeUrl: 'https://other.test' }),
+        { thought: 'Nobody\'s.', reply_to: 2 }
+      ]) {
+        setActivePinia(createPinia())
+        await getKV().set(KEYS.draft, stored)
+        const composer = useComposerStore()
+        await useSessionStore().init()
+        await composer.load()
+        expect(composer.draft).toEqual(DEFAULTS)
+        expect(composer.replyTarget).toBeNull()
+      }
+    })
+
+    it('reads the stored draft again once a speaker is known', async () => {
+      await getKV().set(KEYS.draft, own({ thought: 'Mine.' }))
+      const composer = useComposerStore()
+      await composer.load()
+      expect(composer.draft).toEqual(DEFAULTS)
+      await asAlice()
+      await composer.load()
+      expect(composer.draft.thought).toBe('Mine.')
+    })
+
     it('is single-flight', async () => {
+      await asAlice()
       const get = vi.spyOn(getKV(), 'get')
       const composer = useComposerStore()
       await Promise.all([composer.load(), composer.load()])
@@ -117,6 +155,7 @@ describe('useComposerStore', () => {
     })
 
     it('keeps defaults and tries again after a storage failure', async () => {
+      await asAlice()
       const composer = useComposerStore()
       const kv = getKV()
       const original = kv.get.bind(kv)
@@ -125,13 +164,14 @@ describe('useComposerStore', () => {
       await composer.load()
       expect(composer.draft).toEqual(DEFAULTS)
       get.mockRestore()
-      await getKV().set(KEYS.draft, { thought: 'Later.' })
+      await getKV().set(KEYS.draft, own({ thought: 'Later.' }))
       await composer.load()
       expect(composer.draft.thought).toBe('Later.')
     })
 
     it('keeps fields changed before load() is called', async () => {
-      await getKV().set(KEYS.draft, { thought: 'Stored.', valence: 0.5 })
+      await asAlice()
+      await getKV().set(KEYS.draft, own({ thought: 'Stored.', valence: 0.5 }))
       const composer = useComposerStore()
       composer.setReplyTarget({ id: 7, thought: 'Parent.' })
       await composer.load()
@@ -140,7 +180,8 @@ describe('useComposerStore', () => {
     })
 
     it('keeps fields changed while the read is out', async () => {
-      await getKV().set(KEYS.draft, { thought: 'Stored.', valence: 0.5 })
+      await asAlice()
+      await getKV().set(KEYS.draft, own({ thought: 'Stored.', valence: 0.5 }))
       const composer = useComposerStore()
       const loading = composer.load()
       composer.update({ thought: 'Typed.' })
@@ -150,9 +191,8 @@ describe('useComposerStore', () => {
   })
 
   describe('update', () => {
-    it('applies at once and persists a plain object after 500 ms', async () => {
-      const composer = useComposerStore()
-      await composer.load()
+    it('applies at once and persists a plain object with its owner after 500 ms', async () => {
+      const composer = await signedIn()
       persistTimers()
       composer.update({ thought: 'A' })
       composer.update({ thought: 'AB', references: [{ id: 1 }] })
@@ -162,13 +202,12 @@ describe('useComposerStore', () => {
       await vi.advanceTimersByTimeAsync(1)
       await vi.waitFor(async () => {
         const { iris_assessment_receipt: _r, ...stored } = DEFAULTS
-        expect(await getKV().get(KEYS.draft)).toEqual({ ...stored, thought: 'AB', references: [{ id: 1 }] })
+        expect(await getKV().get(KEYS.draft)).toEqual(own({ ...stored, thought: 'AB', references: [{ id: 1 }] }))
       })
     })
 
     it('never persists the receipt', async () => {
-      const composer = useComposerStore()
-      await composer.load()
+      const composer = await signedIn()
       persistTimers()
       composer.update({ thought: 'A', iris_assessment_receipt: 'r' })
       await vi.advanceTimersByTimeAsync(500)
@@ -178,8 +217,7 @@ describe('useComposerStore', () => {
     })
 
     it('writes nothing after cancelPersist or reset', async () => {
-      const composer = useComposerStore()
-      await composer.load()
+      const composer = await signedIn()
       const set = vi.spyOn(getKV(), 'set')
       persistTimers()
       composer.update({ thought: 'A' })
@@ -191,9 +229,23 @@ describe('useComposerStore', () => {
       expect(set).not.toHaveBeenCalled()
     })
 
+    it('writes nothing once the session belongs to another account or to nobody', async () => {
+      const composer = await signedIn()
+      const session = useSessionStore()
+      persistTimers()
+      composer.update({ thought: 'Alice\'s.' })
+      await session.logout()
+      await vi.advanceTimersByTimeAsync(500)
+      expect(await getKV().get(KEYS.draft)).toBeUndefined()
+      await session.login('alice', 'correct horse battery')
+      composer.update({ thought: 'Alice\'s again.' })
+      await session.login('reader', 'fictional reader password')
+      await vi.advanceTimersByTimeAsync(500)
+      expect(await getKV().get(KEYS.draft)).toBeUndefined()
+    })
+
     it('ignores a storage failure', async () => {
-      const composer = useComposerStore()
-      await composer.load()
+      const composer = await signedIn()
       const set = vi.spyOn(getKV(), 'set').mockRejectedValue(new Error('full'))
       persistTimers()
       composer.update({ thought: 'A' })
@@ -280,6 +332,101 @@ describe('useComposerStore', () => {
       const composer = useComposerStore()
       vi.spyOn(getKV(), 'remove').mockRejectedValue(new Error('x'))
       await expect(composer.reset()).resolves.toBeUndefined()
+    })
+  })
+
+  describe('forgetAccount', () => {
+    it('clears everything held in memory and keeps the stored draft', async () => {
+      const composer = await signedIn()
+      await composer.distill('One. Two.')
+      composer.setReplyTarget({ id: 1, thought: 'Private parent.', username: 'Alice' })
+      composer.addReference({ id: 2, preview: 'Referenced text.' })
+      composer.fieldErrors = { form: 'x' }
+      await getKV().set(KEYS.draft, own({ thought: 'Stored.' }))
+      persistTimers()
+      composer.update({ thought: 'Pending.', iris_assessment_receipt: 'r' })
+      composer.forgetAccount()
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(composer.draft).toEqual(DEFAULTS)
+      expect(composer.replyTarget).toBeNull()
+      expect(composer.multi).toEqual([])
+      expect(composer.mode).toBe('single')
+      expect(composer.fieldErrors).toEqual({})
+      expect(await getKV().get(KEYS.draft)).toEqual(own({ thought: 'Stored.' }))
+    })
+
+    it('makes the next load read the stored draft again', async () => {
+      const composer = await signedIn()
+      await getKV().set(KEYS.draft, own({ thought: 'Stored.' }))
+      composer.forgetAccount()
+      await composer.load()
+      expect(composer.draft.thought).toBe('Stored.')
+    })
+
+    it('drops a suggestion asked for before it', async () => {
+      const composer = await signedIn()
+      let answer
+      vi.spyOn(useRhizome(), 'suggest').mockImplementation(() => new Promise((resolve) => { answer = resolve }))
+      const pending = composer.suggest()
+      composer.forgetAccount()
+      answer({ type: 'question', verity: 0.9 })
+      await pending
+      expect(composer.draft).toEqual(DEFAULTS)
+    })
+
+    it('drops a distillation asked for before it', async () => {
+      const composer = await signedIn()
+      let answer
+      vi.spyOn(useRhizome(), 'distill').mockImplementation(() => new Promise((resolve) => { answer = resolve }))
+      const pending = composer.distill('Private text.')
+      composer.forgetAccount()
+      answer({ thoughts: [{ thought: 'Private text.' }] })
+      await pending
+      expect(composer.multi).toEqual([])
+      expect(composer.mode).toBe('single')
+    })
+
+    it('never queues a stake that failed after it, nor shows its error', async () => {
+      const composer = await signedIn()
+      composer.update({ thought: 'Alice\'s.' })
+      vi.spyOn(useRhizome(), 'stake').mockImplementation(async () => {
+        composer.forgetAccount()
+        throw new RhizomeError('network', { message: 'offline' })
+      })
+      expect(await composer.stakeOne()).toBeNull()
+      expect(composer.fieldErrors).toEqual({})
+      expect(composer.staking).toBe(false)
+      expect(useOutboxStore().items).toEqual([])
+    })
+
+    it('stops a multi stake: no later row is staked or queued', async () => {
+      const composer = await signedIn()
+      await composer.distill('One. Two. Three.')
+      const stake = vi.spyOn(useRhizome(), 'stake').mockImplementation(async (payload) => {
+        if (payload.thought === 'Two.') {
+          composer.forgetAccount()
+          throw new RhizomeError('network', { message: 'offline' })
+        }
+        return { id: 9, thought: payload.thought }
+      })
+      const result = await composer.stakeMulti()
+      expect(result).toEqual({ staked: [{ id: 9, thought: 'One.' }], queued: 0, failed: null })
+      expect(stake).toHaveBeenCalledTimes(2)
+      expect(composer.multi).toEqual([])
+      expect(composer.staking).toBe(false)
+      expect(useOutboxStore().items).toEqual([])
+    })
+
+    it('stops a multi stake after a row that landed', async () => {
+      const composer = await signedIn()
+      await composer.distill('One. Two.')
+      const stake = vi.spyOn(useRhizome(), 'stake').mockImplementation(async (payload) => {
+        composer.forgetAccount()
+        return { id: 9, thought: payload.thought }
+      })
+      const result = await composer.stakeMulti()
+      expect(result).toEqual({ staked: [{ id: 9, thought: 'One.' }], queued: 0, failed: null })
+      expect(stake).toHaveBeenCalledTimes(1)
     })
   })
 

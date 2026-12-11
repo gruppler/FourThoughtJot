@@ -2,27 +2,47 @@ import { watch } from 'vue'
 import { useSessionStore } from 'src/stores/session.js'
 import { useFeedStore } from 'src/stores/feed.js'
 import { useThreadStore } from 'src/stores/thread.js'
+import { useComposerStore } from 'src/stores/composer.js'
 
 /**
  * Resets the account-scoped stores (the feed and the open thread) whenever
  * the session leaves `authenticated`, the signed-in speaker changes, or the
  * home node changes, so nothing loaded for one account is shown to the next.
+ *
+ * The composer keeps its draft through a session that ends and comes back
+ * for the same speaker on the same node. It forgets it when a speaker other
+ * than the last one seen signs in, or the node moves from one to another;
+ * learning the first speaker or node is no change.
+ *
  * Returns the function that stops watching.
  */
 export function resetOnSessionChange () {
   const session = useSessionStore()
   const feed = useFeedStore()
   const thread = useThreadStore()
+  const composer = useComposerStore()
   const reset = () => {
     feed.reset()
     thread.reset()
   }
+  let speaker = session.account?.speaker?.speaker_id ?? null
+  let node = session.nodeUrl ?? null
   const stops = [
     watch(() => session.status, (status, previous) => {
       if (previous === 'authenticated' && status !== 'authenticated') reset()
     }, { flush: 'sync' }),
-    watch(() => session.account?.speaker?.speaker_id, reset, { flush: 'sync' }),
-    watch(() => session.nodeUrl, reset, { flush: 'sync' })
+    watch(() => session.account?.speaker?.speaker_id, (id) => {
+      reset()
+      if (!id) return
+      if (speaker && id !== speaker) composer.forgetAccount()
+      speaker = id
+    }, { flush: 'sync' }),
+    watch(() => session.nodeUrl, (url) => {
+      reset()
+      if (!url) return
+      if (node && url !== node) composer.forgetAccount()
+      node = url
+    }, { flush: 'sync' })
   ]
   return () => stops.forEach((stop) => stop())
 }

@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, resetApp } from '../helpers/app.js'
+import { KEYS, getKV } from 'src/persistence/index.js'
 import { useSessionStore } from 'src/stores/session.js'
+import { useComposerStore } from 'src/stores/composer.js'
 import { useFeedStore } from 'src/stores/feed.js'
 import { useThreadStore } from 'src/stores/thread.js'
 import { resetOnSessionChange } from 'src/stores/reset-on-session.js'
@@ -76,6 +80,95 @@ describe('resetOnSessionChange', () => {
     const { session, reset } = await loadedFeed()
     await session.refreshCsrf()
     expect(reset).not.toHaveBeenCalled()
+  })
+
+  describe('composer', () => {
+    const ALICE = ['alice', 'correct horse battery']
+    const READER = ['reader', 'fictional reader password']
+
+    /** Alice signed in, with a saved reply draft quoting her private parent thought. */
+    async function aliceDrafting () {
+      const session = useSessionStore()
+      await session.login(...ALICE)
+      stop = resetOnSessionChange()
+      const composer = useComposerStore()
+      await composer.load()
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      composer.setReplyTarget({ id: 1, thought: 'Private parent.', username: 'Alice' })
+      composer.update({ thought: 'Half-written reply.', references: [{ id: 2, preview: 'Quoted.' }] })
+      await vi.advanceTimersByTimeAsync(500)
+      vi.useRealTimers()
+      await vi.waitFor(async () => expect((await getKV().get(KEYS.draft))?.thought).toBe('Half-written reply.'))
+      return { session, composer }
+    }
+
+    async function reloaded () {
+      setActivePinia(createPinia())
+      await useSessionStore().init()
+      const composer = useComposerStore()
+      await composer.load()
+      return composer
+    }
+
+    it('is emptied when another account signs in after a logout, also after a reload', async () => {
+      const { session, composer } = await aliceDrafting()
+      await composer.distill('One. Two.')
+      await session.logout()
+      await session.login(...READER)
+      expect(composer.draft.thought).toBe('')
+      expect(composer.draft.reply_to).toBeNull()
+      expect(composer.draft.references).toEqual([])
+      expect(composer.replyTarget).toBeNull()
+      expect(composer.multi).toEqual([])
+      expect(composer.mode).toBe('single')
+      const fresh = await reloaded()
+      expect(fresh.draft.thought).toBe('')
+      expect(fresh.replyTarget).toBeNull()
+    })
+
+    it('is emptied when another account signs in without a logout', async () => {
+      const { session, composer } = await aliceDrafting()
+      await session.login(...READER)
+      expect(composer.draft.thought).toBe('')
+      expect(composer.replyTarget).toBeNull()
+      expect((await reloaded()).draft.thought).toBe('')
+    })
+
+    it('Review Focus 1: is kept through an expiry and a re-login by the same user', async () => {
+      const { session, composer } = await aliceDrafting()
+      session.expire()
+      rhizome.state.session = null
+      await session.login(...ALICE)
+      expect(composer.draft.thought).toBe('Half-written reply.')
+      expect(composer.replyTarget).toMatchObject({ id: 1, thought: 'Private parent.' })
+      const fresh = await reloaded()
+      expect(fresh.draft).toMatchObject({ thought: 'Half-written reply.', reply_to: 1 })
+    })
+
+    it('is kept when the session is learned at start', async () => {
+      await getKV().set(KEYS.draft, { speakerId: 'spk-alice', nodeUrl: useSessionStore().nodeUrl, thought: 'Kept.' })
+      rhizome.signIn('alice')
+      stop = resetOnSessionChange()
+      const composer = useComposerStore()
+      const forget = vi.spyOn(composer, 'forgetAccount')
+      await useSessionStore().init()
+      await composer.load()
+      expect(forget).not.toHaveBeenCalled()
+      expect(composer.draft.thought).toBe('Kept.')
+    })
+
+    it('is emptied when the home node changes, but not when it is first learned', async () => {
+      const session = useSessionStore()
+      session.nodeUrl = null
+      stop = resetOnSessionChange()
+      const forget = vi.spyOn(useComposerStore(), 'forgetAccount')
+      session.nodeUrl = 'https://one.test'
+      session.nodeUrl = null
+      session.nodeUrl = 'https://one.test'
+      expect(forget).not.toHaveBeenCalled()
+      session.nodeUrl = 'https://two.test'
+      expect(forget).toHaveBeenCalledTimes(1)
+    })
   })
 
   it('stops watching', async () => {

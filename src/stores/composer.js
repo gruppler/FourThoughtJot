@@ -13,12 +13,20 @@ const PERSIST_MS = 500
 /**
  * The thought being written, persisted (debounced) under `KEYS.draft`, plus
  * the rows of a multi-thought stake. The IRIS receipt stays in memory only.
+ *
+ * The stored draft carries its owner (`speakerId`, `nodeUrl`): it is written
+ * only while the session that edited it is current, and read only for that
+ * owner. `forgetAccount()` drops what memory holds for the previous account,
+ * along with the answers of requests it started.
+ *
  * Stake failures land in `fieldErrors`:
  * validation messages on `thought`, everything else on `form`. A stake that
  * fails on the network goes to the outbox instead.
  */
 export const useComposerStore = defineStore('composer', () => {
   const settings = useSettingsStore()
+  // This app's session, not whichever Pinia is active when an action resumes.
+  const session = useSessionStore()
 
   const defaults = () => ({
     thought: '',
@@ -45,18 +53,30 @@ export const useComposerStore = defineStore('composer', () => {
   let loading = null
   let timer = null
   let nextKey = 1
+  // Bumped by `forgetAccount()`; a request started before the bump is dropped.
+  let generation = 0
   // Fields set before the stored draft is applied; the stored values are older.
   const dirty = new Set()
 
+  const owner = () => ({ speakerId: session.account?.speaker?.speaker_id ?? null, nodeUrl: session.nodeUrl })
+
+  function ownedByCurrent (saved) {
+    const { speakerId, nodeUrl } = owner()
+    return Boolean(speakerId) && saved?.speakerId === speakerId && saved.nodeUrl === nodeUrl
+  }
+
   function persist () {
     clearTimeout(timer)
+    const edited = owner()
     timer = setTimeout(() => {
       timer = null
+      if (!ownedByCurrent(edited)) return
       const { iris_assessment_receipt: _receipt, ...stored } = JSON.parse(JSON.stringify(draft.value))
-      getKV().set(KEYS.draft, stored).catch(() => {})
+      getKV().set(KEYS.draft, { ...edited, ...stored }).catch(() => {})
     }, PERSIST_MS)
   }
 
+  // A read without a known speaker applies the defaults only and is not kept.
   async function read () {
     await settings.load()
     let saved
@@ -67,19 +87,23 @@ export const useComposerStore = defineStore('composer', () => {
     }
     const next = defaults()
     for (const key of dirty) next[key] = draft.value[key]
-    if (saved && typeof saved === 'object') {
+    if (ownedByCurrent(saved)) {
       for (const [key, valid] of Object.entries(DRAFT_FIELDS)) {
         if (!dirty.has(key) && valid(saved[key])) next[key] = saved[key]
       }
       next.references = next.references.filter((r) => r && isThoughtId(r.id))
     }
     draft.value = next
+    if (!owner().speakerId) return false
     dirty.clear()
     if (next.reply_to !== null && !replyTarget.value) replyTarget.value = { id: next.reply_to, thought: '', speaker: '' }
     return true
   }
 
-  /** Reads the stored draft once; a read that failed is not kept, and never rejects. */
+  /**
+   * Reads the stored draft once, applying it only for its owner; a read that
+   * failed or had no speaker to match is not kept. Never rejects.
+   */
   function load () {
     if (!loading) {
       loading = read().then((ok) => {
@@ -119,6 +143,23 @@ export const useComposerStore = defineStore('composer', () => {
     await getKV().remove(KEYS.draft).catch(() => {})
   }
 
+  /**
+   * Restores the defaults in memory, empties the multi rows, drops a pending
+   * save and the answers of requests still out, and makes the next `load()`
+   * read again. The stored draft is left for its owner.
+   */
+  function forgetAccount () {
+    cancelPersist()
+    generation++
+    loading = null
+    dirty.clear()
+    draft.value = defaults()
+    replyTarget.value = null
+    mode.value = 'single'
+    multi.value = []
+    fieldErrors.value = {}
+  }
+
   function setReplyTarget (entry) {
     update({ reply_to: entry?.id ?? null, peer_id: entry?.remote ? entry.peer_id ?? null : null })
     replyTarget.value = entry
@@ -140,11 +181,12 @@ export const useComposerStore = defineStore('composer', () => {
     if (suggesting.value) return
     suggesting.value = true
     fieldErrors.value = {}
+    const started = generation
     const { thought, tier, type } = draft.value
     try {
       const s = await useRhizome().suggest({ thought, tier, provided_type: type })
       // A suggestion describes the text it was asked about.
-      if (draft.value.thought !== thought) return
+      if (started !== generation || draft.value.thought !== thought) return
       const patch = {}
       if (ALLOWED_TYPES.includes(s.type)) patch.type = s.type
       if (normalizeDomain(s.domain, null)) patch.domain = normalizeDomain(s.domain)
@@ -178,8 +220,10 @@ export const useComposerStore = defineStore('composer', () => {
     if (distilling.value) return
     distilling.value = true
     fieldErrors.value = {}
+    const started = generation
     try {
       const { thoughts } = await useRhizome().distill({ text, tier: draft.value.tier })
+      if (started !== generation) return
       multi.value = thoughts.map(row)
       mode.value = 'multi'
     } catch (err) {
@@ -209,7 +253,7 @@ export const useComposerStore = defineStore('composer', () => {
   }
 
   function expireOnAuth (err) {
-    if (err.kind === 'auth') useSessionStore().expire()
+    if (err.kind === 'auth') session.expire()
   }
 
   /**
@@ -234,18 +278,21 @@ export const useComposerStore = defineStore('composer', () => {
   /**
    * Stakes `target` (the draft by default). Resolves the entry; `{ queued:
    * true }` when it went to the outbox, which resets the draft like a stake;
-   * or null when it was not staked.
+   * or null when it was not staked. A failure after `forgetAccount()` is
+   * neither queued nor shown.
    */
   async function stakeOne (target = draft.value) {
     if (staking.value) return null
     staking.value = true
     fieldErrors.value = {}
+    const started = generation
     const payload = stakePayload(target)
     try {
       const entry = await useRhizome().stake(payload)
       if (target === draft.value) await reset()
       return entry
     } catch (err) {
+      if (started !== generation) return null
       if (await handleStakeError(err, target, payload)) {
         if (target === draft.value) await reset()
         return { queued: true }
@@ -259,7 +306,8 @@ export const useComposerStore = defineStore('composer', () => {
 
   /**
    * Stakes the rows in order, removing each one staked or queued in the
-   * outbox. The first other failure stops the run and stays, marked.
+   * outbox. The first other failure stops the run and stays, marked;
+   * `forgetAccount()` stops it with nothing more staked or queued.
    * Resolves `{ staked, queued, failed }`. `mode` is left as it is: the
    * multi editor reports the run first, which it cannot do once unmounted.
    */
@@ -269,12 +317,15 @@ export const useComposerStore = defineStore('composer', () => {
     if (staking.value) return { staked, queued, failed: null }
     staking.value = true
     fieldErrors.value = {}
+    const started = generation
     try {
       for (const current of [...multi.value]) {
+        if (started !== generation) break
         const payload = stakePayload(current)
         try {
           staked.push(await useRhizome().stake(payload))
         } catch (err) {
+          if (started !== generation) break
           if (!(await handleStakeError(err, current, payload))) {
             current.error = err.message
             return { staked, queued, failed: current }
@@ -302,6 +353,7 @@ export const useComposerStore = defineStore('composer', () => {
     update,
     cancelPersist,
     reset,
+    forgetAccount,
     setReplyTarget,
     addReference,
     removeReference,

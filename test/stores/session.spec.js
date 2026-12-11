@@ -304,6 +304,14 @@ describe('session store', () => {
       expect(await getKV().get(KEYS.feedLastPage)).toBeUndefined()
     })
 
+    it('removes the saved draft', async () => {
+      const session = useSessionStore()
+      await session.login(...ALICE)
+      await getKV().set(KEYS.draft, { speakerId: 'spk-alice', nodeUrl: NODE, thought: 'unsent' })
+      await session.logout()
+      expect(await getKV().get(KEYS.draft)).toBeUndefined()
+    })
+
     it('logs out when the saved feed page cannot be removed', async () => {
       const session = useSessionStore()
       await session.login(...ALICE)

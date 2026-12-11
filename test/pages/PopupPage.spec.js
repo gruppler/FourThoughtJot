@@ -64,7 +64,7 @@ describe('PopupPage', () => {
   })
 
   it('never overwrites an unsent draft', async () => {
-    fake.state.storage[KEYS.draft] = { thought: 'Unsent.' }
+    fake.state.storage[KEYS.draft] = { speakerId: 'spk-alice', nodeUrl: NODE, thought: 'Unsent.' }
     prefill({ text: 'New selection.', url: '', title: '' })
     const wrapper = await mountPopup()
     expect(useComposerStore().draft.thought).toBe('Unsent.')

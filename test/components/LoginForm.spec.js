@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
 import { HttpResponse } from 'msw'
-import { server } from '../msw/server.js'
+import { NODE, server } from '../msw/server.js'
 import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, plugins, resetApp } from '../helpers/app.js'
 import { KEYS, getKV } from 'src/persistence/index.js'
@@ -142,7 +142,7 @@ describe('LoginForm', () => {
   })
 
   it('keeps the draft through an auth error, expiry and login (Review Focus 1)', async () => {
-    const draft = { thought: 'Half-written claim', tier: 'local' }
+    const draft = { speakerId: 'spk-alice', nodeUrl: NODE, thought: 'Half-written claim', tier: 'local' }
     await getKV().set(KEYS.draft, draft)
     rhizome.signIn('alice')
     const session = useSessionStore()
