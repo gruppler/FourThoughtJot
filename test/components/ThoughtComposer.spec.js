@@ -59,21 +59,21 @@ describe('ThoughtComposer', () => {
       thought: 'The dam held.', type: 'prediction', tier: 'global', domain: 'health', verity: 0.9, valence: -0.4
     })
     expect(toggle(wrapper, 'tier').props('options').map((o) => o.value)).toEqual(['private', 'local', 'global'])
-    expect(find(wrapper, 'verity-value').text()).toBe('Probably True · 90%')
-    expect(find(wrapper, 'valence-value').text()).toBe('Somewhat Bad · -0.40')
+    expect(find(wrapper, 'verity-value').text()).toBe('Probably True (90%)')
+    expect(find(wrapper, 'valence-value').text()).toBe('Somewhat Bad (-0.40)')
   })
 
   it('labels the sliders from the label scheme, with the number', async () => {
     const wrapper = await mountComposer()
-    expect(find(wrapper, 'verity-value').text()).toBe('Uncertain · 50%')
-    expect(find(wrapper, 'valence-value').text()).toBe('Neutral · +0.00')
+    expect(find(wrapper, 'verity-value').text()).toBe('Uncertain (50%)')
+    expect(find(wrapper, 'valence-value').text()).toBe('Neutral (+0.00)')
     useComposerStore().update({ verity: 0.07, valence: 0.52 })
     await flushPromises()
-    expect(find(wrapper, 'verity-value').text()).toBe('Certainly False · 7%')
-    expect(find(wrapper, 'valence-value').text()).toBe('Good · +0.52')
+    expect(find(wrapper, 'verity-value').text()).toBe('Certainly False (7%)')
+    expect(find(wrapper, 'valence-value').text()).toBe('Good (+0.52)')
     useComposerStore().update({ valence: -0.004 })
     await flushPromises()
-    expect(find(wrapper, 'valence-value').text()).toBe('Neutral · +0.00')
+    expect(find(wrapper, 'valence-value').text()).toBe('Neutral (+0.00)')
   })
 
   it('keeps the number on the dimmed verity pill of a question', async () => {
@@ -81,7 +81,7 @@ describe('ThoughtComposer', () => {
     useComposerStore().update({ type: 'question', verity: 0.8 })
     await flushPromises()
     expect(find(wrapper, 'verity-block').classes()).toContain('thought-slider--disabled')
-    expect(find(wrapper, 'verity-value').text()).toBe('Probably True · 80%')
+    expect(find(wrapper, 'verity-value').text()).toBe('Probably True (80%)')
   })
 
   it('names each slider and the ends of its range around it', async () => {

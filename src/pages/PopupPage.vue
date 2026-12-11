@@ -22,7 +22,7 @@
         flat
         round
         dense
-        color="primary"
+        :color="colors.color"
         icon="open_external"
         :href="`${session.nodeUrl}/compose`"
         target="_blank"
@@ -58,6 +58,7 @@ import { useSessionStore } from "stores/session";
 import { KEYS, getKV } from "src/persistence/index.js";
 import { appendWebUrl, isWebUrl } from "src/composables/compose-dialog.js";
 import ThoughtComposer from "components/ThoughtComposer.vue";
+import { typeColor } from "src/utils/type-color.js";
 
 const CLOSE_MS = 1500;
 
@@ -83,6 +84,7 @@ export default defineComponent({
     // The URL counts as added only as a whole whitespace-separated token.
     const linked = computed(() => composer.draft.thought.split(/\s+/).includes(pageLink.value));
     const success = ref(false);
+    const colors = computed(() => typeColor(composer.draft.type));
     let closeTimer;
 
     async function prefill() {
@@ -124,7 +126,7 @@ export default defineComponent({
     const openOptions = () => webext().runtime.openOptionsPage();
     const addPageLink = () => appendWebUrl(composer, pageLink.value);
 
-    return { t, session, composer, pageLink, linked, success, staked, queued, openOptions, addPageLink };
+    return { t, session, composer, colors, pageLink, linked, success, staked, queued, openOptions, addPageLink };
   },
 });
 </script>

@@ -55,7 +55,7 @@ function signed(value) {
 
 /**
  * The verity and valence sliders in the colour of `type`. Each has its name
- * and current label and number ("Uncertain · 50%", "Neutral · +0.00") above
+ * and current label and number ("Uncertain (50%)", "Neutral (+0.00)") above
  * the track and the ends of its range below it.
  * Right-clicking a slider resets it to its default (verity 0.5, valence 0);
  * a disabled verity slider stays put.
@@ -86,7 +86,7 @@ export default defineComponent({
         min: 0,
         max: 1,
         disable: props.disableVerity,
-        label: `${t(`labels.verity.${Math.round(props.verity * STEPS)}`)} · ${Math.round(props.verity * 100)}%`,
+        label: `${t(`labels.verity.${Math.round(props.verity * STEPS)}`)} (${Math.round(props.verity * 100)}%)`,
         low: t("False"),
         high: t("True"),
         reset: resetVerity,
@@ -98,7 +98,7 @@ export default defineComponent({
         min: -1,
         max: 1,
         disable: false,
-        label: `${t(`labels.valence.${Math.round(((props.valence + 1) / 2) * STEPS)}`)} · ${signed(props.valence)}`,
+        label: `${t(`labels.valence.${Math.round(((props.valence + 1) / 2) * STEPS)}`)} (${signed(props.valence)})`,
         low: t("Harmful"),
         high: t("Aligned"),
         reset: () => emit("update:valence", 0),

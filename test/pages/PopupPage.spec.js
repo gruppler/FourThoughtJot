@@ -176,6 +176,18 @@ describe('PopupPage', () => {
     expect(await tooltip(link)).toBe('Open Jot')
   })
 
+  it('colours the Open Jot icon with the selected type', async () => {
+    const wrapper = await mountPopup()
+    const button = () => wrapper.findAllComponents(QBtn).find((b) => b.attributes('data-test') === 'open-jot')
+    const composer = useComposerStore()
+    for (const type of ['statement', 'reflection', 'prediction', 'question']) {
+      composer.update({ type })
+      await flushPromises()
+      expect(button().props('color')).toBe(type)
+      expect(button().classes()).toContain(`text-${type}`)
+    }
+  })
+
   it('asks a logged-out user to log in from Options, through chrome in Chromium', async () => {
     delete globalThis.browser
     const wrapper = await mountPopup({ login: null })
