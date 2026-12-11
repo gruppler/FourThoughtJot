@@ -34,7 +34,7 @@ const mountCard = (fields = {}, props = {}) =>
 
 const find = (wrapper, name) => wrapper.find(`[data-test="${name}"]`)
 const label = (wrapper, name) => find(wrapper, name).attributes('aria-label')
-const meter = (wrapper, name) => find(wrapper, name).find('.thought-card__fill').attributes('style') ?? ''
+const meter = (wrapper, name) => find(wrapper, name).find('.score-meter__fill').attributes('style') ?? ''
 
 /** The text of the tooltip inside `el`, once shown. */
 async function tooltip (el) {
@@ -98,8 +98,8 @@ describe('ThoughtCard', () => {
     expect(badge.find(`.${ICONS[type]}`).exists()).toBe(true)
     expect(badge.classes()).toEqual(expect.arrayContaining([`bg-${type}`, `text-on-${type}`]))
     expect(wrapper.find('.thought-card').classes()).toContain(`thought-card--${type}`)
-    expect(find(wrapper, 'verity').find('.thought-card__fill').classes()).toContain(`bg-${type}`)
-    expect(find(wrapper, 'valence').find('.thought-card__fill').classes()).toContain(`bg-${type}`)
+    expect(find(wrapper, 'verity').find('.score-meter__fill').classes()).toContain(`bg-${type}`)
+    expect(find(wrapper, 'valence').find('.score-meter__fill').classes()).toContain(`bg-${type}`)
   })
 
   it('shows an unknown type by name in the primary colour', () => {

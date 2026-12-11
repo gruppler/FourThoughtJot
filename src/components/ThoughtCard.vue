@@ -69,20 +69,15 @@
       >
         <q-tooltip>{{ tierTip }}</q-tooltip>
       </q-icon>
-      <span
+      <score-meter
         v-for="score in scores"
         :key="score.name"
         :data-test="score.name"
-        class="thought-card__score row items-center no-wrap"
-        role="img"
-        :aria-label="score.tip"
-      >
-        <span class="thought-card__muted" aria-hidden="true">{{ score.symbol }}</span>
-        <span class="thought-card__meter" aria-hidden="true">
-          <span class="thought-card__fill" :class="`bg-${colors.color}`" :style="{ width: score.fill }" />
-        </span>
-        <q-tooltip>{{ score.tip }}</q-tooltip>
-      </span>
+        :symbol="score.symbol"
+        :tip="score.tip"
+        :fill="score.fill"
+        :color="colors.color"
+      />
       <q-space />
       <span data-test="replies" class="thought-card__muted row items-center no-wrap" role="img" :aria-label="repliesTip">
         <q-icon :name="icons.replies" size="16px" class="q-mr-xs" />{{ replies }}
@@ -123,6 +118,7 @@ import { useI18n } from "vue-i18n";
 import { ALLOWED_DOMAINS, ALLOWED_TIERS, ALLOWED_TYPES } from "src/constants/fourthought.js";
 import { relativeTime } from "src/utils/relative-time.js";
 import { typeColor } from "src/utils/type-color.js";
+import ScoreMeter from "components/ScoreMeter.vue";
 import ICONS from "src/icons.js";
 
 const KNOWN = new Set([...ALLOWED_TYPES, ...ALLOWED_DOMAINS, ...ALLOWED_TIERS]);
@@ -142,6 +138,7 @@ const percent = (fraction) => `${Math.round(fraction * 1000) / 10}%`;
  */
 export default defineComponent({
   name: "ThoughtCard",
+  components: { ScoreMeter },
   props: {
     entry: { type: Object, required: true },
     peerName: { type: String, default: "" },
@@ -253,22 +250,5 @@ $card-types: (
   gap: 12px;
   padding: 2px 8px 8px 16px;
   font-size: 0.8rem;
-}
-.thought-card__score {
-  gap: 5px;
-}
-.thought-card__meter {
-  position: relative;
-  display: inline-block;
-  width: 46px;
-  height: 5px;
-  border-radius: 3px;
-  background: rgba(127, 127, 127, 0.3);
-  overflow: hidden;
-}
-.thought-card__fill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: 3px;
 }
 </style>
