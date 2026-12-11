@@ -87,6 +87,7 @@ describe('SettingsPage', () => {
     expect(domain.props('options').map((o) => o.value))
       .toEqual(['cognicism', 'health', 'art', 'finance', 'research'])
     expect(domain.props('options')[2].label).toBe('Art')
+    expect(domain.props('options')[0].label).toBe('General')
 
     tier.vm.$emit('update:modelValue', 'global')
     await flushPromises()

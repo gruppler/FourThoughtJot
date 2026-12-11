@@ -75,7 +75,7 @@ describe('FeedFilters', () => {
 
   it.each([
     ['type', ['All types', 'Statement', 'Reflection', 'Prediction', 'Question'], 'question'],
-    ['domain', ['All domains', 'Cognicism', 'Health', 'Art', 'Finance', 'Research'], 'art'],
+    ['domain', ['All domains', 'General', 'Health', 'Art', 'Finance', 'Research'], 'art'],
     ['tier', ['All tiers', 'Private', 'Local', 'Global'], 'global']
   ])('offers every %s with All first', (name, expected, value) => {
     const wrapper = mountFilters()

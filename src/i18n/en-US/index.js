@@ -8,7 +8,7 @@ export default {
   "Another account or node": "Another account or node",
   Art: "Art",
   "Cancel reply": "Cancel reply",
-  Cognicism: "Cognicism",
+  Cognicism: "General",
   Compose: "Compose",
   "Auto theme": "Auto theme",
   Discard: "Discard",

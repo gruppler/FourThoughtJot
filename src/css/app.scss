@@ -1,27 +1,37 @@
 // app global css in SCSS form
-.text-prediction {
-  color: $prediction !important;
+$types: (
+  "statement": $statement,
+  "reflection": $reflection,
+  "prediction": $prediction,
+  "question": $question,
+);
+
+// Readable text on each type colour: near-black except on prediction.
+$on-types: (
+  "statement": rgba(0, 0, 0, 0.87),
+  "reflection": rgba(0, 0, 0, 0.87),
+  "prediction": #fff,
+  "question": rgba(0, 0, 0, 0.87),
+);
+
+@each $name, $value in $types {
+  .text-#{$name} {
+    color: $value !important;
+  }
+  .bg-#{$name} {
+    background: $value !important;
+  }
 }
-.bg-prediction {
-  background: $prediction !important;
+
+@each $name, $value in $on-types {
+  .text-on-#{$name} {
+    color: $value !important;
+  }
 }
-.text-question {
-  color: $question !important;
-}
-.bg-question {
-  background: $question !important;
-}
-.text-reflection {
-  color: $reflection !important;
-}
-.bg-reflection {
-  background: $reflection !important;
-}
-.text-statement {
-  color: $statement !important;
-}
-.bg-statement {
-  background: $statement !important;
+
+.q-tooltip.q-tooltip--style {
+  background: rgba(0, 0, 0, 0.82);
+  color: #fff;
 }
 
 .handle {
