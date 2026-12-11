@@ -12,7 +12,7 @@ const routes = [
   },
   { path: '/login', component: () => import('pages/LoginPage.vue') },
   { path: '/popup', component: () => import('pages/PopupPage.vue') },
-  { path: '/:catchAll(.*)*', component: () => import('pages/Error404.vue') }
+  { path: '/:catchAll(.*)*', component: () => import('pages/NotFoundPage.vue') }
 ]
 
 export default routes

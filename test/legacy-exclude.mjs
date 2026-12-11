@@ -1,12 +1,5 @@
 /**
- * Files that predate the Rhizome client rewrite and are not held to the
- * coverage gate. Each entry names the task that replaces or tests it; that
- * task removes the entry. Task 14 asserts the list is empty.
+ * Files exempt from the coverage gate. The list stays empty; a test asserts
+ * it, so new code never gains an exclusion here.
  */
-export const legacyExclude = [
-  'src/stores/main.js', // T14
-  'src/services/fourthought.js', // T14
-  'src/pages/Error404.vue', // T14
-  'src/constants/fourthought.js', // T14
-  'src/icons.js' // T14
-]
+export const legacyExclude = []

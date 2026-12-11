@@ -31,7 +31,7 @@ export default configure(function (ctx) {
 
   return {
     supportTS: false,
-    boot: ['i18n', 'pinia'],
+    boot: ['i18n'],
 
     css: ['app.scss'],
 
