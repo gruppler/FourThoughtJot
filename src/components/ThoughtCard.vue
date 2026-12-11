@@ -31,7 +31,16 @@
         <q-icon :name="icons.replies" size="xs" /> {{ replies }}
       </span>
       <q-space />
-      <q-btn data-test="reply" flat dense no-caps :icon="icons.reply" :label="t('Reply')" @click.stop="$emit('reply', entry)" />
+      <q-btn
+        data-test="reply"
+        flat
+        dense
+        no-caps
+        :icon="icons.reply"
+        :label="t('Reply')"
+        :disable="replyDisabled"
+        @click.stop="$emit('reply', entry)"
+      />
       <q-btn data-test="vote" flat dense no-caps :icon="icons.vote" :label="t('Vote')" @click.stop="$emit('vote', entry)" />
     </q-card-actions>
   </q-card>
@@ -54,13 +63,14 @@ const isScore = (value) => typeof value === "number" && Number.isFinite(value);
  * One thought in a list. The body opens the thread (click, Enter or Space);
  * Reply and Vote emit their own events without opening it. Questions carry no
  * verity, so theirs shows as a dash. A remote entry is labelled with
- * `peerName`, or its `peer_id` without one.
+ * `peerName`, or its `peer_id` without one. `replyDisabled` disables Reply.
  */
 export default defineComponent({
   name: "ThoughtCard",
   props: {
     entry: { type: Object, required: true },
     peerName: { type: String, default: "" },
+    replyDisabled: { type: Boolean, default: false },
   },
   emits: ["open", "reply", "vote"],
   setup(props) {

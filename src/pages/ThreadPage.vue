@@ -12,7 +12,7 @@
       <div class="text-weight-medium">{{ t("Could not load the thread") }}</div>
       <div>{{ thread.error.message }}</div>
       <template #action>
-        <q-btn data-test="retry" flat color="white" :label="t('Retry')" @click="load" />
+        <q-btn data-test="retry" flat color="white" :label="t('Retry')" @click="load()" />
       </template>
     </q-banner>
 
@@ -29,6 +29,7 @@
       :items="thread.tree"
       :focus-id="thread.focusId"
       :peer-name="peerName"
+      :reply-disabled="composer.staking"
       @reply="reply"
       @vote="toggleVote"
     >
@@ -84,9 +85,9 @@
 </template>
 
 <script>
-import { computed, defineComponent, ref, watch } from "vue";
+import { computed, defineComponent, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { useRoute, useRouter } from "vue-router";
+import { onBeforeRouteUpdate, useRoute, useRouter } from "vue-router";
 import { useThreadStore } from "stores/thread";
 import { useComposerStore } from "stores/composer";
 import { useFeedStore } from "stores/feed";
@@ -136,18 +137,28 @@ export default defineComponent({
     const queuedUnder = (entry) => queuedReplies.value.filter((item) => same(item.parentId, entry.id));
     const sendingUnder = (entry) => sending.value !== null && same(sending.value.parentId, entry.id);
 
-    async function load() {
-      const id = route.params.id;
+    // A reply composer that closes without staking leaves no reply target behind.
+    function abandonReply() {
+      if (replyingId.value !== null && !composer.staking) composer.setReplyTarget(null);
       replyingId.value = null;
+    }
+
+    async function load(location = route) {
+      const id = location.params.id;
+      abandonReply();
       votingId.value = null;
       queuedReplies.value = [];
-      await thread.open(id, route.query.peer || null);
-      if (route.query.vote === "1" && route.params.id === id && thread.focusId !== null) {
+      await thread.open(id, location.query.peer || null);
+      if (location.query.vote === "1" && route.params.id === id && thread.focusId !== null) {
         votingId.value = thread.focusId;
       }
     }
 
-    watch([() => route.params.id, () => route.query.peer], load, { immediate: true });
+    // Loads on mount and when the page is reused for another id or peer, never for a route it leaves.
+    onMounted(() => load());
+    onBeforeRouteUpdate((to, from) => {
+      if (to.params.id !== from.params.id || to.query.peer !== from.query.peer) load(to);
+    });
 
     function back() {
       if (router.options.history.state?.back) router.back();
@@ -158,7 +169,9 @@ export default defineComponent({
       replyingId.value = null;
     }
 
+    // One reply at a time: Reply waits until a running stake reports its outcome.
     function reply(entry) {
+      if (composer.staking) return;
       composer.setReplyTarget(entry);
       replyingId.value = entry.id;
     }
@@ -187,6 +200,8 @@ export default defineComponent({
       closeReply();
     }
 
+    onBeforeUnmount(abandonReply);
+
     function toggleVote(entry) {
       votingId.value = same(votingId.value, entry.id) ? null : entry.id;
     }
@@ -200,6 +215,7 @@ export default defineComponent({
       t,
       icons: ICONS,
       thread,
+      composer,
       replyingId,
       votingId,
       hasNodes,

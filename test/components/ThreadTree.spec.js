@@ -56,9 +56,10 @@ describe('ThreadTree', () => {
     expect(wrapper.find('.thread-tree__node--focus').exists()).toBe(false)
   })
 
-  it('passes the peer name to every card', () => {
-    const wrapper = mountTree({ peerName: 'Peer One' })
+  it('passes the peer name and replyDisabled to every card', () => {
+    const wrapper = mountTree({ peerName: 'Peer One', replyDisabled: true })
     expect(wrapper.findAllComponents(ThoughtCard).every((c) => c.props('peerName') === 'Peer One')).toBe(true)
+    expect(wrapper.findAllComponents(ThoughtCard).every((c) => c.props('replyDisabled'))).toBe(true)
   })
 
   it('emits reply and vote from any depth', async () => {

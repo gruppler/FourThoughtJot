@@ -448,6 +448,79 @@ describe('useThreadStore', () => {
       })
     })
 
+    it('votes and reloads with the peer of the voted node, not the open thread', async () => {
+      addRemoteThread()
+      const thread = await signedIn()
+      await thread.open(REMOTE, PEER)
+      thread.nodes.other = { id: 'fourthought:stake:other:1', remote: true, peer_id: 'rhizome:other' }
+      thread.nodes.local = { id: 'local', remote: false }
+      const vote = vi.spyOn(useRhizome(), 'vote').mockResolvedValue({})
+      const votes = vi.spyOn(useRhizome(), 'votes').mockResolvedValue({ original: {} })
+      await thread.castVote('other', 1, 0)
+      await thread.castVote('local', 1, 0)
+      expect(vote.mock.calls.map(([body]) => body.peer_id)).toEqual(['rhizome:other', undefined])
+      expect(votes.mock.calls).toEqual([['fourthought:stake:other:1', 'rhizome:other'], ['local', undefined]])
+    })
+
+    it('keeps the peer of a vote cast before another thread opened', async () => {
+      addRemoteThread()
+      const thread = await signedIn()
+      await thread.open(REMOTE, PEER)
+      let resolve
+      vi.spyOn(useRhizome(), 'vote').mockReturnValueOnce(new Promise((res) => { resolve = res }))
+      const drop = vi.spyOn(useOutboxStore(), 'dropQueuedVotes')
+      const voting = thread.castVote(REMOTE, 1, 0)
+      const gate = held('GET /api/fourthought/thread', () => HttpResponse.json({ root: { id: 1 }, focus_id: 1, nodes: [{ id: 1, reply_to: null }] }))
+      const opening = thread.open('1')
+      await vi.waitFor(() => expect(gate.release).toBeTypeOf('function'))
+      expect(thread.nodes).toEqual({})
+      expect(thread.votes).toEqual({})
+      resolve({})
+      await voting
+      expect(drop).toHaveBeenCalledWith(REMOTE, PEER)
+      gate.release()
+      await opening
+    })
+
+    it('expires on auth even after another thread opened', async () => {
+      const thread = await signedIn()
+      await thread.open('1')
+      let reject
+      vi.spyOn(useRhizome(), 'vote').mockReturnValueOnce(new Promise((_res, rej) => { reject = rej }))
+      const voting = thread.castVote(1, 1, 1)
+      await thread.open('3')
+      reject(new RhizomeError('auth', { message: 'log in' }))
+      await voting
+      expect(useSessionStore().status).toBe('anonymous')
+      expect(thread.error).toBeNull()
+    })
+
+    it('rolls back only my vote state, keeping a summary that arrived meanwhile', async () => {
+      const thread = await signedIn()
+      await thread.open('1')
+      thread.votes['1'].queued = true
+      let reject
+      vi.spyOn(useRhizome(), 'vote').mockReturnValueOnce(new Promise((_res, rej) => { reject = rej }))
+      const voting = thread.castVote(1, 1, 1)
+      thread.votes['1'].aggregate = { verity: 0.3, valence: 0, count: 2 }
+      reject(new RhizomeError('server', { message: 'boom' }))
+      await voting
+      expect(thread.votes['1']).toEqual({
+        original: { verity: 0.5, valence: 0 },
+        aggregate: { verity: 0.3, valence: 0, count: 2 },
+        iris: null,
+        pending: false,
+        queued: true
+      })
+    })
+
+    it('drops a summary that did not exist before a failed vote', async () => {
+      fail('POST /api/fourthought/vote', 500, 'boom')
+      const thread = await signedIn()
+      await thread.castVote(2, 1, 1)
+      expect(thread.votes).not.toHaveProperty('2')
+    })
+
     it('votes on a thought whose summary is not loaded yet', async () => {
       const thread = await signedIn()
       await thread.castVote(2, 0.6, 0)
@@ -474,6 +547,35 @@ describe('useThreadStore', () => {
       thread.insert({ id: 50, reply_to: 1, timestamp: '2026-12-09T00:00:00Z' })
       expect(thread.nodes['50']).toEqual({ id: 50, reply_to: 1, timestamp: '2026-12-09T00:00:00Z' })
     })
+  })
+
+  it('asks again for a reference that failed on the network', async () => {
+    rhizome.state.entries[0].references = [3]
+    const thread = await signedIn()
+    const refs = requestsTo('/api/fourthought/reference')
+    offline('GET /api/fourthought/reference')
+    await thread.open('1')
+    expect(thread.references).not.toHaveProperty('3')
+    server.resetHandlers()
+    await thread.insert({ id: 50, reply_to: 1, timestamp: 'z', references: [3] })
+    expect(refs).toHaveLength(2)
+    expect(thread.references['3'].entry).toMatchObject({ id: 3 })
+  })
+
+  it('keeps the thread shown when it is opened again', async () => {
+    const thread = await signedIn()
+    await thread.open('1')
+    const opening = thread.open('1')
+    expect(Object.keys(thread.nodes)).toEqual(['1', '2'])
+    await opening
+  })
+
+  it('clears the thread shown when another peer opens', async () => {
+    const thread = await signedIn()
+    await thread.open('1')
+    const opening = thread.open('1', PEER)
+    expect(thread.nodes).toEqual({})
+    await opening
   })
 
   it('expires the session when a reference needs a login', async () => {

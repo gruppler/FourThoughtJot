@@ -122,6 +122,29 @@ describe('ThreadPage', () => {
     expect(open).toHaveBeenCalledTimes(1)
   })
 
+  it('asks for no thread when the route leaves the page inside a shared layout', async () => {
+    rhizome.signIn('alice')
+    await useSessionStore().init()
+    const Layout = { name: 'Layout', render: () => h(RouterView) }
+    const router = memoryRouter([{
+      path: '/',
+      component: Layout,
+      children: [{ path: '', component: Home }, { path: 't/:id', component: ThreadPage }]
+    }])
+    await router.push('/t/1')
+    mount({ render: () => h(RouterView) }, { global: { plugins: plugins(router) } })
+    await flushPromises()
+    const open = vi.spyOn(useThreadStore(), 'open')
+    const threads = []
+    server.events.on('request:start', ({ request }) => {
+      if (new URL(request.url).pathname === '/api/fourthought/thread') threads.push(request.url)
+    })
+    await router.push('/')
+    await flushPromises()
+    expect(open).not.toHaveBeenCalled()
+    expect(threads).toEqual([])
+  })
+
   describe('Back', () => {
     it('goes back when there is history', async () => {
       rhizome.signIn('alice')
@@ -248,12 +271,81 @@ describe('ThreadPage', () => {
       expect(useThreadStore().nodes).not.toHaveProperty('4')
     })
 
-    it('replies to a peer thought with its peer', async () => {
+    it('Review Focus 5: replies to a peer thought with its peer', async () => {
       addRemoteThread()
+      const bodies = []
+      server.events.on('request:start', async ({ request }) => {
+        if (new URL(request.url).pathname === '/api/fourthought/stake') bodies.push(await request.clone().json())
+      })
       const { wrapper } = await mountThread(`/t/${encodeURIComponent(REMOTE)}?peer=${PEER}`)
       card(wrapper, REMOTE).vm.$emit('reply', card(wrapper, REMOTE).props('entry'))
       await flushPromises()
       expect(useComposerStore().draft).toMatchObject({ reply_to: REMOTE, peer_id: PEER })
+      await wrapper.find('[data-test="reply-composer"] textarea').setValue('A remote reply.')
+      await find(wrapper, 'stake').trigger('click')
+      await vi.waitFor(() => expect(bodies).toHaveLength(1))
+      expect(bodies[0]).toMatchObject({ thought: 'A remote reply.', reply_to: REMOTE, peer_id: PEER })
+      await flushPromises()
+    })
+
+    it('ignores Reply on another node while a stake runs', async () => {
+      let release
+      server.use(...rhizome({
+        'POST /api/fourthought/stake': async ({ request }) => {
+          const data = await request.json()
+          return new Promise((resolve) => {
+            release = () => resolve(HttpResponse.json({ ...data, id: 50, timestamp: '2026-12-09T00:00:00Z' }))
+          })
+        }
+      }))
+      const { wrapper } = await mountThread('/t/1')
+      card(wrapper, 1).vm.$emit('reply', card(wrapper, 1).props('entry'))
+      await flushPromises()
+      await wrapper.find('[data-test="reply-composer"] textarea').setValue('Reply to the root.')
+      await find(wrapper, 'stake').trigger('click')
+      await vi.waitFor(() => expect(release).toBeTypeOf('function'))
+      expect(card(wrapper, 2).props('replyDisabled')).toBe(true)
+      const setReplyTarget = vi.spyOn(useComposerStore(), 'setReplyTarget')
+      card(wrapper, 2).vm.$emit('reply', card(wrapper, 2).props('entry'))
+      await flushPromises()
+      expect(setReplyTarget).not.toHaveBeenCalled()
+      const root = () => wrapper.findAll('[data-test="node"]').find((n) => n.attributes('data-depth') === '0')
+      expect(root().findComponent(ThoughtComposer).exists()).toBe(true)
+      release()
+      await flushPromises()
+      expect(useThreadStore().nodes['50']).toMatchObject({ reply_to: 1 })
+      expect(cards(wrapper).map((c) => c.props('entry').id)).toEqual([1, 2, 50])
+      expect(wrapper.findComponent(ThoughtComposer).exists()).toBe(false)
+      expect(card(wrapper, 2).props('replyDisabled')).toBe(false)
+    })
+
+    it('clears the reply target when the page moves to another thread', async () => {
+      const { router, wrapper } = await mountThread('/t/1')
+      card(wrapper, 2).vm.$emit('reply', card(wrapper, 2).props('entry'))
+      await flushPromises()
+      await router.push('/t/3')
+      await flushPromises()
+      expect(useComposerStore().draft.reply_to).toBeNull()
+      expect(useComposerStore().replyTarget).toBeNull()
+      expect(wrapper.findComponent(ThoughtComposer).exists()).toBe(false)
+    })
+
+    it('clears the reply target when the page is left', async () => {
+      const { router, wrapper } = await mountThread('/t/1')
+      card(wrapper, 2).vm.$emit('reply', card(wrapper, 2).props('entry'))
+      await flushPromises()
+      await router.push('/')
+      await flushPromises()
+      expect(useComposerStore().replyTarget).toBeNull()
+      expect(wrapper.findComponent(ThreadPage).exists()).toBe(false)
+    })
+
+    it('leaves the reply target alone when no reply was open', async () => {
+      const { router } = await mountThread('/t/1')
+      useComposerStore().setReplyTarget({ id: 3 })
+      await router.push('/')
+      await flushPromises()
+      expect(useComposerStore().draft.reply_to).toBe(3)
     })
   })
 

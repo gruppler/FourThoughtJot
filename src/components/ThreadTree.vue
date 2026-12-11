@@ -12,6 +12,7 @@
         <thought-card
           :entry="item.entry"
           :peer-name="peerName"
+          :reply-disabled="replyDisabled"
           @reply="(entry) => $emit('reply', entry)"
           @vote="(entry) => $emit('vote', entry)"
         />
@@ -23,6 +24,7 @@
         :depth="depth + 1"
         :focus-id="focusId"
         :peer-name="peerName"
+        :reply-disabled="replyDisabled"
         @reply="(entry) => $emit('reply', entry)"
         @vote="(entry) => $emit('vote', entry)"
       >
@@ -42,7 +44,7 @@ const INDENT = 16;
 /**
  * A reply tree from `buildTree`, one ThoughtCard per node, each level
  * indented one step up to `MAX_DEPTH`; deeper levels keep that indent. The
- * `focusId` node is highlighted. The `below` slot (`{ entry, depth }`)
+ * `focusId` node is highlighted; `replyDisabled` disables every Reply. The `below` slot (`{ entry, depth }`)
  * renders under each node's card, before its replies.
  */
 export default defineComponent({
@@ -53,6 +55,7 @@ export default defineComponent({
     depth: { type: Number, default: 0 },
     focusId: { type: [String, Number], default: null },
     peerName: { type: String, default: "" },
+    replyDisabled: { type: Boolean, default: false },
   },
   emits: ["reply", "vote"],
   setup(props) {

@@ -168,6 +168,20 @@ describe('useComposerStore', () => {
       expect(composer.draft.iris_assessment_receipt).toBe('r')
     })
 
+    it('writes nothing after cancelPersist or reset', async () => {
+      const composer = useComposerStore()
+      await composer.load()
+      const set = vi.spyOn(getKV(), 'set')
+      persistTimers()
+      composer.update({ thought: 'A' })
+      composer.cancelPersist()
+      await vi.advanceTimersByTimeAsync(500)
+      composer.update({ thought: 'B' })
+      await composer.reset()
+      await vi.advanceTimersByTimeAsync(500)
+      expect(set).not.toHaveBeenCalled()
+    })
+
     it('ignores a storage failure', async () => {
       const composer = useComposerStore()
       await composer.load()

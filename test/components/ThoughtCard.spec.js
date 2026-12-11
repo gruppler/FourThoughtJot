@@ -105,6 +105,11 @@ describe('ThoughtCard', () => {
     expect(find(mountCard({ remote: true, peer_id: 'peer-9' }), 'remote').text()).toBe('Remote · peer-9')
   })
 
+  it('disables Reply on request', () => {
+    expect(find(mountCard(), 'reply').attributes('disabled')).toBeUndefined()
+    expect(find(mountCard({}, { replyDisabled: true }), 'reply').attributes('disabled')).toBeDefined()
+  })
+
   it('renders text, never markup', () => {
     const wrapper = mountCard({ thought: '<img src=x onerror=alert(1)>', username: '<b>x</b>' })
     expect(wrapper.find('img').exists()).toBe(false)

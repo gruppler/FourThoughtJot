@@ -570,7 +570,7 @@ describe('useOutboxStore', () => {
   describe('dropQueuedVotes', () => {
     const vote = (payload, fields) => item({ kind: 'vote', payload: { verity: 1, valence: 0, ...payload }, ...fields })
 
-    it('removes only the current queued votes for that id and peer, in storage too', async () => {
+    it('removes only the current queued, unsent votes for that id and peer, in storage too', async () => {
       const mine = vote({ id: 1 })
       const peer = vote({ id: 'fourthought:stake:x', peer_id: 'rhizome:peer' })
       const keep = [
@@ -580,6 +580,7 @@ describe('useOutboxStore', () => {
         vote({ id: 1 }, { speakerId: 'spk-reader' }),
         vote({ id: 1 }, { nodeUrl: 'https://other.test' }),
         vote({ id: 'fourthought:stake:x', peer_id: 'rhizome:other' }),
+        vote({ id: 1 }, { sentAt: '2026-12-05T10:01:00.000Z' }),
         item()
       ]
       const outbox = await seeded([mine, peer, ...keep])

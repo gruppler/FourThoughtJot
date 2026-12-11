@@ -104,10 +104,15 @@ export const useComposerStore = defineStore('composer', () => {
     persist()
   }
 
-  /** Restores the defaults and forgets the stored draft. Best-effort on storage. */
-  async function reset () {
+  /** Drops a pending debounced save, so no draft is written after this call. */
+  function cancelPersist () {
     clearTimeout(timer)
     timer = null
+  }
+
+  /** Restores the defaults and forgets the stored draft. Best-effort on storage. */
+  async function reset () {
+    cancelPersist()
     draft.value = defaults()
     replyTarget.value = null
     fieldErrors.value = {}
@@ -295,6 +300,7 @@ export const useComposerStore = defineStore('composer', () => {
     fieldErrors,
     load,
     update,
+    cancelPersist,
     reset,
     setReplyTarget,
     addReference,
