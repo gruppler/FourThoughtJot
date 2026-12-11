@@ -92,16 +92,40 @@ describe('FeedFilters', () => {
     expect(select(wrapper, 'source').props('modelValue')).toBe('mine')
   })
 
-  it('offers All and Mine as sources without peers', () => {
+  it('offers Everyone and Mine as sources without peers', () => {
     const wrapper = mountFilters()
-    expect(labels(select(wrapper, 'source'))).toEqual(['All', 'Mine'])
+    expect(labels(select(wrapper, 'source'))).toEqual(['Everyone', 'Mine'])
+  })
+
+  it.each([
+    ['type', 'Type'],
+    ['domain', 'Domain'],
+    ['tier', 'Tier'],
+    ['source', 'Source']
+  ])('names the %s select for assistive technology', (name, text) => {
+    const wrapper = mountFilters()
+    expect(wrapper.find(`[data-test="${name}"]`).attributes('aria-label')).toBe(text)
+  })
+
+  it('outlines in the primary colour each select set away from its default', () => {
+    const wrapper = mountFilters({ ...DEFAULT_FILTERS, type: 'question', source: { peer: 'peer-1' } })
+    const active = ['type', 'domain', 'tier', 'source']
+      .filter((name) => select(wrapper, name).classes('feed-filters__select--active'))
+    expect(active).toEqual(['type', 'source'])
+  })
+
+  it('keeps every control the same dense outlined height', () => {
+    const wrapper = mountFilters()
+    const fields = [wrapper.findComponent({ name: 'QInput' }), ...wrapper.findAllComponents(QSelect)]
+    expect(fields).toHaveLength(5)
+    for (const field of fields) expect([field.props('dense'), field.props('outlined')]).toEqual([true, true])
   })
 
   it('offers each peer as a source, by name or id', async () => {
     useFeedStore().peers = [{ node_id: 'peer-1', name: 'Peer One' }, { node_id: 'peer-2', name: '' }]
     const wrapper = mountFilters({ ...DEFAULT_FILTERS, source: { peer: 'peer-1' } })
     const source = select(wrapper, 'source')
-    expect(labels(source)).toEqual(['All', 'Mine', 'Peer One', 'peer-2'])
+    expect(labels(source)).toEqual(['Everyone', 'Mine', 'Peer One', 'peer-2'])
     expect(source.props('modelValue')).toEqual({ peer: 'peer-1' })
     source.vm.$emit('update:modelValue', { peer: 'peer-2' })
     source.vm.$emit('update:modelValue', 'all')

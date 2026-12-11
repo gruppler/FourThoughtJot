@@ -26,6 +26,7 @@ export default {
   private: "mdi-account-lock",
   question: "mdi-cloud-question",
   reflection: "mdi-mirror",
+  remote: "mdi-earth",
   replies: "mdi-comment-outline",
   reply: "mdi-reply",
   search: "mdi-magnify",

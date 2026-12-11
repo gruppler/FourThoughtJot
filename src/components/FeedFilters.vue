@@ -1,7 +1,8 @@
 <template>
-  <div class="feed-filters column q-gutter-sm">
+  <div class="feed-filters row items-center">
     <q-input
       data-test="q"
+      class="feed-filters__search"
       :model-value="q"
       :label="t('Search')"
       type="search"
@@ -12,28 +13,29 @@
     >
       <template #prepend><q-icon :name="icons.search" /></template>
     </q-input>
-    <div class="row q-col-gutter-sm">
-      <div v-for="select in selects" :key="select.name" class="col-6 col-sm-3">
-        <q-select
-          :data-test="select.name"
-          :model-value="filters[select.name]"
-          :options="select.options"
-          :label="select.label"
-          emit-value
-          map-options
-          dense
-          outlined
-          @update:model-value="(value) => $emit('change', { [select.name]: value })"
-        />
-      </div>
-    </div>
+    <q-select
+      v-for="select in selects"
+      :key="select.name"
+      :data-test="select.name"
+      class="feed-filters__select"
+      :class="{ 'feed-filters__select--active': select.active }"
+      :model-value="filters[select.name]"
+      :options="select.options"
+      :aria-label="select.label"
+      emit-value
+      map-options
+      dense
+      outlined
+      options-dense
+      @update:model-value="(value) => $emit('change', { [select.name]: value })"
+    />
   </div>
 </template>
 
 <script>
 import { computed, defineComponent, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { useFeedStore } from "stores/feed";
+import { DEFAULT_FILTERS, useFeedStore } from "stores/feed";
 import { ALLOWED_DOMAINS, ALLOWED_TIERS, ALLOWED_TYPES } from "src/constants/fourthought.js";
 import ICONS from "src/icons.js";
 
@@ -42,10 +44,11 @@ const SEARCH_DELAY = 300;
 const capitalize = (word) => word[0].toUpperCase() + word.slice(1);
 
 /**
- * The feed's search box and its type, domain, tier and source selects. Each
- * change emits `change` with a patch for `feed.setFilters`; the search waits
- * for 300 ms without typing. Peer sources are offered only when the node
- * lists peers.
+ * The feed's search box and its type, domain, tier and source selects, in one
+ * row that wraps on narrow screens. Each change emits `change` with a patch
+ * for `feed.setFilters`; the search waits for 300 ms without typing. A select
+ * away from its default is outlined in the primary colour. Peer sources are
+ * offered only when the node lists peers.
  */
 export default defineComponent({
   name: "FeedFilters",
@@ -79,22 +82,54 @@ export default defineComponent({
       ...values.map((value) => ({ value, label: t(capitalize(value)) })),
     ];
 
-    const selects = computed(() => [
-      { name: "type", label: t("Type"), options: options("All types", ALLOWED_TYPES) },
-      { name: "domain", label: t("Domain"), options: options("All domains", ALLOWED_DOMAINS) },
-      { name: "tier", label: t("Tier"), options: options("All tiers", ALLOWED_TIERS) },
-      {
-        name: "source",
-        label: t("Source"),
-        options: [
-          { value: "all", label: t("All") },
-          { value: "mine", label: t("Mine") },
-          ...feed.peers.map((peer) => ({ value: { peer: peer.node_id }, label: peer.name || peer.node_id })),
-        ],
-      },
-    ]);
+    const selects = computed(() =>
+      [
+        { name: "type", label: t("Type"), options: options("All types", ALLOWED_TYPES) },
+        { name: "domain", label: t("Domain"), options: options("All domains", ALLOWED_DOMAINS) },
+        { name: "tier", label: t("Tier"), options: options("All tiers", ALLOWED_TIERS) },
+        {
+          name: "source",
+          label: t("Source"),
+          options: [
+            { value: "all", label: t("Everyone") },
+            { value: "mine", label: t("Mine") },
+            ...feed.peers.map((peer) => ({ value: { peer: peer.node_id }, label: peer.name || peer.node_id })),
+          ],
+        },
+      ].map((select) => ({ ...select, active: props.filters[select.name] !== DEFAULT_FILTERS[select.name] }))
+    );
 
     return { t, icons: ICONS, q, search, selects };
   },
 });
 </script>
+
+<style lang="scss" scoped>
+.feed-filters {
+  gap: 8px;
+}
+.feed-filters__search {
+  flex: 1 1 220px;
+  min-width: 220px;
+}
+.feed-filters__select {
+  flex: 0 0 auto;
+  width: 132px;
+}
+.feed-filters__select--active :deep(.q-field__control:before) {
+  border-color: var(--q-primary);
+  border-width: 1px;
+}
+.feed-filters__select--active :deep(.q-field__native) {
+  color: var(--q-primary);
+}
+@media (max-width: 599.98px) {
+  .feed-filters__search {
+    flex-basis: 100%;
+  }
+  .feed-filters__select {
+    flex: 1 1 calc(50% - 4px);
+    width: auto;
+  }
+}
+</style>

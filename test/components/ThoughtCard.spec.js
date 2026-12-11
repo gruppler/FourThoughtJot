@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { mount, enableAutoUnmount } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
+import { QTooltip } from 'quasar'
 import { atNodeOrigin, plugins, resetApp } from '../helpers/app.js'
 import ICONS from 'src/icons.js'
 import ThoughtCard from 'src/components/ThoughtCard.vue'
@@ -11,6 +12,7 @@ beforeEach(() => {
   atNodeOrigin()
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-05T12:00:00Z') })
 })
+enableAutoUnmount(afterEach)
 afterEach(resetApp)
 
 const ENTRY = {
@@ -31,17 +33,28 @@ const mountCard = (fields = {}, props = {}) =>
   mount(ThoughtCard, { props: { entry: { ...ENTRY, ...fields }, ...props }, global: { plugins: plugins() } })
 
 const find = (wrapper, name) => wrapper.find(`[data-test="${name}"]`)
+const label = (wrapper, name) => find(wrapper, name).attributes('aria-label')
+const meter = (wrapper, name) => find(wrapper, name).find('.thought-card__fill').attributes('style') ?? ''
+
+/** The text of the tooltip inside `el`, once shown. */
+async function tooltip (el) {
+  el.findComponent(QTooltip).vm.show()
+  await vi.waitFor(() => expect(document.body.querySelector('.q-tooltip')).not.toBeNull())
+  return document.body.querySelector('.q-tooltip').textContent
+}
 
 describe('ThoughtCard', () => {
   it('shows the speaker, time, thought, scores and reply count', () => {
     const wrapper = mountCard()
     expect(find(wrapper, 'speaker').text()).toBe('Alice')
-    expect(find(wrapper, 'time').text()).toBe('5 minutes ago')
-    expect(find(wrapper, 'time').attributes('title')).toBe(ENTRY.timestamp)
+    expect(find(wrapper, 'time').text()).toBe('· 5 minutes ago')
     expect(find(wrapper, 'thought').text()).toBe('The river is rising.')
-    expect(find(wrapper, 'verity').text()).toBe('Verity 70%')
-    expect(find(wrapper, 'valence').text()).toBe('Valence +0.25')
+    expect(label(wrapper, 'verity')).toBe('Verity 70%')
+    expect(meter(wrapper, 'verity')).toContain('width: 70%')
+    expect(label(wrapper, 'valence')).toBe('Valence +0.25')
+    expect(meter(wrapper, 'valence')).toContain('width: 62.5%')
     expect(find(wrapper, 'replies').text()).toContain('2')
+    expect(label(wrapper, 'replies')).toBe('2 replies')
     expect(find(wrapper, 'remote').exists()).toBe(false)
   })
 
@@ -55,15 +68,22 @@ describe('ThoughtCard', () => {
   })
 
   it('shows negative and zero valence, and no reply count as 0', () => {
-    expect(find(mountCard({ valence: -0.5 }), 'valence').text()).toBe('Valence -0.50')
-    expect(find(mountCard({ valence: 0 }), 'valence').text()).toBe('Valence 0.00')
-    expect(find(mountCard({ reply_count: undefined }), 'replies').text()).toContain('0')
+    const negative = mountCard({ valence: -0.5 })
+    expect(label(negative, 'valence')).toBe('Valence -0.50')
+    expect(meter(negative, 'valence')).toContain('width: 25%')
+    expect(label(mountCard({ valence: 0 }), 'valence')).toBe('Valence 0.00')
+    const none = mountCard({ reply_count: undefined })
+    expect(find(none, 'replies').text()).toContain('0')
+    expect(label(none, 'replies')).toBe('0 replies')
+    expect(label(mountCard({ reply_count: 1 }), 'replies')).toBe('1 reply')
   })
 
   it('shows a dash for missing scores', () => {
     const wrapper = mountCard({ verity: undefined, valence: null })
-    expect(find(wrapper, 'verity').text()).toBe('Verity —')
-    expect(find(wrapper, 'valence').text()).toBe('Valence —')
+    expect(label(wrapper, 'verity')).toBe('Verity —')
+    expect(label(wrapper, 'valence')).toBe('Valence —')
+    expect(meter(wrapper, 'verity')).toContain('width: 0%')
+    expect(meter(wrapper, 'valence')).toContain('width: 0%')
   })
 
   it.each([
@@ -71,29 +91,49 @@ describe('ThoughtCard', () => {
     ['reflection', 'Reflection'],
     ['prediction', 'Prediction'],
     ['question', 'Question']
-  ])('shows the %s type with its icon', (type, label) => {
-    const badge = find(mountCard({ type }), 'type')
-    expect(badge.text()).toContain(label)
+  ])('shows the %s type as a badge in its colour', (type, name) => {
+    const wrapper = mountCard({ type })
+    const badge = find(wrapper, 'type')
+    expect(badge.attributes('aria-label')).toBe(name)
     expect(badge.find(`.${ICONS[type]}`).exists()).toBe(true)
+    expect(badge.classes()).toEqual(expect.arrayContaining([`bg-${type}`, `text-on-${type}`]))
+    expect(wrapper.find('.thought-card').classes()).toContain(`thought-card--${type}`)
+    expect(find(wrapper, 'verity').find('.thought-card__fill').classes()).toContain(`bg-${type}`)
+    expect(find(wrapper, 'valence').find('.thought-card__fill').classes()).toContain(`bg-${type}`)
+  })
+
+  it('shows an unknown type by name in the primary colour', () => {
+    const wrapper = mountCard({ type: 'opinion' })
+    const badge = find(wrapper, 'type')
+    expect(badge.attributes('aria-label')).toBe('opinion')
+    expect(badge.classes()).toEqual(expect.arrayContaining(['bg-primary', 'text-white']))
+    expect(wrapper.find('.thought-card').classes()).toContain('thought-card--primary')
   })
 
   it('shows no verity for questions', () => {
-    expect(find(mountCard({ type: 'question' }), 'verity').text()).toBe('Verity —')
+    const wrapper = mountCard({ type: 'question' })
+    expect(label(wrapper, 'verity')).toBe('Verity —')
+    expect(meter(wrapper, 'verity')).toContain('width: 0%')
   })
 
   it.each([
     ['private', 'Private'],
     ['local', 'Local'],
     ['global', 'Global']
-  ])('shows the %s tier with its icon', (tier, label) => {
-    const badge = find(mountCard({ tier }), 'tier')
-    expect(badge.text()).toContain(label)
-    expect(badge.find(`.${ICONS[tier]}`).exists()).toBe(true)
+  ])('shows the %s tier with its icon', (tier, name) => {
+    const icon = find(mountCard({ tier }), 'tier')
+    expect(icon.attributes('aria-label')).toBe(`Tier: ${name}`)
+    expect(icon.classes()).toContain(ICONS[tier])
+  })
+
+  it('shows an unknown tier by its raw value', () => {
+    expect(label(mountCard({ tier: 'cosmic' }), 'tier')).toBe('Tier: cosmic')
   })
 
   it('shows the domain, or the raw value when unknown', () => {
-    expect(find(mountCard({ domain: 'health' }), 'domain').text()).toContain('Health')
-    expect(find(mountCard({ domain: 'astrology' }), 'domain').text()).toContain('astrology')
+    expect(label(mountCard({ domain: 'health' }), 'domain')).toBe('Domain: Health')
+    expect(label(mountCard({ domain: 'cognicism' }), 'domain')).toBe('Domain: General')
+    expect(label(mountCard({ domain: 'astrology' }), 'domain')).toBe('Domain: astrology')
     const missing = mountCard({ domain: undefined, tier: undefined, type: undefined })
     expect(find(missing, 'domain').exists()).toBe(false)
     expect(find(missing, 'tier').exists()).toBe(false)
@@ -101,8 +141,38 @@ describe('ThoughtCard', () => {
   })
 
   it('marks remote entries with the peer name, or its id', () => {
-    expect(find(mountCard({ remote: true, peer_id: 'peer-1' }, { peerName: 'Peer One' }), 'remote').text()).toBe('Remote · Peer One')
-    expect(find(mountCard({ remote: true, peer_id: 'peer-9' }), 'remote').text()).toBe('Remote · peer-9')
+    expect(label(mountCard({ remote: true, peer_id: 'peer-1' }, { peerName: 'Peer One' }), 'remote')).toBe('Remote · Peer One')
+    expect(label(mountCard({ remote: true, peer_id: 'peer-9' }), 'remote')).toBe('Remote · peer-9')
+  })
+
+  it.each([
+    ['type', 'Statement'],
+    ['time', ENTRY.timestamp],
+    ['domain', 'Domain: General'],
+    ['tier', 'Tier: Local'],
+    ['verity', 'Verity 70%'],
+    ['valence', 'Valence +0.25'],
+    ['replies', '2 replies'],
+    ['reply', 'Reply'],
+    ['vote', 'Vote']
+  ])('explains the %s in a tooltip', async (name, text) => {
+    const wrapper = mount(ThoughtCard, { props: { entry: ENTRY }, attachTo: document.body, global: { plugins: plugins() } })
+    expect(await tooltip(find(wrapper, name))).toBe(text)
+  })
+
+  it('names the peer of a remote entry in a tooltip', async () => {
+    const wrapper = mount(ThoughtCard, {
+      props: { entry: { ...ENTRY, remote: true, peer_id: 'peer-1' }, peerName: 'Peer One' },
+      attachTo: document.body,
+      global: { plugins: plugins() }
+    })
+    expect(await tooltip(find(wrapper, 'remote'))).toBe('Remote · Peer One')
+  })
+
+  it('names the icon-only buttons', () => {
+    const wrapper = mountCard()
+    expect(find(wrapper, 'reply').attributes('aria-label')).toBe('Reply')
+    expect(find(wrapper, 'vote').attributes('aria-label')).toBe('Vote')
   })
 
   it('disables Reply on request', () => {
