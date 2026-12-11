@@ -19,7 +19,8 @@ afterEach(() => {
 
 const fakeSession = (speakerId = 'spk-alice') => ({
   account: speakerId ? { speaker: { speaker_id: speakerId } } : null,
-  revalidate: vi.fn(async () => {})
+  revalidate: vi.fn(async () => {}),
+  forgetLocal: vi.fn()
 })
 
 function visibility (state) {
@@ -49,6 +50,24 @@ describe('session sync', () => {
       stop()
       stop = null
       postFromAnotherTab(SESSION_CHANNEL, { type: 'session.changed' })
+      expect(session.revalidate).toHaveBeenCalledTimes(1)
+    })
+
+    it('announces a logout with its reason', () => {
+      announceSessionChange('logout')
+      expect(FakeBroadcastChannel.posted).toEqual([
+        { name: SESSION_CHANNEL, data: { type: 'session.changed', reason: 'logout' } }
+      ])
+    })
+
+    it('forgets the session locally on a logout from another tab, without revalidating', () => {
+      const session = fakeSession()
+      stop = revalidateOnSessionChange(session)
+      postFromAnotherTab(SESSION_CHANNEL, { type: 'session.changed', reason: 'logout' })
+      expect(session.forgetLocal).toHaveBeenCalledTimes(1)
+      expect(session.revalidate).not.toHaveBeenCalled()
+      postFromAnotherTab(SESSION_CHANNEL, { type: 'session.changed', reason: 'login' })
+      expect(session.forgetLocal).toHaveBeenCalledTimes(1)
       expect(session.revalidate).toHaveBeenCalledTimes(1)
     })
 
@@ -102,12 +121,31 @@ describe('session sync', () => {
       expect(session.revalidate).not.toHaveBeenCalled()
       await fake.storage.local.set({ [KEYS.account]: { speaker: { speaker_id: 'spk-reader' } } })
       expect(session.revalidate).toHaveBeenCalledTimes(1)
-      await fake.storage.local.remove(KEYS.account)
-      expect(session.revalidate).toHaveBeenCalledTimes(2)
       stop()
       stop = null
       await fake.storage.local.set({ [KEYS.account]: { speaker: { speaker_id: 'spk-other' } } })
-      expect(session.revalidate).toHaveBeenCalledTimes(2)
+      expect(session.revalidate).toHaveBeenCalledTimes(1)
+    })
+
+    it('forgets the session locally when the stored account is removed, without revalidating', async () => {
+      const fake = installWebExt()
+      const session = fakeSession('spk-alice')
+      stop = revalidateOnSessionChange(session)
+      await fake.storage.local.set({ [KEYS.account]: { speaker: { speaker_id: 'spk-alice' } } })
+      await fake.storage.local.remove(KEYS.account)
+      expect(session.forgetLocal).toHaveBeenCalledTimes(1)
+      expect(session.revalidate).not.toHaveBeenCalled()
+    })
+
+    it('ignores the removal of the stored account by a context that already forgot it', async () => {
+      const fake = installWebExt()
+      const session = fakeSession(null)
+      stop = revalidateOnSessionChange(session)
+      await fake.storage.local.set({ [KEYS.account]: { speaker: { speaker_id: 'spk-alice' } } })
+      session.revalidate.mockClear()
+      await fake.storage.local.remove(KEYS.account)
+      expect(session.forgetLocal).not.toHaveBeenCalled()
+      expect(session.revalidate).not.toHaveBeenCalled()
     })
 
     it('treats a missing account and a removed one alike', async () => {
@@ -129,9 +167,10 @@ describe('session sync', () => {
       delete globalThis.browser
       const session = fakeSession()
       stop = revalidateOnSessionChange(session)
-      await fake.storage.local.remove(KEYS.account)
       await fake.storage.local.set({ [KEYS.account]: null })
       expect(session.revalidate).toHaveBeenCalledTimes(1)
+      await fake.storage.local.remove(KEYS.account)
+      expect(session.forgetLocal).toHaveBeenCalledTimes(1)
     })
 
     it('works without the storage API, still on visibility', () => {

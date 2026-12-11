@@ -350,6 +350,40 @@ describe('session store', () => {
     })
   })
 
+  describe('forgetLocal', () => {
+    it('ends the session here without a request, an announcement or a storage write', async () => {
+      const session = useSessionStore()
+      await session.login(...ALICE)
+      const before = await persisted()
+      const requests = []
+      server.events.on('request:start', ({ request }) => requests.push(request))
+      FakeBroadcastChannel.posted = []
+      session.lastError = { kind: 'network', message: 'offline' }
+      session.forgetLocal()
+      expect(session.status).toBe('anonymous')
+      expect(session.account).toBeNull()
+      expect(session.access).toBeNull()
+      expect(session.csrfToken).toBeNull()
+      expect(session.lastError).toBeNull()
+      expect(await persisted()).toEqual(before)
+      expect(requests).toEqual([])
+      expect(FakeBroadcastChannel.posted).toEqual([])
+    })
+
+    it('drops an account answer that was in flight', async () => {
+      const session = useSessionStore()
+      await session.login(...ALICE)
+      const held = holdAccount(await useRhizome().account())
+      const revalidating = session.revalidate()
+      await vi.waitFor(() => expect(held.pending()).toBe(true))
+      session.forgetLocal()
+      held.release()
+      await revalidating
+      expect(session.status).toBe('anonymous')
+      expect(session.account).toBeNull()
+    })
+  })
+
   describe('refreshCsrf', () => {
     it('fetches the account and returns the new token', async () => {
       const session = useSessionStore()
@@ -610,6 +644,7 @@ describe('session store', () => {
       expect(announced()).toBe(0)
       await session.logout()
       expect(announced()).toBe(1)
+      expect(FakeBroadcastChannel.posted.at(-1).data).toEqual({ type: 'session.changed', reason: 'logout' })
       await session.login(...ALICE)
       expect(announced()).toBe(2)
       session.expire()

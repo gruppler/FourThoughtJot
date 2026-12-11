@@ -23,8 +23,9 @@ const speakerOf = (payload) => payload?.speaker?.speaker_id ?? null
  * `login()`, refresh or `logout()` clears it, as does `setNode()`.
  *
  * `login()`, `logout()` and `expire()` announce the change to the other tabs
- * of the PWA (`announceSessionChange`); `revalidate()` is how a context
- * learns a change made elsewhere.
+ * of the PWA (`announceSessionChange`), `logout()` with reason `'logout'`;
+ * `revalidate()` is how a context learns a change made elsewhere, and
+ * `forgetLocal()` how it learns a logout.
  */
 export const useSessionStore = defineStore('session', () => {
   const nodeUrl = ref(isBex() ? null : window.location.origin)
@@ -212,7 +213,7 @@ export const useSessionStore = defineStore('session', () => {
     }
     await clear()
     lastError.value = failure
-    announceSessionChange()
+    announceSessionChange('logout')
     // The saved feed page and draft belong to the account that just left; an expiry keeps them.
     await getKV().remove(KEYS.feedLastPage).catch(() => {})
     await getKV().remove(KEYS.draft).catch(() => {})
@@ -225,6 +226,20 @@ export const useSessionStore = defineStore('session', () => {
     access.value = null
     status.value = 'anonymous'
     announceSessionChange()
+  }
+
+  /**
+   * Ends the session in this context after another context logged out: no
+   * request, no announcement, and storage is left to the context that logged
+   * out. It holds whether or not the node can be reached.
+   */
+  function forgetLocal () {
+    bump()
+    account.value = null
+    access.value = null
+    csrfToken.value = null
+    status.value = 'anonymous'
+    lastError.value = null
   }
 
   /**
@@ -271,6 +286,7 @@ export const useSessionStore = defineStore('session', () => {
     login,
     logout,
     expire,
+    forgetLocal,
     setNode,
     nodeStatus
   }

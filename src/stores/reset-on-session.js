@@ -12,7 +12,9 @@ import { useComposerStore } from 'src/stores/composer.js'
  * The composer keeps its draft through a session that ends and comes back
  * for the same speaker on the same node. It forgets it when a speaker other
  * than the last one seen signs in, or the node moves from one to another;
- * learning the first speaker or node is no change.
+ * learning the first speaker or node is no change. A logout learned from
+ * another context (`session.forgetLocal()`) forgets it before the session is
+ * cleared, so no pending save can write it back.
  *
  * Returns the function that stops watching.
  */
@@ -28,6 +30,9 @@ export function resetOnSessionChange () {
   let speaker = session.account?.speaker?.speaker_id ?? null
   let node = session.nodeUrl ?? null
   const stops = [
+    session.$onAction(({ name }) => {
+      if (name === 'forgetLocal') composer.forgetAccount()
+    }),
     watch(() => session.status, (status, previous) => {
       if (previous === 'authenticated' && status !== 'authenticated') reset()
     }, { flush: 'sync' }),
