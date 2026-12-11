@@ -8,18 +8,29 @@
       :hint="t('Paste text to split into separate thoughts.')"
       autogrow
       outlined
+      :color="colors.color"
     />
     <div class="row q-gutter-sm">
       <q-btn
         data-test="distill"
-        color="primary"
+        class="jot-action"
+        :color="colors.color"
         outline
+        no-caps
         :label="t('Distill')"
         :loading="composer.distilling"
         :disable="!text.trim()"
         @click="composer.distill(text)"
       />
-      <q-btn data-test="add-row" flat icon="add" :label="t('Add thought')" @click="composer.addRow()" />
+      <q-btn
+        data-test="add-row"
+        class="jot-action"
+        flat
+        no-caps
+        icon="add"
+        :label="t('Add thought')"
+        @click="composer.addRow()"
+      />
     </div>
 
     <div v-for="row in composer.multi" :key="row.key" data-test="row" class="column q-gutter-xs">
@@ -59,15 +70,20 @@
         :verity="row.verity"
         :valence="row.valence"
         :disable-verity="row.type === 'question'"
+        :type="row.type"
         @update:verity="(verity) => composer.updateRow(row.key, { verity })"
         @update:valence="(valence) => composer.updateRow(row.key, { valence })"
       />
     </div>
 
-    <div>
+    <div class="row justify-end">
       <q-btn
         data-test="stake-all"
-        color="primary"
+        class="jot-action"
+        unelevated
+        no-caps
+        :color="colors.color"
+        :text-color="colors.textColor"
         :label="t('Stake all')"
         :loading="composer.staking"
         :disable="!ready"
@@ -83,13 +99,15 @@ import { useI18n } from "vue-i18n";
 import { useComposerStore } from "stores/composer";
 import { ALLOWED_TYPES } from "src/constants/fourthought.js";
 import ThoughtSliders from "components/ThoughtSliders.vue";
+import { typeColor } from "src/utils/type-color.js";
 
 const capitalize = (word) => word[0].toUpperCase() + word.slice(1);
 
 /**
  * Distills pasted text into rows, lets each row be edited, and stakes them in
  * order. Emits `done({ staked, queued, failed })` after a stake run; rows
- * that failed on the network went to the outbox and count in `queued`.
+ * that failed on the network went to the outbox and count in `queued`. Each
+ * row's sliders take its own type's colour; the actions take the draft's.
  */
 export default defineComponent({
   name: "MultiStakeEditor",
@@ -102,6 +120,7 @@ export default defineComponent({
     const { t } = useI18n();
     const composer = useComposerStore();
     const text = ref("");
+    const colors = computed(() => typeColor(composer.draft.type));
 
     const typeOptions = computed(() =>
       ALLOWED_TYPES.map((value) => ({ value, label: t(capitalize(value)) }))
@@ -119,7 +138,7 @@ export default defineComponent({
       } catch {}
     }
 
-    return { t, composer, text, typeOptions, ready, stakeAll };
+    return { t, composer, text, colors, typeOptions, ready, stakeAll };
   },
 });
 </script>

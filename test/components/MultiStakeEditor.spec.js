@@ -55,6 +55,18 @@ describe('MultiStakeEditor', () => {
     expect(findAll(wrapper, 'row')).toHaveLength(1)
   })
 
+  it('colours each row by its type and the actions by the draft type', async () => {
+    const wrapper = await mountEditor()
+    const composer = useComposerStore()
+    composer.update({ type: 'prediction' })
+    composer.addRow()
+    composer.updateRow(composer.addRow().key, { type: 'reflection' })
+    await flushPromises()
+    expect(wrapper.findAllComponents(QSlider).map((s) => s.props('color'))).toEqual(['statement', 'statement', 'reflection', 'reflection'])
+    expect(find(wrapper, 'stake-all').classes()).toEqual(expect.arrayContaining(['bg-prediction', 'text-on-prediction']))
+    expect(find(wrapper, 'distill').classes()).toEqual(expect.arrayContaining(['q-btn--outline', 'text-prediction']))
+  })
+
   it('distills pasted text into rows', async () => {
     const wrapper = await mountEditor()
     expect(disabled(find(wrapper, 'distill'))).toBe(true)

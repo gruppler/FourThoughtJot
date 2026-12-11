@@ -56,14 +56,72 @@ describe('ThoughtComposer', () => {
       thought: 'The dam held.', type: 'prediction', tier: 'global', domain: 'health', verity: 0.9, valence: -0.4
     })
     expect(toggle(wrapper, 'tier').props('options').map((o) => o.value)).toEqual(['private', 'local', 'global'])
-    expect(slider(wrapper, 'verity').props('labelValue')).toBe('Probably True')
-    expect(slider(wrapper, 'valence').props('labelValue')).toBe('Somewhat Bad')
+    expect(find(wrapper, 'verity-value').text()).toBe('Probably True')
+    expect(find(wrapper, 'valence-value').text()).toBe('Somewhat Bad')
   })
 
   it('labels the sliders from the label scheme', async () => {
     const wrapper = await mountComposer()
-    expect(slider(wrapper, 'verity').props('labelValue')).toBe('Uncertain')
-    expect(slider(wrapper, 'valence').props('labelValue')).toBe('Neutral')
+    expect(find(wrapper, 'verity-value').text()).toBe('Uncertain')
+    expect(find(wrapper, 'valence-value').text()).toBe('Neutral')
+  })
+
+  it('names each slider and the ends of its range around it', async () => {
+    const wrapper = await mountComposer()
+    for (const [name, title, low, high] of [['verity', 'Verity', 'False', 'True'], ['valence', 'Valence', 'Harmful', 'Aligned']]) {
+      const block = find(wrapper, `${name}-block`)
+      expect(block.find('.thought-slider__name').text()).toBe(title)
+      expect(block.findAll('.thought-slider__ends span').map((end) => end.text())).toEqual([low, high])
+    }
+  })
+
+  it.each([
+    ['statement', 'on-statement'],
+    ['reflection', 'on-reflection'],
+    ['prediction', 'on-prediction'],
+    ['question', 'on-question']
+  ])('colours every control for a %s', async (type, textColor) => {
+    const wrapper = await mountComposer()
+    useComposerStore().update({ type })
+    await flushPromises()
+    for (const name of ['type', 'tier', 'mode']) {
+      expect(toggle(wrapper, name).props('toggleColor'), name).toBe(type)
+      expect(toggle(wrapper, name).props('toggleTextColor'), name).toBe(textColor)
+    }
+    expect(wrapper.findComponent({ name: 'QInput' }).props('color')).toBe(type)
+    expect(wrapper.findComponent(QSelect).props('color')).toBe(type)
+    for (const name of ['verity', 'valence']) {
+      expect(slider(wrapper, name).props('color')).toBe(type)
+      expect(find(wrapper, `${name}-value`).classes()).toEqual(expect.arrayContaining([`bg-${type}`, `text-${textColor}`]))
+    }
+    expect(find(wrapper, 'stake').classes()).toEqual(expect.arrayContaining([`bg-${type}`, `text-${textColor}`]))
+    expect(find(wrapper, 'suggest').classes()).toEqual(expect.arrayContaining(['q-btn--outline', `text-${type}`]))
+    expect(find(wrapper, 'reference-add').classes()).toEqual(expect.arrayContaining([`bg-${type}`, `text-${textColor}`]))
+  })
+
+  it('labels the full-width type and tier toggles', async () => {
+    const wrapper = await mountComposer()
+    expect(toggle(wrapper, 'type').props()).toMatchObject({ spread: true, stack: true })
+    expect(toggle(wrapper, 'type').props('options').map((o) => o.label)).toEqual(['Statement', 'Reflection', 'Prediction', 'Question'])
+    expect(toggle(wrapper, 'tier').props('spread')).toBe(true)
+    expect(toggle(wrapper, 'tier').props('options').map((o) => [o.label, o.icon])).toEqual([
+      ['Private', 'private'], ['Local', 'local'], ['Global', 'global']
+    ])
+  })
+
+  it('shows the domain as General and keeps sending cognicism', async () => {
+    const wrapper = await mountComposer()
+    const domain = wrapper.findComponent(QSelect)
+    expect(domain.props('modelValue')).toBe('cognicism')
+    expect(domain.props('options')[0]).toEqual({ value: 'cognicism', label: 'General' })
+    expect(domain.text()).toContain('General')
+  })
+
+  it('puts the domain and the mode switch side by side', async () => {
+    const wrapper = await mountComposer()
+    const row = find(wrapper, 'domain-mode')
+    expect(row.find('[data-test="domain"]').exists()).toBe(true)
+    expect(row.find('[data-test="mode"]').exists()).toBe(true)
   })
 
   it('disables the verity slider for a question', async () => {
@@ -274,6 +332,7 @@ describe('ThoughtComposer', () => {
     const wrapper = await mountComposer({ compact: true })
     useComposerStore().mode = 'multi'
     await flushPromises()
+    expect(find(wrapper, 'domain-mode').exists()).toBe(false)
     expect(find(wrapper, 'domain').exists()).toBe(false)
     expect(toggle(wrapper, 'mode')).toBeUndefined()
     expect(wrapper.findComponent(MultiStakeEditor).exists()).toBe(false)

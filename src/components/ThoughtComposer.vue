@@ -1,26 +1,6 @@
 <template>
-  <div class="thought-composer column q-gutter-sm">
-    <q-btn-toggle
-      data-test="type"
-      :model-value="draft.type"
-      :options="typeOptions"
-      :toggle-color="draft.type"
-      no-caps
-      spread
-      stack
-      @update:model-value="(type) => composer.update({ type })"
-    />
-
-    <div v-if="!compact" class="row justify-end">
-      <q-btn-toggle
-        data-test="mode"
-        v-model="composer.mode"
-        :options="modeOptions"
-        size="sm"
-        no-caps
-        dense
-      />
-    </div>
+  <div class="thought-composer column no-wrap">
+    <composer-header :compact="compact" />
 
     <div v-if="composer.fieldErrors.form" data-test="form-error" class="text-negative" role="alert">
       {{ composer.fieldErrors.form }}
@@ -65,7 +45,7 @@
         :hint="t('Write one concise, independently evaluable thought.')"
         :error="Boolean(composer.fieldErrors.thought)"
         :error-message="composer.fieldErrors.thought"
-        :color="draft.type"
+        :color="colors.color"
         :readonly="composer.staking"
         autogrow
         autofocus
@@ -77,41 +57,33 @@
         :verity="draft.verity"
         :valence="draft.valence"
         :disable-verity="draft.type === 'question'"
-        :color="draft.type"
+        :type="draft.type"
         @update:verity="(verity) => composer.update({ verity })"
         @update:valence="(valence) => composer.update({ valence })"
       />
 
       <reference-picker />
 
-      <div class="row items-center q-gutter-sm">
-        <q-btn-toggle
-          data-test="tier"
-          :model-value="draft.tier"
-          :options="tierOptions"
-          size="sm"
-          dense
-          @update:model-value="(tier) => composer.update({ tier })"
-        />
-        <q-select
-          v-if="!compact"
-          data-test="domain"
-          class="col"
-          :model-value="draft.domain"
-          :options="domainOptions"
-          :label="t('Domain')"
-          emit-value
-          map-options
-          dense
-          outlined
-          @update:model-value="(domain) => composer.update({ domain })"
-        />
-      </div>
+      <q-btn-toggle
+        data-test="tier"
+        class="jot-segmented jot-h44"
+        :model-value="draft.tier"
+        :options="tierOptions"
+        :toggle-color="colors.color"
+        :toggle-text-color="colors.textColor"
+        unelevated
+        no-caps
+        spread
+        @update:model-value="(tier) => composer.update({ tier })"
+      />
 
-      <div class="row justify-end q-gutter-sm">
+      <div class="row justify-end no-wrap q-gutter-x-sm">
         <q-btn
           data-test="suggest"
-          flat
+          class="jot-action"
+          outline
+          no-caps
+          :color="colors.color"
           :label="t('Suggest')"
           :loading="composer.suggesting"
           :disable="!hasThought"
@@ -119,7 +91,11 @@
         />
         <q-btn
           data-test="stake"
-          color="primary"
+          class="jot-action"
+          unelevated
+          no-caps
+          :color="colors.color"
+          :text-color="colors.textColor"
           :label="t('Stake')"
           :loading="composer.staking"
           :disable="!canSubmit"
@@ -135,23 +111,25 @@ import { computed, defineComponent, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useComposerStore } from "stores/composer";
 import { useSessionStore } from "stores/session";
-import { ALLOWED_DOMAINS, ALLOWED_TIERS, ALLOWED_TYPES } from "src/constants/fourthought.js";
+import { ALLOWED_TIERS } from "src/constants/fourthought.js";
 import ThoughtSliders from "components/ThoughtSliders.vue";
 import ReferencePicker from "components/ReferencePicker.vue";
 import MultiStakeEditor from "components/MultiStakeEditor.vue";
+import ComposerHeader from "components/ComposerHeader.vue";
+import { typeColor } from "src/utils/type-color.js";
 
 const capitalize = (word) => word[0].toUpperCase() + word.slice(1);
 
 /**
  * The composer shared by the app and the extension popup. Ctrl or Cmd+Enter
- * in the thought stakes. `compact` drops the domain select and the
- * single/multi switch. Emits `staked(entry)` for each thought staked, and
+ * in the thought stakes. Every control takes the colour of the selected
+ * type. `compact` drops the domain select and the single/multi switch. Emits `staked(entry)` for each thought staked, and
  * `queued()` after a stake run that put thoughts in the outbox, which a
  * notice confirms until the thought changes.
  */
 export default defineComponent({
   name: "ThoughtComposer",
-  components: { ThoughtSliders, ReferencePicker, MultiStakeEditor },
+  components: { ComposerHeader, ThoughtSliders, ReferencePicker, MultiStakeEditor },
   props: {
     compact: { type: Boolean, default: false },
   },
@@ -163,6 +141,7 @@ export default defineComponent({
     composer.load();
 
     const draft = computed(() => composer.draft);
+    const colors = computed(() => typeColor(draft.value.type));
     const queued = ref(false);
     watch(() => draft.value.thought, (thought) => {
       if (thought) queued.value = false;
@@ -175,19 +154,9 @@ export default defineComponent({
     const hasThought = computed(() => Boolean(draft.value.thought.trim()));
     const canSubmit = computed(() => session.canStake && hasThought.value);
 
-    const typeOptions = computed(() =>
-      ALLOWED_TYPES.map((value) => ({ value, label: t(capitalize(value)), icon: value }))
-    );
     const tierOptions = computed(() =>
-      ALLOWED_TIERS.map((value) => ({ value, icon: value, attrs: { "aria-label": t(capitalize(value)) } }))
+      ALLOWED_TIERS.map((value) => ({ value, icon: value, label: t(capitalize(value)) }))
     );
-    const domainOptions = computed(() =>
-      ALLOWED_DOMAINS.map((value) => ({ value, label: t(capitalize(value)) }))
-    );
-    const modeOptions = computed(() => [
-      { value: "single", label: t("Single") },
-      { value: "multi", label: t("Multi") },
-    ]);
 
     async function stake() {
       if (!canSubmit.value) return;
@@ -218,13 +187,11 @@ export default defineComponent({
       composer,
       session,
       draft,
+      colors,
       queued,
       hasThought,
       canSubmit,
-      typeOptions,
       tierOptions,
-      domainOptions,
-      modeOptions,
       stake,
       onEnter,
       multiDone,
@@ -232,3 +199,10 @@ export default defineComponent({
   },
 });
 </script>
+
+<style scoped>
+.thought-composer {
+  gap: 12px;
+  min-width: 0;
+}
+</style>

@@ -34,6 +34,51 @@ $on-types: (
   color: #fff;
 }
 
+// Composer controls: segmented toggles, fixed control heights, paired columns.
+.jot-segmented {
+  border: 1px solid rgba(127, 127, 127, 0.4);
+  border-radius: 6px;
+  overflow: hidden;
+  .q-btn {
+    min-width: 0;
+  }
+  .q-btn__content {
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
+}
+// A bordered toggle's buttons sit 1px inside its border on each side.
+.jot-segmented.jot-h40 .q-btn {
+  min-height: 38px;
+}
+.jot-segmented.jot-h44 .q-btn {
+  min-height: 42px;
+}
+.q-field.jot-h44 {
+  .q-field__control,
+  .q-field__marginal,
+  .q-field__native {
+    height: 44px;
+    min-height: 44px;
+  }
+}
+.jot-square44 {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+}
+.jot-pair {
+  gap: 8px;
+  > * {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}
+.jot-action {
+  min-height: 40px;
+  padding: 0 18px;
+}
+
 .handle {
   cursor: move !important;
 }
