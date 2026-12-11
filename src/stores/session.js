@@ -174,14 +174,22 @@ export const useSessionStore = defineStore('session', () => {
     return revalidating
   }
 
+  /** The current session generation; a write records it with its CSRF token. */
+  function generation () {
+    return epoch
+  }
+
   /**
-   * Fetches a fresh CSRF token. Concurrent callers share one request. Returns
+   * Fetches a fresh CSRF token for the write started in generation `since`
+   * (the current one by default). Returns null without a request when the
+   * session has changed since. Concurrent callers share one request. Returns
    * null, after `expire()`, when the node no longer knows the session. When
    * the session changed while the request was out, the answer is dropped and
    * null is returned. When the node answers for another speaker, that session
    * is applied as a new one and null is returned.
    */
-  function refreshCsrf () {
+  function refreshCsrf (since = epoch) {
+    if (since !== epoch) return Promise.resolve(null)
     if (!refreshing) {
       const started = epoch
       const run = (async () => {
@@ -307,6 +315,7 @@ export const useSessionStore = defineStore('session', () => {
     displayName,
     init,
     revalidate,
+    generation,
     refreshCsrf,
     login,
     logout,

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { HttpResponse } from 'msw'
+import { http, HttpResponse } from 'msw'
 import { NODE, server } from '../msw/server.js'
 import { rhizome, SINGLE_CLAIM_MESSAGE } from '../msw/handlers.js'
 import { atNodeOrigin, resetApp } from '../helpers/app.js'
@@ -606,6 +606,36 @@ describe('useComposerStore', () => {
       expect(await composer.stakeOne({ ...DEFAULTS, thought: 'Other.' })).toEqual({ queued: true })
       expect(composer.draft.thought).toBe('Mine.')
       expect(useOutboxStore().items[0].payload.thought).toBe('Other.')
+    })
+
+    it('never resends the draft as the account applied while its POST was out', async () => {
+      const composer = await signedIn()
+      const session = useSessionStore()
+      rhizome.state.accounts.find((a) => a.account.login_name === 'reader').access.stake = true
+      const tokens = []
+      server.events.on('request:start', ({ request }) => {
+        if (new URL(request.url).pathname === '/api/fourthought/stake') tokens.push(request.headers.get('X-Rhizome-CSRF'))
+      })
+      let release = null
+      server.use(http.post(NODE + '/api/fourthought/stake', () => {
+        if (release) return undefined
+        return new Promise((resolve) => {
+          release = () => resolve(undefined)
+        })
+      }))
+      composer.update({ thought: 'Alice only.' })
+      const staking = composer.stakeOne()
+      await vi.waitFor(() => expect(release).toBeTypeOf('function'))
+      const reader = rhizome.signIn('reader')
+      await session.revalidate()
+      expect(session.displayName).toBe('Reader')
+      release()
+      expect(await staking).toBeNull()
+      expect(tokens).toHaveLength(1)
+      expect(tokens).not.toContain(reader.csrf_token)
+      expect(rhizome.state.entries.some((e) => e.thought === 'Alice only.')).toBe(false)
+      expect(composer.draft.thought).toBe('Alice only.')
+      expect(useOutboxStore().items).toEqual([])
     })
 
     it('keeps the draft and shows the error when there is no speaker to queue it under', async () => {

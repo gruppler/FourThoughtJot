@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { HttpResponse } from 'msw'
+import { http, HttpResponse } from 'msw'
 import { NODE, server } from '../msw/server.js'
 import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, resetApp } from '../helpers/app.js'
@@ -72,6 +72,24 @@ const fail = (route, status, error) =>
 const offline = (route) => server.use(...rhizome({ [route]: () => HttpResponse.error() }))
 
 const stored = () => getKV().get(KEYS.outbox)
+
+/**
+ * Holds the first stake POST until `release()`, which hands it to the fake
+ * node as it stands then; later stake POSTs pass straight through.
+ */
+function holdStake () {
+  let release = null
+  server.use(http.post(NODE + '/api/fourthought/stake', () => {
+    if (release) return undefined
+    return new Promise((resolve) => {
+      release = () => resolve(undefined)
+    })
+  }))
+  return {
+    pending: () => release !== null,
+    release: () => release()
+  }
+}
 
 /** A `navigator.locks` that grants each name to one holder at a time, and records requests. */
 function stubLocks () {
@@ -454,6 +472,30 @@ describe('useOutboxStore', () => {
       expect(posts()).toBe(0)
       const [left] = await stored()
       expect(left).toMatchObject({ clientId: queued.clientId, state: 'queued', attempts: 0, lastError: null })
+    })
+
+    it('never resends a stake as the account applied while its POST was out', async () => {
+      const queued = item()
+      const outbox = await seeded([queued])
+      const session = useSessionStore()
+      rhizome.state.accounts.find((a) => a.account.login_name === 'reader').access.stake = true
+      const stakes = []
+      server.events.on('request:start', ({ request }) => {
+        if (new URL(request.url).pathname === '/api/fourthought/stake') stakes.push(request.headers.get('X-Rhizome-CSRF'))
+      })
+      const held = holdStake()
+      const flushing = outbox.flush()
+      await vi.waitFor(() => expect(held.pending()).toBe(true))
+      const reader = rhizome.signIn('reader')
+      await session.revalidate()
+      expect(session.displayName).toBe('Reader')
+      held.release()
+      await flushing
+      expect(stakes).toHaveLength(1)
+      expect(stakes).not.toContain(reader.csrf_token)
+      expect(rhizome.state.entries.some((e) => e.thought === STAKE.thought)).toBe(false)
+      const [left] = await stored()
+      expect(left).toMatchObject({ clientId: queued.clientId, state: 'queued', attempts: 0, lastError: { kind: 'csrf' } })
     })
 
     it('keeps the item queued when another account signed in on the cookie', async () => {

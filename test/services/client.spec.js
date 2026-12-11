@@ -269,6 +269,24 @@ describe('createClient: CSRF', () => {
     expect(rhizome.state.votes).toEqual([])
   })
 
+  it('hands the refresh the generation read when the write was sent', async () => {
+    rhizome.signIn('alice')
+    const getEpoch = vi.fn().mockReturnValueOnce(7).mockReturnValue(8)
+    const refreshCsrf = vi.fn(async () => null)
+    const client = createClient({ transport: fetchTransport(NODE), getCsrf: () => 'stale', getEpoch, refreshCsrf })
+    const err = await client.stake({ thought: 'One claim.', tier: 'local' }).catch((e) => e)
+    expect(err).toMatchObject({ kind: 'csrf' })
+    expect(getEpoch).toHaveBeenCalledTimes(1)
+    expect(refreshCsrf).toHaveBeenCalledWith(7)
+  })
+
+  it('hands the refresh generation 0 without getEpoch', async () => {
+    rhizome.signIn('alice')
+    const { client, refreshCsrf } = setup({ csrf: 'stale' })
+    await client.vote({ id: 1, verity: 0.5, valence: 0 }).catch((e) => e)
+    expect(refreshCsrf).toHaveBeenCalledWith(0)
+  })
+
   it('throws the second csrf error without refreshing again', async () => {
     rhizome.signIn('alice')
     const { client, requests, refreshCsrf } = setup({ csrf: 'stale', refreshed: 'still-stale' })

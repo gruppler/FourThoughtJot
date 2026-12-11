@@ -443,6 +443,21 @@ describe('session store', () => {
       expect(session.displayName).toBe('Reader')
     })
 
+    it('returns null without a request for a write started in an earlier generation', async () => {
+      const session = useSessionStore()
+      await session.login(...ALICE)
+      const stale = session.generation()
+      await session.login('reader', 'fictional reader password')
+      const seen = vi.fn()
+      server.events.on('request:start', seen)
+      expect(await session.refreshCsrf(stale)).toBeNull()
+      expect(seen).not.toHaveBeenCalled()
+      expect(session.displayName).toBe('Reader')
+      rhizome.state.session.csrf_token = 'reader-fresh'
+      expect(await session.refreshCsrf(session.generation())).toBe('reader-fresh')
+      expect(seen).toHaveBeenCalledTimes(1)
+    })
+
     it('rethrows other errors and keeps the session', async () => {
       const session = useSessionStore()
       await session.login(...ALICE)

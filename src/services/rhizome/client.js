@@ -10,18 +10,20 @@ const clamp = (value, lo, hi) => Math.max(lo, Math.min(hi, value))
  * classified kind.
  *
  * Writes (any non-GET) send `X-Rhizome-CSRF` from `getCsrf()` when it is a
- * non-empty string. A write rejected with kind `csrf` awaits `refreshCsrf()`
- * once and is retried once with the returned token; the retry's outcome is
+ * non-empty string. A write rejected with kind `csrf` awaits
+ * `refreshCsrf(epoch)` once, where `epoch` is the `getEpoch()` read with the
+ * token, and is retried once with the returned token; the retry's outcome is
  * final. When the refresh yields no token, the write is not resent and the
  * original `csrf` error is thrown.
  *
  * @param {{
  *   transport: (req: { method: string, path: string, query?: object, body?: any, headers?: object }) => Promise<{ status: number, data: any }>,
  *   getCsrf: () => string | null,
- *   refreshCsrf: () => Promise<string | null>
+ *   getEpoch?: () => number,
+ *   refreshCsrf: (epoch: number) => Promise<string | null>
  * }} options
  */
-export function createClient ({ transport, getCsrf, refreshCsrf }) {
+export function createClient ({ transport, getCsrf, getEpoch = () => 0, refreshCsrf }) {
   async function send (req, token) {
     const headers = token ? { 'X-Rhizome-CSRF': token } : {}
     const { status, data } = await transport({ ...req, headers })
@@ -33,6 +35,8 @@ export function createClient ({ transport, getCsrf, refreshCsrf }) {
 
   async function post (path, body) {
     const req = { method: 'POST', path, body }
+    // The generation is read with the token, so the retry stays with the session that started the write.
+    const epoch = getEpoch()
     let rejected
     try {
       return await send(req, getCsrf())
@@ -40,7 +44,7 @@ export function createClient ({ transport, getCsrf, refreshCsrf }) {
       if (err.kind !== 'csrf') throw err
       rejected = err
     }
-    const token = await refreshCsrf()
+    const token = await refreshCsrf(epoch)
     if (!token) throw rejected
     return send(req, token)
   }
