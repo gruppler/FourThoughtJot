@@ -65,7 +65,8 @@ export async function findExistingStake (client, payload, queuedAt, speakerId) {
  *
  * An item is bound to the speaker and node it was queued under; `flush()`
  * sends only the items of the current authenticated session and leaves the
- * rest queued. Items go oldest first. `sentAt` is written before each send;
+ * rest queued; an item that stops belonging to the session while `sentAt` is
+ * written stays queued, unsent. Items go oldest first. `sentAt` is written before each send;
  * the write is best-effort, so after a storage failure the marker may be
  * missing. A stake whose earlier send may have landed (`attempts > 0` or
  * `sentAt` set) is first looked up with `findExistingStake` and dropped if
@@ -191,6 +192,8 @@ export const useOutboxStore = defineStore('outbox', () => {
       }
       if (!isCurrent(item)) return false
       if (!(await update(item.clientId, { sentAt: new Date().toISOString() }))) return true
+      // The client reads the CSRF token when the request starts, so ownership is checked in the same tick.
+      if (!isCurrent(item)) return false
       await (item.kind === 'stake' ? client.stake(item.payload) : client.vote(item.payload))
     } catch (err) {
       const kind = KINDS.includes(err.kind) ? err.kind : 'server'

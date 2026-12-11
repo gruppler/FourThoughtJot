@@ -431,6 +431,31 @@ describe('useOutboxStore', () => {
       expect(outbox.items[0]).toMatchObject({ attempts: 0, lastError: { kind: 'csrf' } })
     })
 
+    it.each(['stake', 'vote'])('never sends a %s once another account is applied while sentAt is stored', async (kind) => {
+      const queued = kind === 'stake'
+        ? item()
+        : item({ kind: 'vote', payload: { id: 1, verity: 0.8, valence: 0.2 } })
+      const outbox = await seeded([queued])
+      const session = useSessionStore()
+      const stakes = requestsTo('/api/fourthought/stake')
+      const votes = requestsTo('/api/fourthought/vote')
+      const posts = () => stakes.length + votes.length
+      const kv = getKV()
+      const set = kv.set.bind(kv)
+      vi.spyOn(kv, 'set').mockImplementation(async (key, value) => {
+        if (key === KEYS.outbox && value.some((i) => i.sentAt)) {
+          rhizome.signIn('reader')
+          await session.revalidate()
+        }
+        return set(key, value)
+      })
+      expect(await outbox.flush()).toBeUndefined()
+      expect(session.displayName).toBe('Reader')
+      expect(posts()).toBe(0)
+      const [left] = await stored()
+      expect(left).toMatchObject({ clientId: queued.clientId, state: 'queued', attempts: 0, lastError: null })
+    })
+
     it('keeps the item queued when another account signed in on the cookie', async () => {
       const queued = item({ queuedAt: '2026-12-05T09:00:00.000Z' })
       const outbox = await seeded([queued, item()])
