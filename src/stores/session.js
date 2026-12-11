@@ -25,7 +25,8 @@ const speakerOf = (payload) => payload?.speaker?.speaker_id ?? null
  * `login()`, refresh or `logout()` clears it, as does `setNode()`.
  *
  * `login()`, `logout()` and `expire()` announce the change to the other tabs
- * of the PWA (`announceSessionChange`), `logout()` with reason `'logout'`;
+ * of the PWA (`announceSessionChange`), `logout()` with reason `'logout'` and
+ * the speaker who left;
  * `revalidate()` is how a context learns a change made elsewhere, and
  * `forgetLocal()` how it learns a logout.
  */
@@ -238,6 +239,7 @@ export const useSessionStore = defineStore('session', () => {
    * is reported in `lastError`, not thrown.
    */
   async function logout () {
+    const speakerId = speakerOf(account.value)
     let failure = null
     try {
       await useRhizome().logout()
@@ -246,14 +248,19 @@ export const useSessionStore = defineStore('session', () => {
     }
     await clear()
     lastError.value = failure
-    announceSessionChange('logout')
+    announceSessionChange('logout', speakerId)
     // The saved feed page and draft belong to the account that just left; an expiry keeps them.
     await getKV().remove(KEYS.feedLastPage).catch(() => {})
     await getKV().remove(KEYS.draft).catch(() => {})
   }
 
-  /** Drops the credentials of a session the node rejected. Persisted data is untouched. */
+  /**
+   * Drops the credentials of a session the node rejected. Persisted data is
+   * untouched. Unless the session is `authenticated` there is nothing to end,
+   * so it does nothing.
+   */
   function expire () {
+    if (status.value !== 'authenticated') return
     bump()
     csrfToken.value = null
     access.value = null

@@ -53,22 +53,31 @@ describe('session sync', () => {
       expect(session.revalidate).toHaveBeenCalledTimes(1)
     })
 
-    it('announces a logout with its reason', () => {
-      announceSessionChange('logout')
+    it('announces a logout with its reason and the speaker who left', () => {
+      announceSessionChange('logout', 'spk-alice')
       expect(FakeBroadcastChannel.posted).toEqual([
-        { name: SESSION_CHANNEL, data: { type: 'session.changed', reason: 'logout' } }
+        { name: SESSION_CHANNEL, data: { type: 'session.changed', reason: 'logout', speakerId: 'spk-alice' } }
       ])
     })
 
-    it('forgets the session locally on a logout from another tab, without revalidating', () => {
+    it('forgets the session locally on a logout of its speaker from another tab, without revalidating', () => {
       const session = fakeSession()
       stop = revalidateOnSessionChange(session)
-      postFromAnotherTab(SESSION_CHANNEL, { type: 'session.changed', reason: 'logout' })
+      postFromAnotherTab(SESSION_CHANNEL, { type: 'session.changed', reason: 'logout', speakerId: 'spk-alice' })
       expect(session.forgetLocal).toHaveBeenCalledTimes(1)
       expect(session.revalidate).not.toHaveBeenCalled()
       postFromAnotherTab(SESSION_CHANNEL, { type: 'session.changed', reason: 'login' })
       expect(session.forgetLocal).toHaveBeenCalledTimes(1)
       expect(session.revalidate).toHaveBeenCalledTimes(1)
+    })
+
+    it('revalidates on a logout of another speaker than its own', () => {
+      const session = fakeSession('spk-reader')
+      stop = revalidateOnSessionChange(session)
+      postFromAnotherTab(SESSION_CHANNEL, { type: 'session.changed', reason: 'logout', speakerId: 'spk-alice' })
+      postFromAnotherTab(SESSION_CHANNEL, { type: 'session.changed', reason: 'logout' })
+      expect(session.forgetLocal).not.toHaveBeenCalled()
+      expect(session.revalidate).toHaveBeenCalledTimes(2)
     })
 
     it('reopens the channel after it was closed', () => {

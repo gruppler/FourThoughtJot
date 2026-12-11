@@ -348,6 +348,24 @@ describe('session store', () => {
       expect(session.access).toBeNull()
       expect(await persisted()).toEqual(before)
     })
+
+    it('neither announces nor starts a generation unless the session is authenticated', async () => {
+      const session = useSessionStore()
+      await session.init()
+      expect(session.status).toBe('anonymous')
+      const anonymous = session.generation()
+      FakeBroadcastChannel.posted = []
+      session.expire()
+      expect(session.generation()).toBe(anonymous)
+      expect(FakeBroadcastChannel.posted).toEqual([])
+      await session.login(...ALICE)
+      session.expire()
+      const expired = session.generation()
+      FakeBroadcastChannel.posted = []
+      session.expire()
+      expect(session.generation()).toBe(expired)
+      expect(FakeBroadcastChannel.posted).toEqual([])
+    })
   })
 
   describe('forgetLocal', () => {
@@ -691,7 +709,7 @@ describe('session store', () => {
       expect(announced()).toBe(0)
       await session.logout()
       expect(announced()).toBe(1)
-      expect(FakeBroadcastChannel.posted.at(-1).data).toEqual({ type: 'session.changed', reason: 'logout' })
+      expect(FakeBroadcastChannel.posted.at(-1).data).toEqual({ type: 'session.changed', reason: 'logout', speakerId: 'spk-alice' })
       await session.login(...ALICE)
       expect(announced()).toBe(2)
       session.expire()

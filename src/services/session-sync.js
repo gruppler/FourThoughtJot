@@ -17,12 +17,12 @@ function sessionChannel () {
 
 /**
  * PWA only: tells the other tabs of this origin, which share the session
- * cookie, that the session changed, with `reason` (`'logout'`) when one is
- * given. Extension pages learn it from `storage.onChanged` instead. Without
- * `BroadcastChannel` it does nothing.
+ * cookie, that the session changed, with `reason` (`'logout'`) and the
+ * `speakerId` who left when a reason is given. Extension pages learn it from
+ * `storage.onChanged` instead. Without `BroadcastChannel` it does nothing.
  */
-export function announceSessionChange (reason) {
-  if (!isBex()) sessionChannel()?.postMessage(reason ? { type: CHANGED, reason } : { type: CHANGED })
+export function announceSessionChange (reason, speakerId = null) {
+  if (!isBex()) sessionChannel()?.postMessage(reason ? { type: CHANGED, reason, speakerId } : { type: CHANGED })
 }
 
 /** Closes this context's channel; the next use opens a new one. */
@@ -41,8 +41,11 @@ export function closeSessionChannel () {
  *
  * A logout elsewhere calls `session.forgetLocal()` instead, which asks the
  * node nothing, so it holds when the node cannot be reached: a message with
- * `reason: 'logout'` (PWA), or the removal of the stored account while this
- * context still holds one (extension).
+ * `reason: 'logout'` for this context's speaker (PWA), or the removal of the
+ * stored account while this context still holds one (extension). A logout
+ * message for another speaker revalidates instead: messages from different
+ * tabs arrive in no set order, so it may describe a session this context has
+ * already left.
  */
 export function revalidateOnSessionChange (session) {
   const revalidate = () => { session.revalidate() }
@@ -65,7 +68,7 @@ export function revalidateOnSessionChange (session) {
     if (ch) {
       const listener = (event) => {
         if (event.data?.type !== CHANGED) return
-        if (event.data.reason === 'logout') session.forgetLocal()
+        if (event.data.reason === 'logout' && event.data.speakerId === speakerOf(session.account)) session.forgetLocal()
         else revalidate()
       }
       ch.addEventListener('message', listener)

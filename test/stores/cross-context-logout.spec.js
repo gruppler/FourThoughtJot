@@ -75,7 +75,7 @@ describe('a logout in another tab', () => {
     const accountCalls = offline()
     await useSessionStore(two).logout()
     expect(FakeBroadcastChannel.posted).toEqual([
-      { name: 'jot-session', data: { type: 'session.changed', reason: 'logout' } }
+      { name: 'jot-session', data: { type: 'session.changed', reason: 'logout', speakerId: 'spk-alice' } }
     ])
     deliver()
     await vi.waitFor(() => expect(session.status).toBe('anonymous'))
@@ -97,5 +97,28 @@ describe('a logout in another tab', () => {
     deliver()
     await vi.advanceTimersByTimeAsync(1000)
     expect(await getKV().get(KEYS.draft)).toBeUndefined()
+  })
+
+  it('keeps a newer login applied here when the logout arrives after it', async () => {
+    const { two, session } = await twoTabs()
+    const accountCalls = []
+    server.events.on('request:start', ({ request }) => {
+      if (new URL(request.url).pathname === '/api/account') accountCalls.push(request)
+    })
+    await useSessionStore(two).logout()
+    const three = createPinia()
+    setActivePinia(three)
+    const reader = await useSessionStore(three).login('reader', 'fictional reader password')
+    const [logout, login] = FakeBroadcastChannel.posted.splice(0)
+    expect(logout.data).toMatchObject({ reason: 'logout', speakerId: 'spk-alice' })
+    postFromAnotherTab(login.name, login.data)
+    await vi.waitFor(() => expect(session.displayName).toBe('Reader'))
+    expect(accountCalls).toHaveLength(1)
+    postFromAnotherTab(logout.name, logout.data)
+    await vi.waitFor(() => expect(accountCalls).toHaveLength(2))
+    await session.revalidate()
+    expect(session.status).toBe('authenticated')
+    expect(session.displayName).toBe('Reader')
+    expect(session.csrfToken).toBe(reader.csrf_token)
   })
 })
