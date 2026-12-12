@@ -6,6 +6,7 @@ import { atNodeOrigin, plugins, resetApp } from '../helpers/app.js'
 import { buildTree } from 'src/stores/thread.js'
 import ThreadTree from 'src/components/ThreadTree.vue'
 import ThoughtCard from 'src/components/ThoughtCard.vue'
+import threadTreeSource from 'src/components/ThreadTree.vue?raw'
 
 installQuasarPlugin()
 
@@ -49,6 +50,17 @@ describe('ThreadTree', () => {
     expect(focused).toHaveLength(1)
     expect(focused[0].attributes('aria-current')).toBe('true')
     expect(focused[0].text()).toContain('Thought 2.')
+  })
+
+  it('keeps the focused card\'s type edge, ringing it with an outline', () => {
+    const items = buildTree([{ ...entry(1), type: 'statement' }, { ...entry(2, 1), type: 'question' }])
+    const wrapper = mountTree({ items, focusId: 2 })
+    const card = wrapper.find('.thread-tree__node--focus .thought-card')
+    expect(card.classes()).toContain('thought-card--question')
+    // Component CSS is not applied under test, so the rule is read from the source.
+    const rule = threadTreeSource.match(/\.thread-tree__node--focus[^{]*\{([^}]*)\}/)[1]
+    expect(rule).not.toMatch(/border/)
+    expect(rule).toMatch(/outline:[^;]*var\(--jot-primary-ink\)/)
   })
 
   it('highlights nothing without a focus', () => {

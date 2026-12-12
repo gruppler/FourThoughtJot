@@ -66,8 +66,11 @@ export default defineComponent({
 </script>
 
 <style scoped>
+/*
+ * A ring outside the card; its border, and so the type edge, stays as it is.
+ * An outline, because the flat card's `no-shadow` removes any box-shadow.
+ */
 .thread-tree__node--focus > :first-child {
-  border-color: var(--jot-primary-ink);
-  box-shadow: 0 0 0 1px var(--jot-primary-ink);
+  outline: 2px solid var(--jot-primary-ink);
 }
 </style>
