@@ -57,6 +57,13 @@ $type-inks-dark: (
   .body--dark .text-#{$name}-ink {
     color: map.get($type-inks-dark, $name) !important;
   }
+  // A ThoughtCard's type as a readable line, for its keyboard focus ring.
+  .thought-card--#{$name} {
+    --card-ink: #{$value};
+  }
+  .body--dark .thought-card--#{$name} {
+    --card-ink: #{map.get($type-inks-dark, $name)};
+  }
 }
 
 // The primary colour follows the selected type at runtime (useTypeTheme sets

@@ -7,6 +7,7 @@ import { buildTree } from 'src/stores/thread.js'
 import ThreadTree from 'src/components/ThreadTree.vue'
 import ThoughtCard from 'src/components/ThoughtCard.vue'
 import threadTreeSource from 'src/components/ThreadTree.vue?raw'
+import thoughtCardSource from 'src/components/ThoughtCard.vue?raw'
 
 installQuasarPlugin()
 
@@ -60,7 +61,16 @@ describe('ThreadTree', () => {
     // Component CSS is not applied under test, so the rule is read from the source.
     const rule = threadTreeSource.match(/\.thread-tree__node--focus[^{]*\{([^}]*)\}/)[1]
     expect(rule).not.toMatch(/border/)
-    expect(rule).toMatch(/outline:[^;]*var\(--jot-primary-ink\)/)
+    expect(rule).toMatch(/outline:[^;]*var\(--card-type\)/)
+    expect(rule).not.toMatch(/--jot-primary-ink|--q-primary/)
+  })
+
+  it('frames the focused card in its own type colour, which the card class sets', () => {
+    // ThoughtCard's `thought-card--<type>` class defines `--card-type` and draws its edge with it.
+    const loop = thoughtCardSource.match(/\.thought-card--#\{\$name\}\s*\{([^]*?)\n {2}\}/)[1]
+    expect(loop).toMatch(/--card-type:\s*#\{\$value\}/)
+    expect(loop).toMatch(/border-left-color:\s*var\(--card-type\)/)
+    expect(thoughtCardSource).toMatch(/\$card-types:[^;]*"question": \$question[^;]*"secondary": \$secondary/)
   })
 
   it('highlights nothing without a focus', () => {

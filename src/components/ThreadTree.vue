@@ -67,10 +67,11 @@ export default defineComponent({
 
 <style scoped>
 /*
- * A ring outside the card; its border, and so the type edge, stays as it is.
+ * A ring outside the card in the card's own type colour (`--card-type`, set
+ * by ThoughtCard), so it matches the type edge whatever type is selected.
  * An outline, because the flat card's `no-shadow` removes any box-shadow.
  */
 .thread-tree__node--focus > :first-child {
-  outline: 2px solid var(--jot-primary-ink);
+  outline: 2px solid var(--card-type);
 }
 </style>

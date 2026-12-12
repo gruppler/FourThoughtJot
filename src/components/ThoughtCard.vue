@@ -201,6 +201,8 @@ export default defineComponent({
 </script>
 
 <style lang="scss" scoped>
+// Each type's colour, as `--card-type` on its card: the left edge, and the
+// frame a thread puts around its focused card.
 $card-types: (
   "statement": $statement,
   "reflection": $reflection,
@@ -216,7 +218,8 @@ $card-types: (
 }
 @each $name, $value in $card-types {
   .thought-card--#{$name} {
-    border-left-color: $value;
+    --card-type: #{$value};
+    border-left-color: var(--card-type);
   }
 }
 .body--dark .thought-card {
@@ -226,7 +229,7 @@ $card-types: (
   padding: 14px 16px 8px;
 }
 .thought-card__body:focus-visible {
-  outline: 2px solid var(--jot-primary-ink);
+  outline: 2px solid var(--card-ink);
   outline-offset: -2px;
 }
 .thought-card__header {

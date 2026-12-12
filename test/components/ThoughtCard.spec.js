@@ -5,6 +5,9 @@ import { QTooltip } from 'quasar'
 import { atNodeOrigin, plugins, resetApp } from '../helpers/app.js'
 import ICONS from 'src/icons.js'
 import ThoughtCard from 'src/components/ThoughtCard.vue'
+import thoughtCardSource from 'src/components/ThoughtCard.vue?raw'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 installQuasarPlugin()
 
@@ -100,6 +103,14 @@ describe('ThoughtCard', () => {
     expect(wrapper.find('.thought-card').classes()).toContain(`thought-card--${type}`)
     expect(find(wrapper, 'verity').find('.score-meter__fill').classes()).toContain(`bg-${type}`)
     expect(find(wrapper, 'valence').find('.score-meter__fill').classes()).toContain(`bg-${type}`)
+  })
+
+  it('rings keyboard focus in the card\'s own type ink', () => {
+    const rule = thoughtCardSource.match(/\.thought-card__body:focus-visible\s*\{([^}]*)\}/)[1]
+    expect(rule).toMatch(/outline:[^;]*var\(--card-ink\)/)
+    const appScss = readFileSync(resolve(process.cwd(), 'src/css/app.scss'), 'utf-8')
+    expect(appScss).toMatch(/\.thought-card--#\{\$name\}\s*\{\s*--card-ink:/)
+    expect(appScss).toMatch(/\.body--dark \.thought-card--#\{\$name\}\s*\{\s*--card-ink:\s*#\{map\.get\(\$type-inks-dark, \$name\)\}/)
   })
 
   it('shows an unknown type by name in the neutral colour, not the selected type\'s', () => {
