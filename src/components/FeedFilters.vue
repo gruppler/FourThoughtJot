@@ -129,11 +129,11 @@ export default defineComponent({
   width: 108px;
 }
 .feed-filters__select--active :deep(.q-field__control:before) {
-  border-color: var(--q-primary);
+  border-color: var(--jot-primary-ink);
   border-width: 1px;
 }
 .feed-filters__select--active :deep(.q-field__native) {
-  color: var(--q-primary);
+  color: var(--jot-primary-ink);
 }
 @media (max-width: 599.98px) {
   .feed-filters__search {

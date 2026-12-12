@@ -49,7 +49,15 @@
     </div>
 
     <q-page-sticky position="bottom-right" :offset="[18, 18]">
-      <q-btn data-test="compose" fab color="primary" :icon="icons.edit" :aria-label="t('Compose')" @click="compose">
+      <q-btn
+        data-test="compose"
+        fab
+        color="primary"
+        text-color="on-primary"
+        :icon="icons.edit"
+        :aria-label="t('Compose')"
+        @click="compose"
+      >
         <q-tooltip anchor="center left" self="center right">{{ t("Compose") }}</q-tooltip>
       </q-btn>
     </q-page-sticky>

@@ -12,9 +12,11 @@
 // to match your app's branding.
 // Tip: Use the "Theme Builder" on Quasar's documentation website.
 
-$primary: #9c27b0;
-$secondary: #ab47bc;
-$accent: #fff;
+// The runtime primary colour is the selected thought type's (useTypeTheme);
+// this is the default type's, statement. Other accents are a neutral blue-grey.
+$primary: #9ccc65;
+$secondary: #78909c;
+$accent: #78909c;
 
 $dark: #1d1d1d;
 $dark-shadow-color: #000;

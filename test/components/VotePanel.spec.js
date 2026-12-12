@@ -43,6 +43,7 @@ describe('VotePanel', () => {
     aggregate.wrapper.unmount()
     const original = await mountPanel('1', { votes: { ...SUMMARY, aggregate: null } })
     expect(values(original.wrapper)).toEqual({ verity: 0.4, valence: -0.2 })
+    expect(find(original.wrapper, 'cast').classes()).toEqual(expect.arrayContaining(['bg-primary', 'text-on-primary']))
   })
 
   it('starts from the defaults without a summary, and loads it', async () => {

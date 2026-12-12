@@ -15,6 +15,7 @@ import { useOutboxStore } from "stores/outbox";
 import { watchSessionExpiry } from "src/router/session-redirect.js";
 import { resetOnSessionChange } from "src/stores/reset-on-session.js";
 import { revalidateOnSessionChange } from "src/services/session-sync.js";
+import { useTypeTheme } from "src/composables/type-theme.js";
 import ICONS from "./icons";
 
 export default defineComponent({
@@ -26,6 +27,7 @@ export default defineComponent({
 
     $q.dark.set(settings.dark);
     watch(() => settings.dark, (val) => $q.dark.set(val));
+    useTypeTheme();
 
     $q.iconMapFn = (name) => {
       const icon = ICONS[name];

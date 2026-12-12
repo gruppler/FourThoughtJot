@@ -30,6 +30,7 @@
       <q-btn
         data-test="cast"
         color="primary"
+        text-color="on-primary"
         :label="t('Vote')"
         :loading="Boolean(summary?.pending)"
         :disable="!session.canStake || Boolean(summary?.pending)"

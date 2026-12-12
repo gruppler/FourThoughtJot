@@ -67,7 +67,7 @@ export default defineComponent({
 
 <style scoped>
 .thread-tree__node--focus > :first-child {
-  border-color: var(--q-primary);
-  box-shadow: 0 0 0 1px var(--q-primary);
+  border-color: var(--jot-primary-ink);
+  box-shadow: 0 0 0 1px var(--jot-primary-ink);
 }
 </style>

@@ -249,7 +249,7 @@ describe('FeedPage', () => {
       expect(sticky.props('position')).toBe('bottom-right')
       const fab = sticky.find('[data-test="compose"]')
       expect(fab.attributes('aria-label')).toBe('Compose')
-      expect(fab.classes()).toEqual(expect.arrayContaining(['q-btn--fab', 'bg-primary']))
+      expect(fab.classes()).toEqual(expect.arrayContaining(['q-btn--fab', 'bg-primary', 'text-on-primary']))
       sticky.findComponent(QTooltip).vm.show()
       await vi.waitFor(() => expect(document.body.querySelector('.q-tooltip')?.textContent).toBe('Compose'))
     })

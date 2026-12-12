@@ -59,6 +59,7 @@ describe('AppLayout', () => {
     useOutboxStore().items = [{ clientId: 'c', kind: 'vote', payload: {}, queuedAt: '', attempts: 0, lastError: null, state: 'queued', speakerId: 'spk-alice', nodeUrl: 'http://node.test' }]
     const { wrapper } = await mountLayout()
     expect(wrapper.find('.q-header').text()).toContain('FourThought Jot')
+    expect(wrapper.find('.q-header').classes()).toContain('text-on-primary')
     expect(wrapper.find('.q-header').findComponent(OutboxBadge).text()).toBe('1')
     expect(wrapper.find('.q-page-container .feed').exists()).toBe(true)
   })
@@ -67,6 +68,7 @@ describe('AppLayout', () => {
     const { router, wrapper } = await mountLayout()
     expect(wrapper.findComponent(QDrawer).exists()).toBe(false)
     const footer = wrapper.findComponent(QFooter)
+    expect(footer.classes()).toContain('text-on-primary')
     const tabs = footer.findAllComponents(QRouteTab)
     expect(tabs.map((tab) => [tab.props('to'), tab.text()])).toEqual([
       ['/', 'Feed'],

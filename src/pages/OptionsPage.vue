@@ -18,6 +18,7 @@
         <q-btn
           data-test="save"
           color="primary"
+          text-color="on-primary"
           :label="t('Save')"
           :loading="saving"
           @click="save"

@@ -4,6 +4,7 @@
     data-test="outbox-badge"
     class="cursor-pointer"
     :color="outbox.failedCount > 0 ? 'negative' : 'primary'"
+    :text-color="outbox.failedCount > 0 ? 'white' : 'on-primary'"
     :label="String(total)"
     :aria-label="`${t('Outbox')}: ${total}`"
     :title="t('Outbox')"

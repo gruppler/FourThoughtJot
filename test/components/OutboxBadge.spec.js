@@ -47,11 +47,13 @@ describe('OutboxBadge', () => {
     const badge = wrapper.findComponent(QBadge)
     expect(badge.text()).toBe('2')
     expect(badge.props('color')).toBe('primary')
+    expect(badge.classes()).toEqual(expect.arrayContaining(['bg-primary', 'text-on-primary']))
     expect(badge.attributes('aria-label')).toBe('Outbox: 2')
     outbox.items.push(entry('failed'))
     await flushPromises()
     expect(badge.text()).toBe('3')
     expect(badge.props('color')).toBe('negative')
+    expect(badge.classes()).toEqual(expect.arrayContaining(['bg-negative', 'text-white']))
   })
 
   it('routes to settings on click', async () => {

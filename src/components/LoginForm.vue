@@ -19,6 +19,7 @@
     <q-btn
       type="submit"
       color="primary"
+      text-color="on-primary"
       :label="t('Log In')"
       :loading="submitting"
       :disable="submitting || rateLimited"

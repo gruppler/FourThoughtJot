@@ -60,9 +60,10 @@ describe('OptionsPage', () => {
     saveNode()
     grant()
     await useSessionStore().init()
-    mount(OptionsPage, { global: { plugins: plugins() } })
+    const wrapper = mount(OptionsPage, { global: { plugins: plugins() } })
     await flushPromises()
     expect(fake.runtime.sendMessage).toHaveBeenCalledWith({ type: 'node.status' })
+    expect(find(wrapper, 'save').classes()).toEqual(expect.arrayContaining(['bg-primary', 'text-on-primary']))
     expect(fake.permissions.request).not.toHaveBeenCalled()
   })
 

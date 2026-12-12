@@ -176,16 +176,12 @@ describe('PopupPage', () => {
     expect(await tooltip(link)).toBe('Open Jot')
   })
 
-  it('colours the Open Jot icon with the selected type', async () => {
+  // The primary colour follows the selected type (useTypeTheme).
+  it('colours the Open Jot icon in the primary ink', async () => {
     const wrapper = await mountPopup()
-    const button = () => wrapper.findAllComponents(QBtn).find((b) => b.attributes('data-test') === 'open-jot')
-    const composer = useComposerStore()
-    for (const type of ['statement', 'reflection', 'prediction', 'question']) {
-      composer.update({ type })
-      await flushPromises()
-      expect(button().props('color')).toBe(type)
-      expect(button().classes()).toContain(`text-${type}`)
-    }
+    const button = wrapper.findAllComponents(QBtn).find((b) => b.attributes('data-test') === 'open-jot')
+    expect(button.props('color')).toBe('primary')
+    expect(button.classes()).toContain('text-primary')
   })
 
   it('asks a logged-out user to log in from Options, through chrome in Chromium', async () => {
@@ -193,6 +189,7 @@ describe('PopupPage', () => {
     const wrapper = await mountPopup({ login: null })
     expect(find(wrapper, 'logged-out').text()).toContain('Log in from Options to stake.')
     expect(wrapper.findComponent(ThoughtComposer).exists()).toBe(false)
+    expect(find(wrapper, 'open-options').classes()).toEqual(expect.arrayContaining(['bg-primary', 'text-on-primary']))
     await find(wrapper, 'open-options').trigger('click')
     expect(fake.runtime.openOptionsPage).toHaveBeenCalledTimes(1)
   })

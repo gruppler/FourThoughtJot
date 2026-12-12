@@ -248,7 +248,7 @@ export default defineComponent({
   overflow-wrap: anywhere;
 }
 .thread-page__reference:focus-visible {
-  outline: 2px solid var(--q-primary);
+  outline: 2px solid var(--jot-primary-ink);
   outline-offset: -2px;
 }
 </style>

@@ -106,7 +106,7 @@ describe('ThoughtCard', () => {
     const wrapper = mountCard({ type: 'opinion' })
     const badge = find(wrapper, 'type')
     expect(badge.attributes('aria-label')).toBe('opinion')
-    expect(badge.classes()).toEqual(expect.arrayContaining(['bg-primary', 'text-white']))
+    expect(badge.classes()).toEqual(expect.arrayContaining(['bg-primary', 'text-on-primary']))
     expect(wrapper.find('.thought-card').classes()).toContain('thought-card--primary')
   })
 

@@ -29,6 +29,29 @@ $on-types: (
   }
 }
 
+// The primary colour follows the selected type at runtime (useTypeTheme sets
+// these on <html>); the defaults are statement's.
+:root {
+  --jot-on-primary: rgba(0, 0, 0, 0.87);
+  --jot-primary-ink: #{$statement};
+}
+
+.text-on-primary {
+  color: var(--jot-on-primary) !important;
+}
+
+// Primary drawn as text, an icon or a line on the page uses the theme's ink
+// shade, which stays readable on its surfaces; `bg-primary` and the header
+// keep the type colour itself.
+:root .text-primary {
+  color: var(--jot-primary-ink) !important;
+}
+.q-field__control,
+.q-item.q-router-link--active,
+.q-item--active {
+  color: var(--jot-primary-ink);
+}
+
 .q-tooltip.q-tooltip--style {
   background: rgba(0, 0, 0, 0.82);
   color: #fff;

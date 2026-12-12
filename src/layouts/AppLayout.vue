@@ -1,6 +1,6 @@
 <template>
   <q-layout view="hHh LpR fFf">
-    <q-header elevated>
+    <q-header elevated class="text-on-primary">
       <q-toolbar>
         <q-toolbar-title>{{ t("appTitle") }}</q-toolbar-title>
         <outbox-badge class="q-mr-sm" />
@@ -49,7 +49,7 @@
       <router-view />
     </q-page-container>
 
-    <q-footer v-if="!wide" bordered>
+    <q-footer v-if="!wide" bordered class="text-on-primary">
       <q-tabs dense align="justify" :aria-label="t('Navigation')">
         <q-route-tab
           v-for="item in nav"

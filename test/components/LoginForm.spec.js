@@ -38,6 +38,7 @@ describe('LoginForm', () => {
     const wrapper = mountForm()
     expect(wrapper.find('input[name="password"]').attributes('type')).toBe('password')
     expect(button(wrapper).text()).toBe('Log In')
+    expect(button(wrapper).classes()).toEqual(expect.arrayContaining(['bg-primary', 'text-on-primary']))
     expect(wrapper.find('.text-negative').exists()).toBe(false)
   })
 

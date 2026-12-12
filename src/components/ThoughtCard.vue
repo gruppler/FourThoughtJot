@@ -206,7 +206,7 @@ $card-types: (
   "reflection": $reflection,
   "prediction": $prediction,
   "question": $question,
-  "primary": $primary,
+  "primary": var(--q-primary),
 );
 
 .thought-card {
@@ -226,7 +226,7 @@ $card-types: (
   padding: 14px 16px 8px;
 }
 .thought-card__body:focus-visible {
-  outline: 2px solid var(--q-primary);
+  outline: 2px solid var(--jot-primary-ink);
   outline-offset: -2px;
 }
 .thought-card__header {
