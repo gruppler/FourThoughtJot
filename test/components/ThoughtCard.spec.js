@@ -105,6 +105,23 @@ describe('ThoughtCard', () => {
     expect(find(wrapper, 'valence').find('.score-meter__fill').classes()).toContain(`bg-${type}`)
   })
 
+  it('shows the type as a 32px badge with an 18px icon', () => {
+    const badge = find(mountCard(), 'type')
+    expect(badge.attributes('style')).toContain('font-size: 32px')
+    expect(badge.find('.q-avatar__content').attributes('style')).toContain('font-size: 18px')
+  })
+
+  it('draws the footer icons at 20px, with Reply and Vote buttons to match', () => {
+    const wrapper = mountCard()
+    for (const name of ['domain', 'tier']) expect(find(wrapper, name).attributes('style')).toContain('font-size: 20px')
+    expect(find(wrapper, 'replies').find('.q-icon').attributes('style')).toContain('font-size: 20px')
+    for (const name of ['reply', 'vote']) {
+      const button = find(wrapper, name)
+      expect(button.attributes('style')).toContain('font-size: 12px')
+      expect(button.classes()).toEqual(expect.arrayContaining(['q-btn--round', 'q-btn--dense']))
+    }
+  })
+
   it('rings keyboard focus in the card\'s own type ink', () => {
     const rule = thoughtCardSource.match(/\.thought-card__body:focus-visible\s*\{([^}]*)\}/)[1]
     expect(rule).toMatch(/outline:[^;]*var\(--card-ink\)/)

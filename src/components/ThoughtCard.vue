@@ -14,7 +14,8 @@
           v-if="entry.type"
           data-test="type"
           class="thought-card__badge"
-          size="22px"
+          size="32px"
+          font-size="18px"
           role="img"
           :color="colors.color"
           :text-color="colors.textColor"
@@ -51,7 +52,7 @@
         v-if="entry.domain"
         data-test="domain"
         class="thought-card__muted"
-        size="18px"
+        size="20px"
         role="img"
         :name="icons.category"
         :aria-label="domainTip"
@@ -62,7 +63,7 @@
         v-if="entry.tier"
         data-test="tier"
         class="thought-card__muted"
-        size="18px"
+        size="20px"
         role="img"
         :name="icons[entry.tier] || icons.category"
         :aria-label="tierTip"
@@ -80,7 +81,7 @@
       />
       <q-space />
       <span data-test="replies" class="thought-card__muted row items-center no-wrap" role="img" :aria-label="repliesTip">
-        <q-icon :name="icons.replies" size="16px" class="q-mr-xs" />{{ replies }}
+        <q-icon :name="icons.replies" size="20px" class="q-mr-xs" />{{ replies }}
         <q-tooltip>{{ repliesTip }}</q-tooltip>
       </span>
       <q-btn
@@ -88,7 +89,7 @@
         flat
         round
         dense
-        size="sm"
+        size="12px"
         :icon="icons.reply"
         :aria-label="t('Reply')"
         :disable="replyDisabled"
@@ -101,7 +102,7 @@
         flat
         round
         dense
-        size="sm"
+        size="12px"
         :icon="icons.vote"
         :aria-label="t('Vote')"
         @click.stop="$emit('vote', entry)"
