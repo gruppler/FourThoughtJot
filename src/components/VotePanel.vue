@@ -29,8 +29,8 @@
     <div class="row justify-end">
       <q-btn
         data-test="cast"
-        color="primary"
-        text-color="on-primary"
+        :color="colors.color"
+        :text-color="colors.textColor"
         :label="t('Vote')"
         :loading="Boolean(summary?.pending)"
         :disable="!session.canStake || Boolean(summary?.pending)"
@@ -46,6 +46,7 @@ import { useI18n } from "vue-i18n";
 import { useSessionStore } from "stores/session";
 import { useThreadStore } from "stores/thread";
 import ThoughtSliders from "components/ThoughtSliders.vue";
+import { typeColor } from "src/utils/type-color.js";
 
 const DEFAULT = Object.freeze({ verity: 0.5, valence: 0 });
 const isScore = (value) => typeof value === "number" && Number.isFinite(value);
@@ -54,7 +55,8 @@ const isScore = (value) => typeof value === "number" && Number.isFinite(value);
  * Voting on one thought of the open thread. The sliders start from my vote,
  * else the aggregate, else the original scores, else the defaults, and follow
  * that until the user moves one. A missing vote summary is loaded on mount.
- * Voting needs stake access; questions vote with verity 0.5.
+ * Voting needs stake access; questions vote with verity 0.5. The panel takes
+ * the thought's type colour, whatever type the composer has selected.
  */
 export default defineComponent({
   name: "VotePanel",
@@ -71,6 +73,7 @@ export default defineComponent({
     const entry = computed(() => thread.nodes[id.value]);
     const summary = computed(() => thread.votes[id.value]);
     const isQuestion = computed(() => entry.value?.type === "question");
+    const colors = computed(() => typeColor(entry.value?.type));
 
     const start = computed(() => {
       const { mine, aggregate, original } = summary.value ?? {};
@@ -98,7 +101,7 @@ export default defineComponent({
 
     if (!summary.value) thread.loadVotes(entry.value?.id ?? props.entryId);
 
-    return { t, session, entry, summary, isQuestion, values, set, percent, signed, cast };
+    return { t, session, entry, summary, isQuestion, colors, values, set, percent, signed, cast };
   },
 });
 </script>

@@ -44,7 +44,6 @@ describe('VotePanel', () => {
     aggregate.wrapper.unmount()
     const original = await mountPanel('1', { votes: { ...SUMMARY, aggregate: null } })
     expect(values(original.wrapper)).toEqual({ verity: 0.4, valence: -0.2 })
-    expect(find(original.wrapper, 'cast').classes()).toEqual(expect.arrayContaining(['bg-primary', 'text-on-primary']))
   })
 
   it('starts from the defaults without a summary, and loads it', async () => {
@@ -100,6 +99,20 @@ describe('VotePanel', () => {
     for (const name of ['verity', 'valence']) {
       expect(find(wrapper, `${name}-value`).classes()).toEqual(expect.arrayContaining(['bg-question', 'text-on-question']))
     }
+  })
+
+  it('colours Vote with the thought\'s type, not the composer\'s', async () => {
+    useComposerStore().update({ type: 'statement' })
+    const { wrapper } = await mountPanel('3', { open: '3', votes: SUMMARY })
+    const classes = find(wrapper, 'cast').classes()
+    expect(classes).toEqual(expect.arrayContaining(['bg-question', 'text-on-question']))
+    expect(classes).not.toContain('bg-primary')
+  })
+
+  it('colours Vote neutrally while the thought is unknown', async () => {
+    useComposerStore().update({ type: 'statement' })
+    const { wrapper } = await mountPanel('99', { open: null, votes: SUMMARY })
+    expect(find(wrapper, 'cast').classes()).toEqual(expect.arrayContaining(['bg-secondary', 'text-on-secondary']))
   })
 
   it('votes with the slider values', async () => {
