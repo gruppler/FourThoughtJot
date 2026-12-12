@@ -1,6 +1,6 @@
 <template>
   <div class="fullscreen flex flex-center q-pa-md">
-    <div class="login-page column q-gutter-md">
+    <div class="login-page jot-stack">
       <div class="text-h5">{{ t("appTitle") }}</div>
       <div v-if="localLogout" data-test="notice" class="text-warning">
         {{ t("Logged out on this device only") }}

@@ -149,3 +149,12 @@ $type-inks-dark: (
 .handle {
   cursor: move !important;
 }
+
+// A vertical stack spaced with gap. Unlike q-gutter-*, it uses no negative
+// margins, so stacks can nest inside each other and inside q-gutter columns
+// without shifting their contents sideways.
+.jot-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}

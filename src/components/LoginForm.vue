@@ -1,5 +1,5 @@
 <template>
-  <q-form class="q-gutter-md" @submit="submit">
+  <q-form class="jot-stack" @submit="submit">
     <q-input
       v-model="loginName"
       name="login_name"
@@ -17,6 +17,7 @@
     />
     <div v-if="error" class="text-negative" role="alert">{{ error }}</div>
     <q-btn
+      class="self-start"
       type="submit"
       color="primary"
       text-color="on-primary"

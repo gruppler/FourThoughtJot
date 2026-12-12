@@ -1,5 +1,5 @@
 <template>
-  <div class="column q-gutter-md">
+  <div class="jot-stack">
     <q-select
       :model-value="settings.defaultTier"
       :options="tierOptions"
