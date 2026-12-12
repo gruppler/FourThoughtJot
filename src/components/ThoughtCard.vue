@@ -206,7 +206,7 @@ $card-types: (
   "reflection": $reflection,
   "prediction": $prediction,
   "question": $question,
-  "primary": var(--q-primary),
+  "secondary": $secondary,
 );
 
 .thought-card {

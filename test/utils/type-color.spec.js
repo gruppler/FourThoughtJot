@@ -28,8 +28,8 @@ describe('typeColor', () => {
     expect(typeColor(type)).toEqual({ color: type, textColor, ink: `${type}-ink` })
   })
 
-  it.each(UNKNOWN)('falls back to primary for %j', (type) => {
-    expect(typeColor(type)).toEqual({ color: 'primary', textColor: 'on-primary', ink: 'primary' })
+  it.each(UNKNOWN)('gives %j the neutral colour, not the selected type\'s', (type) => {
+    expect(typeColor(type)).toEqual({ color: 'secondary', textColor: 'on-secondary', ink: 'secondary-ink' })
   })
 })
 

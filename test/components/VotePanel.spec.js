@@ -7,6 +7,7 @@ import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, plugins, resetApp } from '../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { useThreadStore } from 'src/stores/thread.js'
+import { useComposerStore } from 'src/stores/composer.js'
 import VotePanel from 'src/components/VotePanel.vue'
 import ThoughtSliders from 'src/components/ThoughtSliders.vue'
 
@@ -90,6 +91,15 @@ describe('VotePanel', () => {
     const { wrapper } = await mountPanel('3', { open: '3', votes: SUMMARY })
     expect(sliders(wrapper).props('disableVerity')).toBe(true)
     expect(find(wrapper, 'aggregate').text()).toBe('Average: Verity — · Valence +0.50 · 3 votes')
+  })
+
+  it('colours the sliders with the thought\'s type, not the composer\'s', async () => {
+    useComposerStore().update({ type: 'statement' })
+    const { wrapper } = await mountPanel('3', { open: '3', votes: SUMMARY })
+    expect(sliders(wrapper).props('type')).toBe('question')
+    for (const name of ['verity', 'valence']) {
+      expect(find(wrapper, `${name}-value`).classes()).toEqual(expect.arrayContaining(['bg-question', 'text-on-question']))
+    }
   })
 
   it('votes with the slider values', async () => {

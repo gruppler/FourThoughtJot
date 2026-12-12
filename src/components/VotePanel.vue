@@ -4,7 +4,7 @@
       :verity="values.verity"
       :valence="values.valence"
       :disable-verity="isQuestion"
-      :color="entry?.type || 'primary'"
+      :type="entry?.type"
       @update:verity="(verity) => set({ verity })"
       @update:valence="(valence) => set({ valence })"
     />

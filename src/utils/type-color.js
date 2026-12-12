@@ -1,6 +1,6 @@
 import { ALLOWED_TYPES } from 'src/constants/fourthought.js'
 
-const FALLBACK = { color: 'primary', textColor: 'on-primary', ink: 'primary' }
+const FALLBACK = { color: 'secondary', textColor: 'on-secondary', ink: 'secondary-ink' }
 
 /** Each type's colour; the same values as `$<type>` in quasar.variables.scss. */
 export const TYPE_HEX = Object.freeze({
@@ -95,7 +95,8 @@ export function primaryInk (type, dark) {
  * Quasar colour names for a thought type: its colour for fills, the text
  * colour that stays readable on it (`text-on-<type>`), and its ink for text,
  * icons and focus lines on the page (`text-<type>-ink`, per theme; both in
- * app.scss). An unknown type gets the primary colour.
+ * app.scss). An unknown type gets the neutral `secondary`, so it never looks
+ * like the selected type.
  */
 export function typeColor (type) {
   if (!ALLOWED_TYPES.includes(type)) return { ...FALLBACK }

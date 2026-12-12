@@ -102,12 +102,13 @@ describe('ThoughtCard', () => {
     expect(find(wrapper, 'valence').find('.score-meter__fill').classes()).toContain(`bg-${type}`)
   })
 
-  it('shows an unknown type by name in the primary colour', () => {
+  it('shows an unknown type by name in the neutral colour, not the selected type\'s', () => {
     const wrapper = mountCard({ type: 'opinion' })
     const badge = find(wrapper, 'type')
     expect(badge.attributes('aria-label')).toBe('opinion')
-    expect(badge.classes()).toEqual(expect.arrayContaining(['bg-primary', 'text-on-primary']))
-    expect(wrapper.find('.thought-card').classes()).toContain('thought-card--primary')
+    expect(badge.classes()).toEqual(expect.arrayContaining(['bg-secondary', 'text-on-secondary']))
+    expect(wrapper.find('.thought-card').classes()).toContain('thought-card--secondary')
+    expect(find(wrapper, 'verity').find('.score-meter__fill').classes()).toContain('bg-secondary')
   })
 
   it('shows no verity for questions', () => {

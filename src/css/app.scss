@@ -14,6 +14,7 @@ $on-types: (
   "reflection": rgba(0, 0, 0, 0.87),
   "prediction": rgba(0, 0, 0, 0.87),
   "question": #fff,
+  "secondary": rgba(0, 0, 0, 0.87),
 );
 
 // Each type as text, an icon or a focus line on the page: readable (4.5:1) on
@@ -24,12 +25,14 @@ $type-inks: (
   "reflection": #0277bd,
   "prediction": #b35c00,
   "question": #4527a0,
+  "secondary": #546e7a,
 );
 $type-inks-dark: (
   "statement": $statement,
   "reflection": $reflection,
   "prediction": $prediction,
   "question": #9575cd,
+  "secondary": $secondary,
 );
 
 @each $name, $value in $types {

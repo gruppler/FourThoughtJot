@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ALLOWED_TYPES } from 'src/constants/fourthought.js'
-import { PRIMARY_INK_DARK, TYPE_HEX, TYPE_INK, onColor } from 'src/utils/type-color.js'
+import { DARK_SURFACES, LIGHT_SURFACES, PRIMARY_INK_DARK, TYPE_HEX, TYPE_INK, contrast, onColor } from 'src/utils/type-color.js'
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 const read = (path) => readFileSync(join(ROOT, path), 'utf8')
@@ -60,14 +60,27 @@ describe('type theme sources', () => {
     expect(onTypes[type] === '#fff' ? '#ffffff' : onTypes[type]).toBe(expected)
   })
 
+  it('puts the higher-contrast text on the neutral colour too', () => {
+    expect(onTypes.secondary).toBe(onColor(variables.secondary))
+  })
+
   it.each(ALLOWED_TYPES)('generates the %s ink classes from TYPE_INK and PRIMARY_INK_DARK', (type) => {
     expect(inks[type]).toBe(TYPE_INK[type])
     expect(darkInks[type]).toBe(PRIMARY_INK_DARK[type])
   })
 
+  it('keeps the neutral inks at least 4.5:1 on their surfaces', () => {
+    for (const surface of LIGHT_SURFACES) expect(contrast(inks.secondary, surface)).toBeGreaterThanOrEqual(4.5)
+    for (const surface of DARK_SURFACES) expect(contrast(darkInks.secondary, surface)).toBeGreaterThanOrEqual(4.5)
+  })
+
   it('defaults the primary ink to statement\'s, per theme', () => {
     expect(APP).toMatch(/:root \{[^}]*--jot-primary-ink: #\{map\.get\(\$type-inks, "statement"\)\};/)
     expect(APP).toMatch(/\.body--dark \{\s*--jot-primary-ink: #\{map\.get\(\$type-inks-dark, "statement"\)\};/)
+  })
+
+  it('edges unknown-type cards in the neutral colour', () => {
+    expect(read('src/components/ThoughtCard.vue')).toMatch(/"secondary": \$secondary,/)
   })
 
   it('leaves no magenta in the sources', () => {
