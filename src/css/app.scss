@@ -6,12 +6,12 @@ $types: (
   "question": $question,
 );
 
-// Readable text on each type colour: near-black except on prediction.
+// Readable text on each type colour: near-black wherever it out-contrasts white.
 $on-types: (
   "statement": rgba(0, 0, 0, 0.87),
   "reflection": rgba(0, 0, 0, 0.87),
-  "prediction": #fff,
-  "question": rgba(0, 0, 0, 0.87),
+  "prediction": rgba(0, 0, 0, 0.87),
+  "question": #fff,
 );
 
 @each $name, $value in $types {
