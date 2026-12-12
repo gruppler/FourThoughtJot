@@ -8,13 +8,13 @@
       :hint="t('Paste text to split into separate thoughts.')"
       autogrow
       outlined
-      :color="colors.color"
+      :color="colors.ink"
     />
     <div class="row q-gutter-sm">
       <q-btn
         data-test="distill"
         class="jot-action"
-        :color="colors.color"
+        :color="colors.ink"
         outline
         no-caps
         :label="t('Distill')"

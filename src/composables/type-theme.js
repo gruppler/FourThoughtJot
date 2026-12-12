@@ -5,7 +5,7 @@ import { onColor, primaryHex, primaryInk } from 'src/utils/type-color.js'
 
 /**
  * Makes the app's primary colour the composer draft's type colour, live, on
- * `<html>`: `--q-primary` (every `bg-primary`, `text-primary` and
+ * `<body>`: `--q-primary` (every `bg-primary`, `text-primary` and
  * `color="primary"`), `--jot-on-primary` (text on it) and
  * `--jot-primary-ink` (the primary colour as text or an icon on the page,
  * which depends on the theme). An unknown type counts as statement.
@@ -15,7 +15,8 @@ import { onColor, primaryHex, primaryInk } from 'src/utils/type-color.js'
 export function useTypeTheme () {
   const $q = useQuasar()
   const composer = useComposerStore()
-  const root = document.documentElement
+  // Inline on <body>, so it outranks app.scss's static `.body--dark` default.
+  const root = document.body
 
   const stop = watch(
     () => [composer.draft.type, $q.dark.isActive],

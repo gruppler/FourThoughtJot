@@ -147,9 +147,52 @@ describe('App', () => {
     const { router, wrapper } = await mountApp()
     await router.push('/')
     await flushPromises()
-    expect(load).toHaveBeenCalledTimes(1)
+    expect(load).toHaveBeenCalled()
     expect(wrapper.find('.home').exists()).toBe(true)
     expect(wrapper.vm.$q.dark.mode).toBe('auto')
+  })
+
+  it('reads the settings from storage once, though the draft loads them too', async () => {
+    const kv = getKV()
+    const get = vi.spyOn(kv, 'get')
+    const { router } = await mountApp()
+    await router.push('/')
+    await flushPromises()
+    await vi.waitFor(() => expect(get).toHaveBeenCalledWith(KEYS.draft))
+    expect(get.mock.calls.filter(([key]) => key === KEYS.settings)).toHaveLength(1)
+  })
+
+  describe('the type theme', () => {
+    const primary = () => document.body.style.getPropertyValue('--q-primary')
+
+    it('takes the stored draft\'s type at sign-in, before the composer opens', async () => {
+      await getKV().set(KEYS.draft, { speakerId: 'spk-alice', nodeUrl: NODE, thought: 'Unsent.', type: 'question' })
+      const { router } = await mountApp()
+      await router.push('/')
+      await vi.waitFor(() => expect(primary()).toBe('#7e57c2'))
+      expect(useComposerStore().draft.type).toBe('question')
+    })
+
+    it('loads no draft while anonymous', async () => {
+      const load = vi.spyOn(useComposerStore(), 'load')
+      const router = memoryRouter([{ path: '/', component: Home }])
+      mount(App, { global: { plugins: plugins(router) } })
+      await router.push('/')
+      await vi.waitFor(() => expect(useSessionStore().status).toBe('anonymous'))
+      await flushPromises()
+      expect(load).not.toHaveBeenCalled()
+      expect(primary()).toBe('#9ccc65')
+    })
+
+    it('ignores a stored draft that belongs to someone else', async () => {
+      await getKV().set(KEYS.draft, { speakerId: 'spk-reader', nodeUrl: NODE, thought: 'Theirs.', type: 'question' })
+      const { router } = await mountApp()
+      await router.push('/')
+      await vi.waitFor(() => expect(useSessionStore().status).toBe('authenticated'))
+      await flushPromises()
+      expect(useComposerStore().draft.type).toBe('statement')
+      expect(primary()).toBe('#9ccc65')
+    })
   })
 
   describe('outbox', () => {

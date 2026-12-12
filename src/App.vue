@@ -12,6 +12,7 @@ import { useRouter } from "vue-router";
 import { useSessionStore } from "stores/session";
 import { useSettingsStore } from "stores/settings";
 import { useOutboxStore } from "stores/outbox";
+import { useComposerStore } from "stores/composer";
 import { watchSessionExpiry } from "src/router/session-redirect.js";
 import { resetOnSessionChange } from "src/stores/reset-on-session.js";
 import { revalidateOnSessionChange } from "src/services/session-sync.js";
@@ -42,13 +43,17 @@ export default defineComponent({
     session.init().catch(() => {});
     settings.load();
 
-    // Covers the session found at start and any later login.
+    // Covers the session found at start and any later login. The stored
+    // draft is applied only for its owner; its type sets the primary colour.
     const outbox = useOutboxStore();
+    const composer = useComposerStore();
     const flushOutbox = () => outbox.load().then(() => outbox.flush());
     watch(
       () => session.status,
       (status) => {
-        if (status === "authenticated") flushOutbox();
+        if (status !== "authenticated") return;
+        composer.load();
+        flushOutbox();
       },
       { immediate: true }
     );

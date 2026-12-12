@@ -1,6 +1,6 @@
 import { ALLOWED_TYPES } from 'src/constants/fourthought.js'
 
-const FALLBACK = { color: 'primary', textColor: 'on-primary' }
+const FALLBACK = { color: 'primary', textColor: 'on-primary', ink: 'primary' }
 
 /** Each type's colour; the same values as `$<type>` in quasar.variables.scss. */
 export const TYPE_HEX = Object.freeze({
@@ -22,12 +22,24 @@ export const TYPE_INK = Object.freeze({
   question: '#4527a0'
 })
 
-/** Lighter inks for the dark theme, used where a type colour itself falls under 4.5:1 there. */
+/** Lighter inks for the dark theme (Material 300), for type colours under 4.5:1 there. */
 export const TYPE_INK_DARK = Object.freeze({
   statement: '#aed581',
   reflection: '#4fc3f7',
   prediction: '#ffb74d',
   question: '#9575cd'
+})
+
+/**
+ * Each type's ink on the dark theme: its own colour where that keeps 4.5:1 on
+ * every dark surface, else its `TYPE_INK_DARK`. Matches `$type-inks-dark`
+ * in app.scss.
+ */
+export const PRIMARY_INK_DARK = Object.freeze({
+  statement: TYPE_HEX.statement,
+  reflection: TYPE_HEX.reflection,
+  prediction: TYPE_HEX.prediction,
+  question: TYPE_INK_DARK.question
 })
 
 export const LIGHT_SURFACES = Object.freeze(['#ffffff'])
@@ -71,25 +83,23 @@ const known = (type) => (ALLOWED_TYPES.includes(type) ? type : 'statement')
 
 /**
  * The colour for the primary colour drawn as text or an icon on the page:
- * the type's light ink, or on the dark theme its own colour where that keeps
- * 4.5:1 on every dark surface and its lighter ink where not. An unknown
- * type counts as statement.
+ * `TYPE_INK` on the light theme, `PRIMARY_INK_DARK` on the dark one. An
+ * unknown type counts as statement.
  */
 export function primaryInk (type, dark) {
   const name = known(type)
-  if (!dark) return TYPE_INK[name]
-  const hex = TYPE_HEX[name]
-  return DARK_SURFACES.every((surface) => contrast(hex, surface) >= 4.5) ? hex : TYPE_INK_DARK[name]
+  return dark ? PRIMARY_INK_DARK[name] : TYPE_INK[name]
 }
 
 /**
- * Quasar colour names for a thought type: its colour, and the text colour
- * that stays readable on it (`text-on-<type>` in app.scss). An unknown type
- * gets the primary colour.
+ * Quasar colour names for a thought type: its colour for fills, the text
+ * colour that stays readable on it (`text-on-<type>`), and its ink for text,
+ * icons and focus lines on the page (`text-<type>-ink`, per theme; both in
+ * app.scss). An unknown type gets the primary colour.
  */
 export function typeColor (type) {
   if (!ALLOWED_TYPES.includes(type)) return { ...FALLBACK }
-  return { color: type, textColor: `on-${type}` }
+  return { color: type, textColor: `on-${type}`, ink: `${type}-ink` }
 }
 
 /** The primary colour's hex for a type; an unknown type counts as statement. */

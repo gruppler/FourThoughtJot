@@ -8,7 +8,7 @@ import { useTypeTheme } from 'src/composables/type-theme.js'
 
 installQuasarPlugin()
 
-const root = document.documentElement
+const root = document.body
 const cssVar = (name) => root.style.getPropertyValue(name)
 const theme = () => [cssVar('--q-primary'), cssVar('--jot-on-primary'), cssVar('--jot-primary-ink')]
 

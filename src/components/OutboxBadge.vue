@@ -3,8 +3,9 @@
     v-if="total > 0"
     data-test="outbox-badge"
     class="cursor-pointer"
-    :color="outbox.failedCount > 0 ? 'negative' : 'primary'"
-    :text-color="outbox.failedCount > 0 ? 'white' : 'on-primary'"
+    :class="{ 'outbox-badge--failed': failed }"
+    :color="failed ? 'negative' : 'on-primary'"
+    :text-color="failed ? 'white' : 'primary-solid'"
     :label="String(total)"
     :aria-label="`${t('Outbox')}: ${total}`"
     :title="t('Outbox')"
@@ -20,9 +21,11 @@ import { useRouter } from "vue-router";
 import { useOutboxStore } from "stores/outbox";
 
 /**
- * The number of outbox items waiting or failed, hidden when there are none
- * and coloured `negative` when any failed. A click opens Settings, which
- * lists them.
+ * The number of outbox items waiting or failed, hidden when there are none.
+ * It sits on the primary header, so it is inverted (on-primary with the type
+ * colour as text), or `negative` with an on-primary ring when any failed: red
+ * alone falls under 3:1 against the blue, orange and violet headers. A click
+ * opens Settings, which lists them.
  */
 export default defineComponent({
   name: "OutboxBadge",
@@ -31,7 +34,14 @@ export default defineComponent({
     const router = useRouter();
     const outbox = useOutboxStore();
     const total = computed(() => outbox.count + outbox.failedCount);
-    return { t, router, outbox, total };
+    const failed = computed(() => outbox.failedCount > 0);
+    return { t, router, total, failed };
   },
 });
 </script>
+
+<style scoped>
+.outbox-badge--failed {
+  box-shadow: 0 0 0 2px var(--jot-on-primary);
+}
+</style>

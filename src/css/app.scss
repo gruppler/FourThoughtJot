@@ -1,4 +1,6 @@
 // app global css in SCSS form
+@use "sass:map";
+
 $types: (
   "statement": $statement,
   "reflection": $reflection,
@@ -12,6 +14,22 @@ $on-types: (
   "reflection": rgba(0, 0, 0, 0.87),
   "prediction": rgba(0, 0, 0, 0.87),
   "question": #fff,
+);
+
+// Each type as text, an icon or a focus line on the page: readable (4.5:1) on
+// white on the light theme and on #121212/#1d1d1d on the dark one. The same
+// values as TYPE_INK and PRIMARY_INK_DARK in src/utils/type-color.js.
+$type-inks: (
+  "statement": #33691e,
+  "reflection": #0277bd,
+  "prediction": #b35c00,
+  "question": #4527a0,
+);
+$type-inks-dark: (
+  "statement": $statement,
+  "reflection": $reflection,
+  "prediction": $prediction,
+  "question": #9575cd,
 );
 
 @each $name, $value in $types {
@@ -29,15 +47,34 @@ $on-types: (
   }
 }
 
+@each $name, $value in $type-inks {
+  .text-#{$name}-ink {
+    color: $value !important;
+  }
+  .body--dark .text-#{$name}-ink {
+    color: map.get($type-inks-dark, $name) !important;
+  }
+}
+
 // The primary colour follows the selected type at runtime (useTypeTheme sets
 // these on <html>); the defaults are statement's.
 :root {
   --jot-on-primary: rgba(0, 0, 0, 0.87);
-  --jot-primary-ink: #{$statement};
+  --jot-primary-ink: #{map.get($type-inks, "statement")};
+}
+.body--dark {
+  --jot-primary-ink: #{map.get($type-inks-dark, "statement")};
 }
 
 .text-on-primary {
   color: var(--jot-on-primary) !important;
+}
+.bg-on-primary {
+  background: var(--jot-on-primary) !important;
+}
+// The type colour itself as text, where `text-primary` would give the ink.
+.text-primary-solid {
+  color: var(--q-primary) !important;
 }
 
 // Primary drawn as text, an icon or a line on the page uses the theme's ink
@@ -46,9 +83,9 @@ $on-types: (
 :root .text-primary {
   color: var(--jot-primary-ink) !important;
 }
-.q-field__control,
-.q-item.q-router-link--active,
-.q-item--active {
+:root .q-field__control,
+:root .q-item.q-router-link--active,
+:root .q-item--active {
   color: var(--jot-primary-ink);
 }
 

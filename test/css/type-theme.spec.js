@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ALLOWED_TYPES } from 'src/constants/fourthought.js'
-import { TYPE_HEX, onColor } from 'src/utils/type-color.js'
+import { PRIMARY_INK_DARK, TYPE_HEX, TYPE_INK, onColor } from 'src/utils/type-color.js'
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 const read = (path) => readFileSync(join(ROOT, path), 'utf8')
@@ -14,10 +14,15 @@ const variables = Object.fromEntries(
     .map(([, name, value]) => [name, value.toLowerCase()])
 )
 
-const onTypes = Object.fromEntries(
-  [...read('src/css/app.scss').match(/\$on-types:\s*\(([^;]*)\);/)[1].matchAll(/"([\w-]+)":\s*(.+),$/gm)]
-    .map(([, name, value]) => [name, value.trim()])
+const APP = read('src/css/app.scss')
+// A map's values, with `$variable` references resolved.
+const scssMap = (name) => Object.fromEntries(
+  [...APP.match(new RegExp(`\\$${name}:\\s*\\(([^;]*)\\);`))[1].matchAll(/"([\w-]+)":\s*(.+),$/gm)]
+    .map(([, key, value]) => [key, value.trim().replace(/^\$([\w-]+)$/, (_, ref) => variables[ref])])
 )
+const onTypes = scssMap('on-types')
+const inks = scssMap('type-inks')
+const darkInks = scssMap('type-inks-dark')
 
 const SOURCE_DIRS = ['src', 'src-bex', 'src-pwa']
 // Build output, ignored by git.
@@ -53,6 +58,16 @@ describe('type theme sources', () => {
   it.each(ALLOWED_TYPES)('puts the same text on %s in SCSS as onColor', (type) => {
     const expected = onColor(TYPE_HEX[type])
     expect(onTypes[type] === '#fff' ? '#ffffff' : onTypes[type]).toBe(expected)
+  })
+
+  it.each(ALLOWED_TYPES)('generates the %s ink classes from TYPE_INK and PRIMARY_INK_DARK', (type) => {
+    expect(inks[type]).toBe(TYPE_INK[type])
+    expect(darkInks[type]).toBe(PRIMARY_INK_DARK[type])
+  })
+
+  it('defaults the primary ink to statement\'s, per theme', () => {
+    expect(APP).toMatch(/:root \{[^}]*--jot-primary-ink: #\{map\.get\(\$type-inks, "statement"\)\};/)
+    expect(APP).toMatch(/\.body--dark \{\s*--jot-primary-ink: #\{map\.get\(\$type-inks-dark, "statement"\)\};/)
   })
 
   it('leaves no magenta in the sources', () => {

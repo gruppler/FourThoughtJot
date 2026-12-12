@@ -5,7 +5,7 @@
         v-model="input"
         data-test="reference-input"
         class="col jot-h44"
-        :color="colors.color"
+        :color="colors.ink"
         :label="t('Add reference')"
         :hint="t('Thought id or thread URL')"
         :error="Boolean(error)"

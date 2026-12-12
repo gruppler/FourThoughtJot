@@ -22,7 +22,7 @@
         :model-value="draft.domain"
         :options="domainOptions"
         :label="t('Domain')"
-        :color="colors.color"
+        :color="colors.ink"
         emit-value
         map-options
         dense

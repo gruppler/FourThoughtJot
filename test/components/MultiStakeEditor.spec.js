@@ -64,7 +64,8 @@ describe('MultiStakeEditor', () => {
     await flushPromises()
     expect(wrapper.findAllComponents(QSlider).map((s) => s.props('color'))).toEqual(['statement', 'statement', 'reflection', 'reflection'])
     expect(find(wrapper, 'stake-all').classes()).toEqual(expect.arrayContaining(['bg-prediction', 'text-on-prediction']))
-    expect(find(wrapper, 'distill').classes()).toEqual(expect.arrayContaining(['q-btn--outline', 'text-prediction']))
+    expect(find(wrapper, 'distill').classes()).toEqual(expect.arrayContaining(['q-btn--outline', 'text-prediction-ink']))
+    expect(wrapper.findAllComponents({ name: 'QInput' }).find((input) => input.find('[data-test="distill-input"]').exists()).props('color')).toBe('prediction-ink')
   })
 
   it('distills pasted text into rows', async () => {

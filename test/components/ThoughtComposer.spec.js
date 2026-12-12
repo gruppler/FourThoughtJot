@@ -106,14 +106,18 @@ describe('ThoughtComposer', () => {
       expect(toggle(wrapper, name).props('toggleColor'), name).toBe(type)
       expect(toggle(wrapper, name).props('toggleTextColor'), name).toBe(textColor)
     }
-    expect(wrapper.findComponent({ name: 'QInput' }).props('color')).toBe(type)
-    expect(wrapper.findComponent(QSelect).props('color')).toBe(type)
+    // Focus lines and labels are foreground, so they take the type's ink.
+    expect(wrapper.findComponent({ name: 'QInput' }).props('color')).toBe(`${type}-ink`)
+    expect(wrapper.findComponent(QSelect).props('color')).toBe(`${type}-ink`)
     for (const name of ['verity', 'valence']) {
       expect(slider(wrapper, name).props('color')).toBe(type)
       expect(find(wrapper, `${name}-value`).classes()).toEqual(expect.arrayContaining([`bg-${type}`, `text-${textColor}`]))
     }
     expect(find(wrapper, 'stake').classes()).toEqual(expect.arrayContaining([`bg-${type}`, `text-${textColor}`]))
-    expect(find(wrapper, 'suggest').classes()).toEqual(expect.arrayContaining(['q-btn--outline', `text-${type}`]))
+    expect(find(wrapper, 'suggest').classes()).toEqual(expect.arrayContaining(['q-btn--outline', `text-${type}-ink`]))
+    expect(find(wrapper, 'suggest').classes()).not.toContain(`text-${type}`)
+    expect(find(wrapper, 'reset').classes().filter((name) => name.startsWith('text-'))).toEqual([])
+    expect(wrapper.findAllComponents({ name: 'QInput' }).find((input) => input.find('[data-test="reference-input"]').exists()).props('color')).toBe(`${type}-ink`)
     expect(find(wrapper, 'reference-add').classes()).toEqual(expect.arrayContaining([`bg-${type}`, `text-${textColor}`]))
   })
 

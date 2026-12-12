@@ -45,7 +45,7 @@
         :hint="t('Write one concise, independently evaluable thought.')"
         :error="Boolean(composer.fieldErrors.thought)"
         :error-message="composer.fieldErrors.thought"
-        :color="colors.color"
+        :color="colors.ink"
         :readonly="composer.staking"
         autogrow
         autofocus
@@ -85,7 +85,7 @@
           class="jot-action"
           outline
           no-caps
-          :color="colors.color"
+          :color="colors.ink"
           :label="t('Suggest')"
           :loading="composer.suggesting"
           :disable="!hasThought"

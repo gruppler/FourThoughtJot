@@ -5,6 +5,7 @@ import {
   NEAR_BLACK,
   TYPE_HEX,
   TYPE_INK,
+  PRIMARY_INK_DARK,
   TYPE_INK_DARK,
   WHITE,
   contrast,
@@ -23,12 +24,12 @@ describe('typeColor', () => {
     ['reflection', 'on-reflection'],
     ['prediction', 'on-prediction'],
     ['question', 'on-question']
-  ])('colours %s with its contrast text', (type, textColor) => {
-    expect(typeColor(type)).toEqual({ color: type, textColor })
+  ])('colours %s with its contrast text and ink', (type, textColor) => {
+    expect(typeColor(type)).toEqual({ color: type, textColor, ink: `${type}-ink` })
   })
 
   it.each(UNKNOWN)('falls back to primary for %j', (type) => {
-    expect(typeColor(type)).toEqual({ color: 'primary', textColor: 'on-primary' })
+    expect(typeColor(type)).toEqual({ color: 'primary', textColor: 'on-primary', ink: 'primary' })
   })
 })
 
@@ -76,6 +77,12 @@ describe('primaryInk', () => {
     ['question', TYPE_INK_DARK.question]
   ])('is %s → %s on the dark theme', (type, ink) => {
     expect(primaryInk(type, true)).toBe(ink)
+    expect(PRIMARY_INK_DARK[type]).toBe(ink)
+  })
+
+  it.each(TYPES)('uses the colour of %s on the dark theme only where it keeps 4.5:1 on every dark surface', (type) => {
+    const fits = DARK_SURFACES.every((surface) => contrast(TYPE_HEX[type], surface) >= 4.5)
+    expect(PRIMARY_INK_DARK[type]).toBe(fits ? TYPE_HEX[type] : TYPE_INK_DARK[type])
   })
 
   it.each(UNKNOWN)('counts %j as statement', (type) => {
