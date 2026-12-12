@@ -1,68 +1,74 @@
 <template>
-  <div class="options-page q-pa-md column q-gutter-lg">
-    <div class="text-h5">{{ t("Options") }}</div>
+  <div class="options-page q-pa-md jot-stack">
+    <div class="text-h5">{{ t("Browser extension options") }}</div>
 
-    <section class="column q-gutter-sm">
-      <q-input
-        v-model="input"
-        data-test="node-input"
-        :label="t('Home node')"
-        :hint="t('Full URL with protocol, e.g. https://rhizome.example.com')"
-        autocomplete="url"
-        outlined
-      />
-      <div v-if="nodeError" data-test="node-error" class="text-negative" role="alert">
-        {{ nodeError }}
-      </div>
-      <div>
+    <q-card flat bordered data-test="node-card">
+      <q-card-section class="jot-stack">
+        <div class="text-subtitle1">{{ t("Home node") }}</div>
+        <q-input
+          v-model="input"
+          data-test="node-input"
+          :label="t('Home node')"
+          :hint="t('Full URL with protocol, e.g. https://rhizome.example.com')"
+          autocomplete="url"
+          outlined
+        />
+        <div v-if="nodeError" data-test="node-error" class="text-negative" role="alert">
+          {{ nodeError }}
+        </div>
         <q-btn
           data-test="save"
+          class="self-start"
           color="primary"
           text-color="on-primary"
           :label="t('Save')"
           :loading="saving"
           @click="save"
         />
-      </div>
-    </section>
+        <div v-if="showGrant" data-test="grant" class="jot-stack">
+          <div class="text-body2">{{ t("grantAccessExplanation") }}</div>
+          <div v-if="accessMessage" class="text-warning">{{ accessMessage }}</div>
+          <q-btn
+            data-test="grant-access"
+            class="self-start"
+            color="primary"
+            outline
+            :label="t('Grant access')"
+            :loading="saving"
+            @click="grantAccess"
+          />
+        </div>
+      </q-card-section>
+    </q-card>
 
-    <section v-if="showGrant" data-test="grant" class="column q-gutter-sm">
-      <div class="text-body2">{{ t("grantAccessExplanation") }}</div>
-      <div v-if="accessMessage" class="text-warning">{{ accessMessage }}</div>
-      <div>
-        <q-btn
-          data-test="grant-access"
-          color="primary"
-          outline
-          :label="t('Grant access')"
-          :loading="saving"
-          @click="grantAccess"
-        />
-      </div>
-    </section>
+    <q-card flat bordered data-test="account-card">
+      <q-card-section class="jot-stack">
+        <div class="text-subtitle1">{{ t("Account") }}</div>
+        <template v-if="session.status === 'authenticated'">
+          <div data-test="account">
+            <div class="text-body1">{{ session.displayName }}</div>
+            <div class="text-caption text-grey">{{ t("Node") }}: {{ session.nodeUrl }}</div>
+          </div>
+          <q-btn
+            data-test="logout"
+            class="self-start"
+            color="negative"
+            outline
+            :label="t('Log Out')"
+            :loading="loggingOut"
+            @click="logout"
+          />
+        </template>
+        <login-form v-else @access-needed="accessNeeded" />
+      </q-card-section>
+    </q-card>
 
-    <section v-if="session.status === 'authenticated'" data-test="account" class="column q-gutter-xs">
-      <div class="text-subtitle1">{{ t("Account") }}</div>
-      <div class="text-body1">{{ session.displayName }}</div>
-      <div class="text-caption text-grey">{{ t("Node") }}: {{ session.nodeUrl }}</div>
-      <div>
-        <q-btn
-          data-test="logout"
-          color="negative"
-          outline
-          :label="t('Log Out')"
-          :loading="loggingOut"
-          @click="logout"
-        />
-      </div>
-    </section>
-    <section v-else>
-      <login-form @access-needed="accessNeeded" />
-    </section>
-
-    <section>
-      <defaults-selects />
-    </section>
+    <q-card flat bordered data-test="defaults-card">
+      <q-card-section class="jot-stack">
+        <div class="text-subtitle1">{{ t("Defaults") }}</div>
+        <defaults-selects />
+      </q-card-section>
+    </q-card>
   </div>
 </template>
 
@@ -81,7 +87,8 @@ const ACCESS_KINDS = new Set(["origin", "permission"]);
 const webext = () => globalThis.browser ?? globalThis.chrome;
 
 /**
- * Extension options: the home node, host access to it, login and defaults.
+ * Extension options, one card each: the home node with host access to it,
+ * the account (login, or who is signed in with Log out), and the defaults.
  *
  * Host access is requested only from the Save and Grant access click
  * handlers, synchronously, before anything is awaited: browsers grant it only

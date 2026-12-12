@@ -48,6 +48,24 @@ describe('SettingsPage', () => {
     expect(account.text()).toContain(NODE)
   })
 
+  it('groups the account, appearance, defaults and outbox into headed cards', async () => {
+    const { wrapper } = await mountSettings()
+    const card = (name) => wrapper.find(`[data-test="${name}"]`)
+    const heading = (name) => card(name).find('.text-subtitle1').text()
+    for (const name of ['account-card', 'appearance-card', 'defaults-card', 'outbox-slot']) {
+      expect(card(name).classes()).toEqual(expect.arrayContaining(['q-card', 'q-card--flat', 'q-card--bordered']))
+    }
+    expect(heading('account-card')).toBe('Account')
+    expect(card('account-card').find('[data-test="account"]').text()).toContain('Alice')
+    expect(card('account-card').find('[data-test="logout"]').exists()).toBe(true)
+    expect(heading('appearance-card')).toBe('Appearance')
+    expect(card('appearance-card').find('[data-test="theme-toggle"]').exists()).toBe(true)
+    expect(heading('defaults-card')).toBe('Defaults')
+    expect(card('defaults-card').findAllComponents(QSelect)).toHaveLength(2)
+    expect(heading('outbox-slot')).toBe('Outbox')
+    expect(wrapper.find('.settings-page').classes()).toContain('jot-stack')
+  })
+
   it('cycles the theme auto → dark → light → auto on click', async () => {
     const { wrapper } = await mountSettings()
     const settings = useSettingsStore()

@@ -1,43 +1,54 @@
 <template>
-  <q-page class="settings-page q-pa-md column q-gutter-lg">
+  <q-page class="settings-page q-pa-md jot-stack">
     <div class="text-h5">{{ t("Settings") }}</div>
 
-    <section data-test="account" class="column q-gutter-xs">
-      <div class="text-subtitle1">{{ t("Account") }}</div>
-      <div class="text-body1">{{ session.displayName }}</div>
-      <div class="text-caption text-grey">{{ t("Node") }}: {{ session.nodeUrl }}</div>
-    </section>
+    <q-card flat bordered data-test="account-card">
+      <q-card-section class="jot-stack">
+        <div class="text-subtitle1">{{ t("Account") }}</div>
+        <div data-test="account">
+          <div class="text-body1">{{ session.displayName }}</div>
+          <div class="text-caption text-grey">{{ t("Node") }}: {{ session.nodeUrl }}</div>
+        </div>
+        <q-btn
+          data-test="logout"
+          class="self-start"
+          color="negative"
+          outline
+          :label="t('Log Out')"
+          :loading="loggingOut"
+          @click="logout"
+        />
+      </q-card-section>
+    </q-card>
 
-    <section>
-      <q-btn
-        data-test="theme-toggle"
-        flat
-        no-caps
-        icon="dark_mode"
-        :label="themeLabel"
-        @click="cycleTheme"
-        @contextmenu.prevent="resetTheme"
-      />
-    </section>
+    <q-card flat bordered data-test="appearance-card">
+      <q-card-section class="jot-stack">
+        <div class="text-subtitle1">{{ t("Appearance") }}</div>
+        <q-btn
+          data-test="theme-toggle"
+          class="self-start"
+          outline
+          no-caps
+          icon="dark_mode"
+          :label="themeLabel"
+          @click="cycleTheme"
+          @contextmenu.prevent="resetTheme"
+        />
+      </q-card-section>
+    </q-card>
 
-    <section>
-      <defaults-selects />
-    </section>
+    <q-card flat bordered data-test="defaults-card">
+      <q-card-section class="jot-stack">
+        <div class="text-subtitle1">{{ t("Defaults") }}</div>
+        <defaults-selects />
+      </q-card-section>
+    </q-card>
 
-    <section data-test="outbox-slot">
-      <outbox-list />
-    </section>
-
-    <section>
-      <q-btn
-        data-test="logout"
-        color="negative"
-        outline
-        :label="t('Log Out')"
-        :loading="loggingOut"
-        @click="logout"
-      />
-    </section>
+    <q-card flat bordered data-test="outbox-slot">
+      <q-card-section>
+        <outbox-list />
+      </q-card-section>
+    </q-card>
   </q-page>
 </template>
 

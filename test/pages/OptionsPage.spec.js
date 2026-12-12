@@ -335,6 +335,43 @@ describe('OptionsPage', () => {
     })
   })
 
+  it('is titled as the browser extension\'s options', async () => {
+    const wrapper = await mountOptions()
+    expect(wrapper.find('.text-h5').text()).toBe('Browser extension options')
+  })
+
+  it('groups the node, the account and the defaults into headed cards', async () => {
+    fake.state.grantOnRequest = false
+    const wrapper = await mountOptions()
+    await typeNode(wrapper, NODE)
+    await find(wrapper, 'save').trigger('click')
+    await flushPromises()
+    const heading = (card) => card.find('.text-subtitle1').text()
+    const node = find(wrapper, 'node-card')
+    expect(node.classes()).toEqual(expect.arrayContaining(['q-card', 'q-card--flat', 'q-card--bordered']))
+    expect(heading(node)).toBe('Home node')
+    for (const name of ['node-input', 'save', 'grant', 'grant-access']) expect(find(node, name).exists()).toBe(true)
+    const account = find(wrapper, 'account-card')
+    expect(heading(account)).toBe('Account')
+    expect(account.find('form').exists()).toBe(true)
+    const defaults = find(wrapper, 'defaults-card')
+    expect(heading(defaults)).toBe('Defaults')
+    expect(defaults.findAllComponents(QSelect)).toHaveLength(2)
+    for (const card of [node, account, defaults]) expect(card.find('.q-card__section').classes()).toContain('jot-stack')
+    expect(wrapper.find('.q-gutter-sm, .q-gutter-xs, .q-gutter-lg').exists()).toBe(false)
+  })
+
+  it('shows the signed-in account and Log out in the account card', async () => {
+    saveNode()
+    grant()
+    const wrapper = await mountOptions()
+    await logIn(wrapper)
+    const account = find(wrapper, 'account-card')
+    expect(find(account, 'account').text()).toContain('Alice')
+    expect(find(account, 'logout').exists()).toBe(true)
+    expect(account.find('form').exists()).toBe(false)
+  })
+
   it('offers the default tier and domain', async () => {
     const wrapper = await mountOptions()
     const settings = useSettingsStore()
