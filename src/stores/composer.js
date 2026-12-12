@@ -80,6 +80,7 @@ export const useComposerStore = defineStore('composer', () => {
 
   // A read without a known speaker applies the defaults only and is not kept.
   async function read () {
+    const started = generation
     await settings.load()
     let saved
     try {
@@ -87,6 +88,8 @@ export const useComposerStore = defineStore('composer', () => {
     } catch {
       return false
     }
+    // A read started before a generation bump applies nothing; a newer read owns the draft.
+    if (started !== generation) return false
     const next = defaults()
     for (const key of dirty) next[key] = draft.value[key]
     if (ownedByCurrent(saved)) {
@@ -109,10 +112,11 @@ export const useComposerStore = defineStore('composer', () => {
   function load () {
     if (!loading) {
       reading++
-      loading = read().then((ok) => {
+      const current = read().then((ok) => {
         reading--
-        if (!ok) loading = null
+        if (!ok && loading === current) loading = null
       })
+      loading = current
     }
     return loading
   }

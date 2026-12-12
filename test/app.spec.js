@@ -193,6 +193,41 @@ describe('App', () => {
       expect(useComposerStore().draft.type).toBe('statement')
       expect(primary()).toBe('#9ccc65')
     })
+
+    // One draft is stored at a time, with its owner: here it is the reader's,
+    // so alice gets the defaults (statement) and the reader gets question.
+    it('reloads the draft type on an in-place account switch, and only then', async () => {
+      await getKV().set(KEYS.draft, { speakerId: 'spk-reader', nodeUrl: NODE, thought: 'Theirs.', type: 'question' })
+      const composer = useComposerStore()
+      const load = vi.spyOn(composer, 'load')
+      const flush = vi.spyOn(useOutboxStore(), 'flush')
+      const { router, wrapper } = await mountApp()
+      await router.push('/')
+      const session = useSessionStore()
+      await vi.waitFor(() => expect(session.status).toBe('authenticated'))
+      await flushPromises()
+      expect(primary()).toBe('#9ccc65')
+      expect(load).toHaveBeenCalledTimes(1)
+      await vi.waitFor(() => expect(flush).toHaveBeenCalledTimes(1))
+
+      // The same account revalidated: nothing that owns the draft changed.
+      postFromAnotherTab('jot-session', { type: 'session.changed' })
+      await vi.waitFor(() => expect(session.displayName).toBe('Alice'))
+      await useSettingsStore().setDark(true)
+      await flushPromises()
+      expect(load).toHaveBeenCalledTimes(1)
+      expect(flush).toHaveBeenCalledTimes(1)
+
+      rhizome.signIn('reader')
+      postFromAnotherTab('jot-session', { type: 'session.changed' })
+      await vi.waitFor(() => expect(session.displayName).toBe('Reader'))
+      expect(session.status).toBe('authenticated')
+      await vi.waitFor(() => expect(primary()).toBe('#7e57c2'))
+      expect(composer.draft.thought).toBe('Theirs.')
+      expect(load).toHaveBeenCalledTimes(2)
+      await vi.waitFor(() => expect(flush).toHaveBeenCalledTimes(2))
+      expect(wrapper.findComponent({ name: 'ThoughtComposer' }).exists()).toBe(false)
+    })
   })
 
   describe('outbox', () => {

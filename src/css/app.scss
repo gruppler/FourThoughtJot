@@ -60,7 +60,7 @@ $type-inks-dark: (
 }
 
 // The primary colour follows the selected type at runtime (useTypeTheme sets
-// these on <html>); the defaults are statement's.
+// these inline on <body>); the defaults are statement's.
 :root {
   --jot-on-primary: rgba(0, 0, 0, 0.87);
   --jot-primary-ink: #{map.get($type-inks, "statement")};

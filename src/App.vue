@@ -43,15 +43,18 @@ export default defineComponent({
     session.init().catch(() => {});
     settings.load();
 
-    // Covers the session found at start and any later login. The stored
+    // Covers the session found at start, any later login, and a switch to
+    // another speaker or node without passing through anonymous. The stored
     // draft is applied only for its owner; its type sets the primary colour.
+    // The outbox sends only the current speaker's items.
     const outbox = useOutboxStore();
     const composer = useComposerStore();
     const flushOutbox = () => outbox.load().then(() => outbox.flush());
     watch(
-      () => session.status,
-      (status) => {
-        if (status !== "authenticated") return;
+      () => [session.status, session.account?.speaker?.speaker_id, session.nodeUrl],
+      (next, previous) => {
+        if (previous && next.every((value, i) => value === previous[i])) return;
+        if (next[0] !== "authenticated") return;
         composer.load();
         flushOutbox();
       },

@@ -486,6 +486,39 @@ describe('useComposerStore', () => {
       expect(await getKV().get(KEYS.draft)).toEqual(own({ thought: 'Stored.' }))
     })
 
+    it('drops a read from before it, so the next account\'s draft stands', async () => {
+      await asAlice()
+      await getKV().set(KEYS.draft, own({ thought: 'Alice\'s.', type: 'statement' }))
+      const kv = getKV()
+      const realGet = kv.get.bind(kv)
+      let release
+      const get = vi.spyOn(kv, 'get').mockImplementation((key) => {
+        if (key !== KEYS.draft || release) return realGet(key)
+        // Alice's stored draft, delivered late.
+        const value = realGet(key)
+        return new Promise((resolve) => { release = () => resolve(value) })
+      })
+      const composer = useComposerStore()
+      const stale = composer.load()
+      await vi.waitFor(() => expect(release).toBeTypeOf('function'))
+
+      composer.forgetAccount()
+      rhizome.signIn('reader')
+      await useSessionStore().revalidate()
+      await kv.set(KEYS.draft, own({ thought: 'Reader\'s.', type: 'question' }, { speakerId: 'spk-reader' }))
+      const current = composer.load()
+      await current
+      expect(composer.draft).toMatchObject({ thought: 'Reader\'s.', type: 'question' })
+
+      release()
+      await stale
+      expect(composer.draft).toMatchObject({ thought: 'Reader\'s.', type: 'question' })
+      const reads = get.mock.calls.length
+      // The reader's read is still the kept one, so a later load reads nothing.
+      await composer.load()
+      expect(get.mock.calls.length).toBe(reads)
+    })
+
     it('makes the next load read the stored draft again', async () => {
       const composer = await signedIn()
       await getKV().set(KEYS.draft, own({ thought: 'Stored.' }))
