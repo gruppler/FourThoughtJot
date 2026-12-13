@@ -44,8 +44,9 @@ const INDENT = 16;
 /**
  * A reply tree from `buildTree`, one ThoughtCard per node, each level
  * indented one step up to `MAX_DEPTH`; deeper levels keep that indent. The
- * `focusId` node is highlighted; `replyDisabled` disables every Reply. The `below` slot (`{ entry, depth }`)
- * renders under each node's card, before its replies.
+ * `focusId` node is highlighted; `replyDisabled` disables every Reply. The
+ * `below` slot (`{ entry, depth }`) renders under each node's card, before
+ * its replies.
  */
 export default defineComponent({
   name: "ThreadTree",
@@ -67,11 +68,18 @@ export default defineComponent({
 
 <style scoped>
 /*
- * A ring outside the card in the card's own type colour (`--card-type`, set
- * by ThoughtCard), so it matches the type edge whatever type is selected.
+ * A ring outside the card in the card's own type, whatever type is selected;
+ * ThoughtCard sets both variables. On the light theme it is the type's ink
+ * (`--card-ink`), which reaches 3:1 on white where some type colours do not;
+ * on the dark theme it is the type colour (`--card-type`), matching the edge.
  * An outline, because the flat card's `no-shadow` removes any box-shadow.
+ * `.body--dark` is written plainly: a scoped `:global(...)` would replace the
+ * whole selector.
  */
 .thread-tree__node--focus > :first-child {
-  outline: 2px solid var(--card-type);
+  outline: 2px solid var(--card-ink);
+}
+.body--dark .thread-tree__node--focus > :first-child {
+  outline-color: var(--card-type);
 }
 </style>

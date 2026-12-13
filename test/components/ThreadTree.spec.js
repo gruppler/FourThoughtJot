@@ -8,6 +8,7 @@ import ThreadTree from 'src/components/ThreadTree.vue'
 import ThoughtCard from 'src/components/ThoughtCard.vue'
 import threadTreeSource from 'src/components/ThreadTree.vue?raw'
 import thoughtCardSource from 'src/components/ThoughtCard.vue?raw'
+import { ruleBody } from '../helpers/css-source.js'
 
 installQuasarPlugin()
 
@@ -59,15 +60,26 @@ describe('ThreadTree', () => {
     const card = wrapper.find('.thread-tree__node--focus .thought-card')
     expect(card.classes()).toContain('thought-card--question')
     // Component CSS is not applied under test, so the rule is read from the source.
-    const rule = threadTreeSource.match(/\.thread-tree__node--focus[^{]*\{([^}]*)\}/)[1]
+    const rule = ruleBody(threadTreeSource, /^\s*\.thread-tree__node--focus > :first-child/m)
+    expect(rule).not.toBeNull()
     expect(rule).not.toMatch(/border/)
-    expect(rule).toMatch(/outline:[^;]*var\(--card-type\)/)
     expect(rule).not.toMatch(/--jot-primary-ink|--q-primary/)
+  })
+
+  it('frames the focused card in its type ink on the light theme and its type colour on the dark', () => {
+    const light = ruleBody(threadTreeSource, /^\s*\.thread-tree__node--focus > :first-child/m)
+    expect(light).not.toBeNull()
+    expect(light).toMatch(/outline:\s*2px solid var\(--card-ink\)/)
+    const dark = ruleBody(threadTreeSource, /\.body--dark \.thread-tree__node--focus > :first-child/)
+    expect(dark).not.toBeNull()
+    expect(dark).toMatch(/outline-color:\s*var\(--card-type\)/)
+    expect(dark).not.toMatch(/--jot-primary-ink|--q-primary/)
   })
 
   it('frames the focused card in its own type colour, which the card class sets', () => {
     // ThoughtCard's `thought-card--<type>` class defines `--card-type` and draws its edge with it.
-    const loop = thoughtCardSource.match(/\.thought-card--#\{\$name\}\s*\{([^]*?)\n {2}\}/)[1]
+    const loop = ruleBody(thoughtCardSource, /\.thought-card--#\{\$name\}/)
+    expect(loop).not.toBeNull()
     expect(loop).toMatch(/--card-type:\s*#\{\$value\}/)
     expect(loop).toMatch(/border-left-color:\s*var\(--card-type\)/)
     expect(thoughtCardSource).toMatch(/\$card-types:[^;]*"question": \$question[^;]*"secondary": \$secondary/)

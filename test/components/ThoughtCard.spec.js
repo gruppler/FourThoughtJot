@@ -8,6 +8,7 @@ import ThoughtCard from 'src/components/ThoughtCard.vue'
 import thoughtCardSource from 'src/components/ThoughtCard.vue?raw'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { ruleBody } from '../helpers/css-source.js'
 
 installQuasarPlugin()
 
@@ -123,11 +124,16 @@ describe('ThoughtCard', () => {
   })
 
   it('rings keyboard focus in the card\'s own type ink', () => {
-    const rule = thoughtCardSource.match(/\.thought-card__body:focus-visible\s*\{([^}]*)\}/)[1]
+    const rule = ruleBody(thoughtCardSource, /\.thought-card__body:focus-visible/)
+    expect(rule).not.toBeNull()
     expect(rule).toMatch(/outline:[^;]*var\(--card-ink\)/)
     const appScss = readFileSync(resolve(process.cwd(), 'src/css/app.scss'), 'utf-8')
-    expect(appScss).toMatch(/\.thought-card--#\{\$name\}\s*\{\s*--card-ink:/)
-    expect(appScss).toMatch(/\.body--dark \.thought-card--#\{\$name\}\s*\{\s*--card-ink:\s*#\{map\.get\(\$type-inks-dark, \$name\)\}/)
+    const light = ruleBody(appScss, /^\s*\.thought-card--#\{\$name\}/m)
+    expect(light).not.toBeNull()
+    expect(light).toMatch(/--card-ink:\s*#\{\$value\}/)
+    const dark = ruleBody(appScss, /\.body--dark \.thought-card--#\{\$name\}/)
+    expect(dark).not.toBeNull()
+    expect(dark).toMatch(/--card-ink:\s*#\{map\.get\(\$type-inks-dark, \$name\)\}/)
   })
 
   it('shows an unknown type by name in the neutral colour, not the selected type\'s', () => {
