@@ -1,0 +1,129 @@
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
+import { useFeedStore } from "stores/feed";
+import { filtersFromQuery, queryFromFilters } from "src/utils/feed-query.js";
+import { anchorOf, barBottom, scrollFor } from "src/utils/scroll-anchor.js";
+import { isThreadPath, threadReturn } from "src/composables/thread-scroll.js";
+
+/** How many more pages a return may load to find the thought it left at the top. */
+export const MAX_RESTORE_PAGES = 5;
+/** Ids kept after the top one, to fall back on if it is gone. */
+const FALLBACK_IDS = 4;
+
+/** One list of filters, however its query is spelled (the compose dialog's keys are not filters). */
+export const feedKey = (query) => JSON.stringify(queryFromFilters(filtersFromQuery(query ?? {})));
+
+const items = () => [...document.querySelectorAll("[data-entry-id]")];
+const idOf = (el) => el.dataset.entryId;
+
+/**
+ * Keeps the reader's place in the feed by thought rather than by pixel, so
+ * thoughts added above while they were away do not move them. Leaving a
+ * list of filters (for a thread, another page or other filters) saves the
+ * thought at the top of the view; coming back to that list scrolls it to the
+ * same spot under the filter bar, loading up to `MAX_RESTORE_PAGES` more
+ * pages if it was further down than the list now holds. A reader at the very
+ * top is left at the top, where any new thoughts appear.
+ *
+ * `bar` is the sticky filter bar's element ref: what sits under it is
+ * hidden, so it marks the top of the view. `feedPaths` are the routes that
+ * show the feed. Call it after the page's own route watcher, so a list is
+ * already loading when its place is looked for.
+ */
+export function useFeedScroll({ bar, route, feedPaths }) {
+  const feed = useFeedStore();
+  const restoring = ref(false);
+
+  // The bottom edge of the bar once stuck: its sticky offset plus its height.
+  const viewTop = () => barBottom(bar.value?.$el ?? bar.value);
+
+  function save(query) {
+    const key = feedKey(query);
+    if (window.scrollY < 1) {
+      delete feed.anchors[key];
+      return;
+    }
+    const anchor = anchorOf(items(), viewTop(), idOf, FALLBACK_IDS);
+    if (anchor) feed.anchors[key] = anchor;
+    else delete feed.anchors[key];
+  }
+
+  const settled = () =>
+    feed.loading
+      ? new Promise((resolve) => {
+          const stop = watch(
+            () => feed.loading,
+            (loading) => {
+              if (loading) return;
+              stop();
+              resolve();
+            }
+          );
+        })
+      : Promise.resolve();
+
+  let run = 0;
+  async function restore(query) {
+    const mine = ++run;
+    const anchor = feed.anchors[feedKey(query)];
+    if (!anchor) return;
+    restoring.value = true;
+    try {
+      await settled();
+      for (let page = 0; mine === run; page++) {
+        await nextTick();
+        const top = scrollFor(anchor, items(), viewTop(), idOf);
+        if (top !== null) {
+          window.scrollTo({ top, left: 0 });
+          return;
+        }
+        if (!feed.nextCursor || feed.error || page >= MAX_RESTORE_PAGES) return;
+        await feed.loadMore();
+      }
+    } finally {
+      if (mine === run) restoring.value = false;
+    }
+  }
+
+  onMounted(() => restore(route.query));
+  onBeforeRouteLeave((to, from) => {
+    run++;
+    save(from.query);
+  });
+  // Other filters on the same page: save this list's place before the move,
+  // and once the page has asked for the other list, return to its place.
+  onBeforeRouteUpdate((to, from) => {
+    if (feedKey(to.query) !== feedKey(from.query)) save(from.query);
+  });
+  watch(
+    () => feedKey(route.query),
+    (key, old) => {
+      if (feedPaths.includes(route.path) && key !== old) restore(route.query);
+    }
+  );
+  onBeforeUnmount(() => run++);
+
+  return { restoring, save, restore };
+}
+
+/**
+ * The router's scroll for a move between two routes: none for a dialog
+ * opening or closing in its hash, none within one list of
+ * the feed (such as opening the compose dialog) or back to a list the feed
+ * will put back in place itself; a thread returned to, at the thought it
+ * was left at; otherwise the browser's saved position, or
+ * the top.
+ */
+export function feedScrollBehavior(feedPaths) {
+  return (to, from, savedPosition) => {
+    // A dialog opening or closing (only the hash changes) leaves the page where it is.
+    if (to.path === from.path && JSON.stringify(to.query) === JSON.stringify(from.query) && to.hash !== from.hash) return false
+    if (feedPaths.includes(to.path)) {
+      if (feedPaths.includes(from.path) && feedKey(to.query) === feedKey(from.query)) return false;
+      if (useFeedStore().anchors[feedKey(to.query)]) return false;
+    }
+    // Back or Forward to a thread waits for it, then finds its place by thought.
+    if (savedPosition && isThreadPath(to.path)) return threadReturn(to, savedPosition);
+    return savedPosition ?? { left: 0, top: 0 };
+  };
+}

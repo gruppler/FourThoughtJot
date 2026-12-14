@@ -38,6 +38,7 @@ async function mountThread (path, { settle = true } = {}) {
   await useSessionStore().init()
   const router = memoryRouter([
     { path: '/', component: Home },
+    { path: '/chat', component: Home },
     { path: '/t/:id', component: ThreadPage }
   ])
   await router.push(path)
@@ -55,10 +56,29 @@ describe('ThreadPage', () => {
   it('shows the whole thread with the focus highlighted', async () => {
     const { wrapper } = await mountThread('/t/2')
     expect(wrapper.find('.q-page').exists()).toBe(true)
+    expect(wrapper.find('.q-page').classes()).toContain('jot-stack')
+    expect(wrapper.find('.q-page').attributes('class')).not.toMatch(/q-gutter/)
     expect(cards(wrapper).map((c) => c.props('entry').id)).toEqual([1, 2])
     expect(wrapper.find('.thread-tree__node--focus').text()).toContain('It rose a metre overnight.')
     expect(find(wrapper, 'skeleton').exists()).toBe(false)
     expect(wrapper.findComponent(VotePanel).exists()).toBe(false)
+  })
+
+  it('keeps Back and the actions in a bar that casts a shadow once the thread scrolls under it', async () => {
+    const { wrapper } = await mountThread('/t/2')
+    const bar = find(wrapper, 'thread-bar')
+    expect(bar.find('[data-test="back"]').exists()).toBe(true)
+    expect(bar.find('[data-test="thread-actions"]').exists()).toBe(true)
+    expect(bar.classes()).not.toContain('thread-page__bar--stuck')
+    window.scrollY = 120
+    window.dispatchEvent(new Event('scroll'))
+    await flushPromises()
+    expect(bar.classes()).toContain('thread-page__bar--stuck')
+    window.scrollY = 0
+    window.dispatchEvent(new Event('scroll'))
+    await flushPromises()
+    expect(bar.classes()).not.toContain('thread-page__bar--stuck')
+    wrapper.unmount()
   })
 
   it('shows skeletons while loading', async () => {
@@ -100,7 +120,7 @@ describe('ThreadPage', () => {
     useFeedStore().peers = [{ node_id: PEER, name: 'Peer One' }]
     const open = vi.spyOn(useThreadStore(), 'open')
     const { wrapper } = await mountThread(`/t/${encodeURIComponent(REMOTE)}?peer=${PEER}`)
-    expect(open).toHaveBeenCalledWith(REMOTE, PEER)
+    expect(open).toHaveBeenCalledWith(REMOTE, PEER, { within: false })
     expect(card(wrapper, REMOTE).props('peerName')).toBe('Peer One')
   })
 
@@ -115,7 +135,7 @@ describe('ThreadPage', () => {
     const open = vi.spyOn(useThreadStore(), 'open')
     await router.push('/t/3')
     await flushPromises()
-    expect(open).toHaveBeenLastCalledWith('3', null)
+    expect(open).toHaveBeenLastCalledWith('3', null, { within: true })
     expect(cards(wrapper).map((c) => c.props('entry').id)).toEqual([3])
     await router.push('/t/3?vote=1')
     await flushPromises()
@@ -179,9 +199,12 @@ describe('ThreadPage', () => {
       card(wrapper, 2).vm.$emit('vote', card(wrapper, 2).props('entry'))
       await flushPromises()
       expect(wrapper.findComponent(VotePanel).props('entryId')).toBe(2)
+      expect(card(wrapper, 2).props('active')).toBe('vote')
+      expect(card(wrapper, 1).props('active')).toBe(null)
       card(wrapper, 2).vm.$emit('vote', card(wrapper, 2).props('entry'))
       await flushPromises()
       expect(wrapper.findComponent(VotePanel).exists()).toBe(false)
+      expect(card(wrapper, 2).props('active')).toBe(null)
     })
   })
 
@@ -198,6 +221,25 @@ describe('ThreadPage', () => {
       expect(useComposerStore().draft).toMatchObject({ reply_to: 2, peer_id: null })
       const node = wrapper.findAll('[data-test="node"]').find((n) => n.text().includes('It rose a metre'))
       expect(node.findComponent(ThoughtComposer).exists()).toBe(true)
+    })
+
+    it('folds when Reply is pressed again, as in the feed, dropping the reply target', async () => {
+      const { wrapper } = await mountThread('/t/1')
+      const entry = card(wrapper, 1).props('entry')
+      card(wrapper, 1).vm.$emit('reply', entry)
+      await flushPromises()
+      expect(wrapper.findComponent(ThoughtComposer).exists()).toBe(true)
+      card(wrapper, 1).vm.$emit('reply', entry)
+      await flushPromises()
+      expect(wrapper.findComponent(ThoughtComposer).exists()).toBe(false)
+      expect(useComposerStore().draft.reply_to).toBeNull()
+    })
+
+    it('slides the reply and vote open with the shared inline actions', async () => {
+      const { wrapper } = await mountThread('/t/1')
+      const actions = wrapper.findAllComponents({ name: 'InlineActions' })
+      expect(actions.length).toBeGreaterThan(0)
+      expect(actions[0].findAllComponents({ name: 'QSlideTransition' })).toHaveLength(2)
     })
 
     it('closes when the reply is cancelled', async () => {
@@ -361,6 +403,10 @@ describe('ThreadPage', () => {
       expect(find(wrapper, 'reference-unavailable').text()).toBe('Reference unavailable')
       await refs[0].trigger('click')
       await flushPromises()
+      expect(router.currentRoute.value.fullPath).toBe('/t/1')
+      expect(refs[0].attributes('aria-expanded')).toBe('true')
+      await refs[0].find('[data-test="reference-open"]').trigger('click')
+      await flushPromises()
       expect(router.currentRoute.value.fullPath).toBe('/t/3')
     })
 
@@ -369,15 +415,93 @@ describe('ThreadPage', () => {
       const { router, wrapper } = await mountThread(`/t/${encodeURIComponent(REMOTE)}?peer=${PEER}`)
       const refs = findAll(wrapper, 'reference')
       expect(refs.map((r) => r.text())).toEqual(['The river is rising.', 'Remote other.'])
-      await refs[1].trigger('keydown', { key: 'Enter' })
+      await refs[1].find('[data-test="reference-open"]').trigger('click')
       await flushPromises()
       expect(router.currentRoute.value.params.id).toBe('fourthought:stake:peer.test:9')
       expect(router.currentRoute.value.query).toEqual({ peer: PEER })
       await router.push(`/t/${encodeURIComponent(REMOTE)}?peer=${PEER}`)
       await flushPromises()
-      await findAll(wrapper, 'reference')[0].trigger('click')
+      await findAll(wrapper, 'reference')[0].find('[data-test="reference-open"]').trigger('click')
       await flushPromises()
       expect(router.currentRoute.value.fullPath).toBe('/t/1')
     })
+  })
+})
+
+describe('ThreadPage discuss and feedback', () => {
+  it('brings the thread into the chat and opens it', async () => {
+    const { router, wrapper } = await mountThread('/t/2')
+    const button = find(wrapper, 'discuss')
+    expect(button.find('.q-icon').classes()).toContain('mdi-forum-outline')
+    await button.trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/chat'))
+    const { useChatStore } = await import('src/stores/chat.js')
+    await vi.waitFor(() => expect(useChatStore().messages[0]?.content).toBe('Integrate [this thread](/fourthought?thought=2).'))
+  })
+
+  it.each([
+    ['agent access', { use_agents: false }],
+    ['a model to run on', { use_local_models: false, use_paid_models: false, use_subscription_models: false }]
+  ])('has no Discuss in chat without %s', async (_, access) => {
+    Object.assign(rhizome.state.accounts.find((a) => a.account.login_name === 'alice').access, access)
+    const { wrapper } = await mountThread('/t/1')
+    expect(find(wrapper, 'discuss').exists()).toBe(false)
+  })
+
+  it('stays on the thread and says why when the node refuses the chat', async () => {
+    const { HttpResponse } = await import('msw')
+    const { server } = await import('../msw/server.js')
+    const { NODE } = await import('../msw/server.js')
+    const { http } = await import('msw')
+    server.use(http.post(`${NODE}/api/chat/thread-context`, () => HttpResponse.json({ error: 'use paid models is not enabled for this account' }, { status: 403 })))
+    const { router, wrapper } = await mountThread('/t/1')
+    await find(wrapper, 'discuss').trigger('click')
+    await vi.waitFor(() => expect(find(wrapper, 'discuss-error').text()).toBe('use paid models is not enabled for this account'))
+    expect(router.currentRoute.value.path).toBe('/t/1')
+  })
+
+  it('says what was asked when opened from a feedback request', async () => {
+    rhizome.state.feedback['spk-alice'] = {
+      incoming: [{ id: 'n1', direction: 'in', status: 'unread', event: 'request', action: 'vote', target: { node_id: 'rhizome:home', thought: '1' } }],
+      outgoing: []
+    }
+    const { wrapper } = await mountThread('/t/1?feedback=n1')
+    await vi.waitFor(() => expect(find(wrapper, 'feedback-banner').text()).toBe("Feedback requested: a vote. Use the thought's Vote or Reply button below."))
+    expect(find(wrapper, 'feedback-banner').classes()).toEqual(expect.arrayContaining(['bg-primary', 'text-on-primary']))
+  })
+
+  it('shows no banner for a reply notification or an unknown one', async () => {
+    rhizome.state.feedback['spk-alice'] = {
+      incoming: [{ id: 'n2', direction: 'in', status: 'unread', event: 'reply', action: 'either', target: { node_id: 'rhizome:home', thought: '1' } }],
+      outgoing: []
+    }
+    for (const id of ['n2', 'missing']) {
+      const { wrapper } = await mountThread(`/t/1?feedback=${id}`)
+      await flushPromises()
+      expect(find(wrapper, 'feedback-banner').exists()).toBe(false)
+    }
+  })
+})
+
+describe('ThreadPage export', () => {
+  it('downloads the whole thread as CSV, oldest first', async () => {
+    const blobs = []
+    const saved = { create: URL.createObjectURL, revoke: URL.revokeObjectURL }
+    URL.createObjectURL = (blob) => { blobs.push(blob); return 'blob:x' }
+    URL.revokeObjectURL = () => {}
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () { click.names = [...(click.names ?? []), this.download] })
+    try {
+      const { wrapper } = await mountThread('/t/2')
+      await find(wrapper, 'export').trigger('click')
+      await vi.waitFor(() => expect(blobs).toHaveLength(1))
+      const lines = (await blobs[0].text()).trim().split('\r\n')
+      expect(lines[0].startsWith('id,timestamp,thought,')).toBe(true)
+      expect(lines.slice(1).map((line) => line.split(',')[0])).toEqual(['1', '2'])
+      expect(click.names).toEqual(['thread-1.csv'])
+    } finally {
+      click.mockRestore()
+      URL.createObjectURL = saved.create
+      URL.revokeObjectURL = saved.revoke
+    }
   })
 })

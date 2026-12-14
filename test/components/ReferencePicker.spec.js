@@ -25,9 +25,10 @@ async function mountPicker () {
 
 const find = (wrapper, name) => wrapper.find(`[data-test="${name}"]`)
 const chips = (wrapper) => wrapper.findAll('[data-test="reference"] .reference-label')
-const removeIcons = (wrapper) => wrapper.findAll('[data-test="reference"] .q-chip__icon--remove')
+const removeIcons = (wrapper) => wrapper.findAll('[data-test="reference-remove"]')
 
 async function paste (wrapper, text, how = 'click') {
+  if (!find(wrapper, 'reference-input').exists()) await find(wrapper, 'reference-open').trigger('click')
   await find(wrapper, 'reference-input').setValue(text)
   if (how === 'click') await find(wrapper, 'reference-add').trigger('click')
   else await find(wrapper, 'reference-input').trigger('keydown', { key: 'Enter' })
@@ -40,9 +41,33 @@ describe('ReferencePicker', () => {
     const reference = vi.spyOn(useRhizome(), 'reference')
     await paste(wrapper, '1')
     await vi.waitFor(() => expect(chips(wrapper)[0].text()).toContain('The river is rising.'))
-    expect(useComposerStore().draft.references).toEqual([{ id: 1, preview: 'The river is rising.' }])
+    expect(useComposerStore().draft.references).toEqual([{ id: 1, preview: 'The river is rising.', type: 'statement' }])
     expect(reference).toHaveBeenCalledWith(1, undefined)
+    expect(find(wrapper, 'reference-input').exists()).toBe(false)
+    expect(find(wrapper, 'reference-open').exists()).toBe(true)
+  })
+
+  it('is one small button until asked for a reference', async () => {
+    const wrapper = await mountPicker()
+    expect(find(wrapper, 'reference-input').exists()).toBe(false)
+    expect(find(wrapper, 'reference-open').text()).toBe('Add reference')
+    await find(wrapper, 'reference-open').trigger('click')
+    expect(find(wrapper, 'reference-input').exists()).toBe(true)
+    expect(find(wrapper, 'reference-open').exists()).toBe(false)
+  })
+
+  it.each([
+    ['its close button', (wrapper) => find(wrapper, 'reference-close').trigger('click')],
+    ['Escape', (wrapper) => find(wrapper, 'reference-input').trigger('keydown', { key: 'Escape' })]
+  ])('closes the input with %s, dropping what was typed', async (_, close) => {
+    const wrapper = await mountPicker()
+    await find(wrapper, 'reference-open').trigger('click')
+    await find(wrapper, 'reference-input').setValue('half')
+    await close(wrapper)
+    expect(find(wrapper, 'reference-input').exists()).toBe(false)
+    await find(wrapper, 'reference-open').trigger('click')
     expect(find(wrapper, 'reference-input').element.value).toBe('')
+    expect(useComposerStore().draft.references).toEqual([])
   })
 
   it('adds a thread URL on Enter', async () => {
@@ -74,6 +99,17 @@ describe('ReferencePicker', () => {
     expect(useComposerStore().draft.references).toEqual([])
     await paste(wrapper, '3')
     expect(wrapper.text()).not.toContain('Not a thought reference')
+  })
+
+  it('edges each reference in its thought\'s type colour, grey until known', async () => {
+    const wrapper = await mountPicker()
+    vi.spyOn(useRhizome(), 'reference').mockReturnValue(new Promise(() => {}))
+    useComposerStore().addReference({ id: 3, preview: 'Will it flood the town?', type: 'question' })
+    useComposerStore().addReference({ id: 9 })
+    await flushPromises()
+    const strips = wrapper.findAll('[data-test="reference"]')
+    expect(strips[0].attributes('style')).toContain('border-left-color: #7e57c2')
+    expect(strips[1].attributes('style')).toContain('rgba(127, 127, 127, 0.5)')
   })
 
   it('removes a reference', async () => {

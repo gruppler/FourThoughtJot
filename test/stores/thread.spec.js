@@ -8,7 +8,10 @@ import { useRhizome } from 'src/services/rhizome/index.js'
 import { RhizomeError } from 'src/services/rhizome/errors.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { useOutboxStore } from 'src/stores/outbox.js'
-import { buildTree, useThreadStore } from 'src/stores/thread.js'
+import { buildTree, latestVoters, useThreadStore } from 'src/stores/thread.js'
+import { useFeedStore } from 'src/stores/feed.js'
+import { useVoteSummariesStore } from 'src/stores/vote-summaries.js'
+import { flushPromises } from '@vue/test-utils'
 
 beforeEach(() => atNodeOrigin())
 afterEach(resetApp)
@@ -110,8 +113,29 @@ describe('useThreadStore', () => {
       expect(Object.keys(thread.nodes)).toEqual(['1', '2'])
       expect(ids(thread.tree)).toEqual([[1, [2]]])
       expect(votes.map((r) => r.params)).toEqual([{ id: '2' }])
-      expect(thread.votes['2']).toEqual({ original: { verity: 0.5, valence: 0 }, aggregate: null, iris: null })
+      expect(thread.votes['2']).toMatchObject({ original: { verity: 0.5, valence: 0 }, aggregate: null, iris: null })
       expect(thread.error).toBeNull()
+    })
+
+    it('lists who voted on the focus from its replies', async () => {
+      rhizome.state.votes.push(
+        { id: 2, verity: 0.9, valence: 0.4, speaker_id: 'spk-reader', username: 'Reader' },
+        { id: 1, verity: 0.1, valence: 0, speaker_id: 'spk-reader', username: 'Reader' }
+      )
+      const thread = await signedIn()
+      const lists = requestsTo('/api/fourthought/list')
+      await thread.open('2')
+      expect(lists[0].params).toMatchObject({ reply_to: '2', limit: '500' })
+      expect(thread.voters['2']).toEqual([expect.objectContaining({ speakerId: 'spk-reader', name: 'Reader', verity: 0.9, valence: 0.4 })])
+    })
+
+    it("asks for no voter list on a peer's thread", async () => {
+      addRemoteThread()
+      const thread = await signedIn()
+      const lists = requestsTo('/api/fourthought/list')
+      await thread.open(REMOTE, PEER)
+      expect(lists).toEqual([])
+      expect(thread.voters).toEqual({})
     })
 
     it('Review Focus 5: sends peer_id on /thread and marks the nodes remote', async () => {
@@ -135,7 +159,94 @@ describe('useThreadStore', () => {
       await thread.open(REMOTE, PEER)
       expect(refs.map((r) => r.params)).toEqual([{ id: '1', peer_id: PEER }, { id: '404', peer_id: PEER }])
       expect(thread.references['1'].entry).toMatchObject({ thought: 'The river is rising.' })
-      expect(thread.references['404']).toEqual({ unavailable: true })
+      expect(thread.references['404']).toMatchObject({ unavailable: true, reason: expect.any(String) })
+    })
+
+    it('takes a referenced thought already in the thread from it, as Rhizome does', async () => {
+      rhizome.state.entries[1].references = [1]
+      const thread = await signedIn()
+      const refs = requestsTo('/api/fourthought/reference')
+      await thread.open('2')
+      expect(refs).toEqual([])
+      expect(thread.references['1'].entry).toMatchObject({ thought: 'The river is rising.' })
+    })
+
+    it('keeps the references read for the next thread from the same node, and asks again for another node', async () => {
+      rhizome.state.entries[2].references = [404]
+      const thread = await signedIn()
+      const refs = requestsTo('/api/fourthought/reference')
+      await thread.open('3')
+      await thread.open('1')
+      await thread.open('3')
+      expect(refs).toHaveLength(1)
+      expect(thread.references['404']).toMatchObject({ unavailable: true })
+      thread.reset()
+      await thread.open('3')
+      expect(refs).toHaveLength(2)
+    })
+
+    it('takes a referenced thought from the feed instead of asking', async () => {
+      rhizome.state.entries[2].references = [1]
+      const thread = await signedIn()
+      useFeedStore().byId['1'] = { id: 1, thought: 'From the feed.', type: 'statement' }
+      const refs = requestsTo('/api/fourthought/reference')
+      await thread.open('3')
+      expect(refs).toEqual([])
+      expect(thread.references['1'].entry.thought).toBe('From the feed.')
+    })
+
+    it('moves the focus within the thread shown without asking for it again', async () => {
+      const thread = await signedIn()
+      const threads = requestsTo('/api/fourthought/thread')
+      const votes = requestsTo('/api/fourthought/votes')
+      await thread.open('1')
+      const root = thread.rootId
+      const reply = Object.values(thread.nodes).find((node) => node.reply_to != null)
+      await thread.open(String(reply.id), null, { within: true })
+      expect(threads).toHaveLength(1)
+      expect(thread.focusId).toBe(reply.id)
+      expect(thread.rootId).toBe(root)
+      expect(votes.map((r) => r.params.id)).toEqual(['1', String(reply.id)])
+      await thread.open('404', null, { within: true })
+      expect(threads).toHaveLength(2)
+    })
+
+    it("lets the focus card wait for the thread's vote summary instead of asking too", async () => {
+      const thread = await signedIn()
+      const votes = requestsTo('/api/fourthought/votes')
+      await thread.open('1')
+      useVoteSummariesStore().request(thread.nodes['1'])
+      await flushPromises()
+      expect(votes).toHaveLength(1)
+    })
+
+    describe('on a node with the newer API', () => {
+      beforeEach(() => { rhizome.state.features = ['thread_votes', 'vote_voters', 'references_batch'] })
+
+      it("takes every card's votes with the thread, and the focus voters from /votes alone", async () => {
+        rhizome.state.votes.push({ id: 1, verity: 0.9, valence: 0.4, speaker_id: 'spk-reader' })
+        const thread = await signedIn()
+        const threads = requestsTo('/api/fourthought/thread')
+        const votes = requestsTo('/api/fourthought/votes')
+        const lists = requestsTo('/api/fourthought/list')
+        await thread.open('1')
+        expect(threads[0].params).toMatchObject({ include_votes: '1' })
+        expect(votes.map((r) => r.params)).toEqual([{ id: '1', include_voters: '1' }])
+        expect(lists).toEqual([])
+        expect(thread.voters['1']).toEqual([{ speakerId: 'spk-reader', name: 'Reader', verity: 0.9, valence: 0.4, timestamp: null, iris: false }])
+        for (const node of Object.values(thread.nodes)) expect(useVoteSummariesStore().get(node)).not.toBeNull()
+      })
+
+      it('reads all references in one request', async () => {
+        rhizome.state.entries[2].references = [404, 405]
+        const thread = await signedIn()
+        const batch = requestsTo('/api/fourthought/references')
+        const single = requestsTo('/api/fourthought/reference')
+        await thread.open('3')
+        expect(batch.map((r) => r.params)).toEqual([{ ids: '404,405' }])
+        expect(single).toEqual([])
+        expect(thread.references['404']).toEqual({ unavailable: true, reason: 'referenced thought unavailable' })
+      })
     })
 
     it('says a missing thought is not found', async () => {
@@ -215,7 +326,7 @@ describe('useThreadStore', () => {
       thread.votes['1'].queued = true
       rhizome.state.votes.push({ id: 1, verity: 0.2, valence: -0.4, speaker_id: 'spk-reader' })
       await thread.loadVotes(1)
-      expect(thread.votes['1']).toEqual({
+      expect(thread.votes['1']).toMatchObject({
         original: { verity: 0.5, valence: 0 },
         aggregate: { verity: 0.2, valence: -0.4, count: 1 },
         iris: null,
@@ -459,7 +570,7 @@ describe('useThreadStore', () => {
       await thread.castVote('other', 1, 0)
       await thread.castVote('local', 1, 0)
       expect(vote.mock.calls.map(([body]) => body.peer_id)).toEqual(['rhizome:other', undefined])
-      expect(votes.mock.calls).toEqual([['fourthought:stake:other:1', 'rhizome:other'], ['local', undefined]])
+      expect(votes.mock.calls.map((call) => call.slice(0, 2))).toEqual([['fourthought:stake:other:1', 'rhizome:other'], ['local', undefined]])
     })
 
     it('keeps the peer of a vote cast before another thread opened', async () => {
@@ -505,7 +616,7 @@ describe('useThreadStore', () => {
       thread.votes['1'].aggregate = { verity: 0.3, valence: 0, count: 2 }
       reject(new RhizomeError('server', { message: 'boom' }))
       await voting
-      expect(thread.votes['1']).toEqual({
+      expect(thread.votes['1']).toMatchObject({
         original: { verity: 0.5, valence: 0 },
         aggregate: { verity: 0.3, valence: 0, count: 2 },
         iris: null,
@@ -584,7 +695,7 @@ describe('useThreadStore', () => {
     const thread = await signedIn()
     await thread.open('1')
     expect(useSessionStore().status).toBe('anonymous')
-    expect(thread.references['3']).toEqual({ unavailable: true })
+    expect(thread.references['3']).toMatchObject({ unavailable: true })
   })
 
   it('reset clears everything', async () => {
@@ -596,5 +707,28 @@ describe('useThreadStore', () => {
     thread.error = { kind: 'server', message: 'x' }
     thread.reset()
     expect(thread).toMatchObject({ rootId: null, focusId: null, peerId: null, loading: false, nodes: {}, tree: [], votes: {}, references: {}, error: null })
+  })
+})
+
+describe('latestVoters', () => {
+  const parent = { id: 1, thought: 'The river is rising.', type: 'statement' }
+  const row = (id, fields) => ({ id, reply_to: 1, thought: parent.thought, type: parent.type, verity: 0.5, valence: 0, timestamp: `2026-12-0${id}T00:00:00`, ...fields })
+
+  it("keeps each speaker's latest vote, newest first, and skips replies", () => {
+    const voters = latestVoters(parent, [
+      row(1, { speaker_id: 'a', username: 'A', verity: 0.1 }),
+      row(2, { speaker_id: 'b', username: 'B' }),
+      row(3, { speaker_id: 'a', username: 'A', verity: 0.9 }),
+      row(4, { speaker_id: 'c', thought: 'A reply.' }),
+      row(5, { speaker_id: 'd', type: 'question' }),
+      row(6, { speaker_id: '' })
+    ])
+    expect(voters.map((v) => [v.speakerId, v.verity])).toEqual([['a', 0.9], ['b', 0.5]])
+    expect(voters[0]).toMatchObject({ name: 'A', timestamp: '2026-12-03T00:00:00', iris: false })
+  })
+
+  it('counts an assessment whatever its text, and flags Iris', () => {
+    const voters = latestVoters(parent, [row(1, { speaker_id: 'i', thought: 'x', assessment_of: 1, source_kind: 'iris' })])
+    expect(voters).toEqual([expect.objectContaining({ speakerId: 'i', name: 'i', iris: true })])
   })
 })

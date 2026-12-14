@@ -1,20 +1,24 @@
 <template>
-  <div class="thread-tree column q-gutter-y-sm">
+  <div class="thread-tree jot-stack">
     <template v-for="item in items" :key="String(item.entry.id)">
       <div
         data-test="node"
         class="thread-tree__node"
         :class="{ 'thread-tree__node--focus': isFocus(item.entry) }"
         :data-depth="depth"
+        :data-node-id="String(item.entry.id)"
         :aria-current="isFocus(item.entry) ? 'true' : undefined"
         :style="{ marginLeft: `${Math.min(depth, MAX_DEPTH) * INDENT}px` }"
       >
         <thought-card
-          :entry="item.entry"
+          :entry="counted(item)"
           :peer-name="peerName"
           :reply-disabled="replyDisabled"
+          :active="activeOf(item.entry)"
+          :references="referencesOf(item.entry)"
           @reply="(entry) => $emit('reply', entry)"
           @vote="(entry) => $emit('vote', entry)"
+          @open-reference="(id) => $emit('open-reference', id)"
         />
         <slot name="below" :entry="item.entry" :depth="depth" />
       </div>
@@ -25,8 +29,11 @@
         :focus-id="focusId"
         :peer-name="peerName"
         :reply-disabled="replyDisabled"
+        :references-of="referencesOf"
+        :active-of="activeOf"
         @reply="(entry) => $emit('reply', entry)"
         @vote="(entry) => $emit('vote', entry)"
+        @open-reference="(id) => $emit('open-reference', id)"
       >
         <template #below="scope"><slot name="below" v-bind="scope" /></template>
       </thread-tree>
@@ -46,7 +53,7 @@ const INDENT = 16;
  * indented one step up to `MAX_DEPTH`; deeper levels keep that indent. The
  * `focusId` node is highlighted; `replyDisabled` disables every Reply. The
  * `below` slot (`{ entry, depth }`) renders under each node's card, before
- * its replies.
+ * its replies. Each card's reply count is at least its replies in the tree.
  */
 export default defineComponent({
   name: "ThreadTree",
@@ -57,16 +64,34 @@ export default defineComponent({
     focusId: { type: [String, Number], default: null },
     peerName: { type: String, default: "" },
     replyDisabled: { type: Boolean, default: false },
+    // A node's references for its card; Open on one emits `open-reference`.
+    referencesOf: { type: Function, default: () => [] },
+    /** Which form is open below an entry: 'reply', 'vote' or null. */
+    activeOf: { type: Function, default: () => null },
   },
-  emits: ["reply", "vote"],
+  emits: ["reply", "vote", "open-reference"],
   setup(props) {
     const isFocus = (entry) => props.focusId !== null && String(entry.id) === String(props.focusId);
-    return { MAX_DEPTH, INDENT, isFocus };
+    // Rhizome's /thread entries carry no reply_count, so a card counts the
+    // replies loaded under it, or the node's own count when that is higher.
+    const counted = (item) => {
+      const replies = Math.max(item.entry.reply_count ?? 0, item.children.length);
+      return replies === item.entry.reply_count ? item.entry : { ...item.entry, reply_count: replies };
+    };
+    return { MAX_DEPTH, INDENT, isFocus, counted };
   },
 });
 </script>
 
 <style scoped>
+/*
+ * A non-wrapping stack: Quasar's `.column` wraps, and a wrapping flex line is
+ * as wide as its widest item's content, which stretches every card in the
+ * level past the column whenever a nested reply needs more room.
+ */
+.thread-tree {
+  gap: 8px;
+}
 /*
  * A ring outside the card in the card's own type, whatever type is selected;
  * ThoughtCard sets both variables. On the light theme it is the type's ink

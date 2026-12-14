@@ -37,6 +37,24 @@ describe('ThreadTree', () => {
     expect(nodes(wrapper).map((n) => n.attributes('data-depth'))).toEqual(['0', '1', '2', '1'])
   })
 
+  it('counts the replies loaded under each card, keeping a higher count from the node', () => {
+    const wrapper = mountTree()
+    expect(wrapper.findAllComponents(ThoughtCard).map((c) => c.props('entry').reply_count)).toEqual([2, 1, 0, 0])
+    const more = mountTree({ items: buildTree([{ ...entry(1), reply_count: 5 }, entry(2, 1)]) })
+    expect(more.findAllComponents(ThoughtCard).map((c) => c.props('entry').reply_count)).toEqual([5, 0])
+  })
+
+  it('stacks each level without wrapping, so a nested reply cannot widen its parents', () => {
+    const wrapper = mountTree()
+    for (const tree of wrapper.findAll('.thread-tree')) {
+      expect(tree.classes()).toContain('jot-stack')
+      expect(tree.classes()).not.toContain('column')
+    }
+    const rule = ruleBody(threadTreeSource, /^\s*\.thread-tree/m)
+    expect(rule).not.toBeNull()
+    expect(rule).toMatch(/gap:\s*8px/)
+  })
+
   it('indents by depth, capped at 6', () => {
     const wrapper = mountTree({ items: buildTree(chain(9)) })
     const indents = nodes(wrapper).map((n) => n.attributes('style'))

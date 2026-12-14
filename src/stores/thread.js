@@ -4,6 +4,22 @@ import { useRhizome } from 'src/services/rhizome/index.js'
 import { clamp } from 'src/services/rhizome/stake.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { isQueueable, useOutboxStore } from 'src/stores/outbox.js'
+import { useVoteSummariesStore } from 'src/stores/vote-summaries.js'
+import { useFeedStore } from 'src/stores/feed.js'
+import { useCapabilitiesStore } from 'src/stores/capabilities.js'
+
+// The most references the node reads in one request.
+const REFERENCE_BATCH = 50
+
+/** The node's voter list (`include_voters`) in `latestVoters`' shape. */
+const fromServer = (voters) => voters.map((vote) => ({
+  speakerId: String(vote.speaker_id),
+  name: vote.username || String(vote.speaker_id),
+  verity: Number(vote.verity),
+  valence: Number(vote.valence),
+  timestamp: vote.timestamp ?? null,
+  iris: Boolean(vote.iris)
+}))
 
 const key = (id) => String(id)
 
@@ -34,10 +50,45 @@ export function buildTree (nodes) {
   return sort(roots)
 }
 
+// Like Rhizome's `is_vote`: an assessment of the parent, or a reply that
+// repeats the parent's thought and type.
+const isVoteOn = (parent, row) =>
+  row.assessment_of != null
+    ? key(row.assessment_of) === key(parent.id)
+    : key(row.reply_to) === key(parent.id) && row.thought === parent.thought && row.type === parent.type
+
+const isIris = (row) => (row.source_kind ?? row.source?.kind) === 'iris'
+
+/**
+ * Each speaker's latest vote on `parent` among `rows` (its replies), newest
+ * first, as `{ speakerId, name, verity, valence, timestamp, iris }`. Rows that
+ * are replies rather than votes, and votes without a speaker, are skipped.
+ */
+export function latestVoters (parent, rows) {
+  const newest = [...rows].sort((a, b) => -byTimeThenId({ entry: a }, { entry: b }))
+  const seen = new Set()
+  const voters = []
+  for (const row of newest) {
+    const speakerId = row.speaker_id ? String(row.speaker_id) : ''
+    if (!speakerId || seen.has(speakerId) || !isVoteOn(parent, row)) continue
+    seen.add(speakerId)
+    voters.push({
+      speakerId,
+      name: row.username || speakerId,
+      verity: Number(row.verity),
+      valence: Number(row.valence),
+      timestamp: row.timestamp ?? null,
+      iris: isIris(row)
+    })
+  }
+  return voters
+}
+
 /**
  * The open thread: its nodes keyed by `String(id)`, their reply tree, the
  * vote summaries asked for (`{ original, aggregate, iris, mine?, pending?,
- * queued? }`), and referenced thoughts (`{ entry }` or `{ unavailable: true }`),
+ * queued? }`), who voted on each local thought (`voters`, from
+ * `latestVoters`; a peer's thought has none), and referenced thoughts (`{ entry }` or `{ unavailable: true }`),
  * each fetched once. In a peer's thread (`peerId` set) nodes are marked
  * `remote` with that `peer_id`, and every request carries it: votes take the
  * peer from the voted node, so a vote on a card still shown from an earlier
@@ -55,6 +106,10 @@ export const useThreadStore = defineStore('thread', () => {
   const loading = ref(false)
   const nodes = ref({})
   const votes = ref({})
+  const voters = ref({})
+  // Thoughts shown outside the open thread (feed cards) that a vote panel
+  // works on, keyed like `nodes`. Opening a thread keeps them.
+  const known = ref({})
   const references = ref({})
   const error = ref(null)
 
@@ -64,8 +119,10 @@ export const useThreadStore = defineStore('thread', () => {
   // by `reset()` only, also drops votes sent under the previous session.
   let generation = 0
   let epoch = 0
-  // Reference ids asked for in this thread, answered or not.
+  // Reference ids asked for, answered or not. Kept across threads read from
+  // the same node, as `references` is: a staked thought does not change.
   let requested = new Set()
+  let referencesPeer = null
 
   function fail (err) {
     if (err.kind === 'auth') useSessionStore().expire()
@@ -74,21 +131,68 @@ export const useThreadStore = defineStore('thread', () => {
 
   const mark = (entry) => (peerId.value ? { ...entry, remote: true, peer_id: peerId.value } : entry)
 
+  /** The thought `id`, from the open thread or else from `remember()`. */
+  const entryOf = (id) => nodes.value[key(id)] ?? known.value[key(id)]
+
+  /** Keeps `entry` (a feed card's thought), so votes on it work outside its thread. */
+  function remember (entry) {
+    if (entry?.id != null) known.value[key(entry.id)] = entry
+  }
+
   /** The peer a thought is read from and voted on: its own, else the open thread's for an unknown id. */
   function peerOf (id) {
-    const node = nodes.value[key(id)]
+    const node = entryOf(id)
     if (node) return node.remote ? node.peer_id : null
     return peerId.value
   }
 
-  async function fetchVotes (id, peer, valid) {
+  // Rhizome's `/votes` sends only averages, and `/thread` leaves the vote
+  // records out, but `/list?reply_to=` returns them with the replies.
+  async function fetchVoters (id, peer, valid) {
+    const parent = entryOf(id)
+    if (peer || !parent || parent.remote) return
     try {
-      const data = await useRhizome().votes(id, peer ?? undefined)
-      if (!valid()) return
-      votes.value[key(id)] = { ...votes.value[key(id)], original: data.original, aggregate: data.aggregate ?? null, iris: data.iris ?? null }
+      const { entries } = await useRhizome().list({ reply_to: parent.id, limit: 500 })
+      if (valid()) voters.value[key(id)] = latestVoters(parent, entries ?? [])
     } catch (err) {
+      if (valid() && err.kind === 'auth') useSessionStore().expire()
+    }
+  }
+
+  // A node with `vote_voters` sends the voters with the summary, a peer's too;
+  // others need `/list` besides.
+  async function fetchVotes (id, peer, valid) {
+    if (await useCapabilitiesStore().supports('vote_voters')) return fetchSummary(id, peer, valid, true)
+    await Promise.all([fetchSummary(id, peer, valid), fetchVoters(id, peer, valid)])
+  }
+
+  async function fetchSummary (id, peer, valid, withVoters = false) {
+    // The card of this thought waits for this answer rather than asking too.
+    const summaries = useVoteSummariesStore()
+    const claimed = entryOf(id)
+    if (claimed) summaries.claim(claimed)
+    try {
+      const data = await useRhizome().votes(id, peer ?? undefined, withVoters ? { include_voters: true } : {})
+      if (!valid()) return
+      if (Array.isArray(data.voters)) voters.value[key(id)] = fromServer(data.voters)
+      votes.value[key(id)] = { ...votes.value[key(id)], original: data.original, aggregate: data.aggregate ?? null, iris: data.iris ?? null }
+      // Cards read the shared summaries, so a vote cast here shows on its card.
+      const node = entryOf(id)
+      if (node) useVoteSummariesStore().put(node, data)
+    } catch (err) {
+      if (claimed) summaries.release(claimed)
       if (valid()) fail(err)
     }
+  }
+
+  /** A thought already loaded from `peer` (null for this node) whose id or stake id is `id`. */
+  function loaded (id, peer) {
+    const k = key(id)
+    const from = (entry) => entry && (peer ? entry.remote && entry.peer_id === peer : !entry.remote)
+    const match = (entry) => from(entry) && (key(entry.id) === k || entry.stake_id === id)
+    const direct = [nodes.value[k], known.value[k], useFeedStore().byId[k]].find(match)
+    if (direct) return direct
+    return [...Object.values(nodes.value), ...Object.values(known.value), ...useFeedStore().entries].find(match) ?? null
   }
 
   // A reference that failed on the network is forgotten, so the next request asks again.
@@ -100,7 +204,41 @@ export const useThreadStore = defineStore('thread', () => {
     })
     const peer = peerId.value ?? undefined
     const asked = requested
-    return Promise.all(wanted.map(async (id) => {
+    // Kept while it is still the cache it was asked for, even after another thread opened.
+    const current = () => asked === requested
+    const unread = wanted.filter((id) => {
+      // As in Rhizome, a thought already loaded here (this thread, the feed) is not asked for again.
+      const have = loaded(id, peer ?? null)
+      if (have && current()) references.value[key(id)] = { entry: have }
+      return !have
+    })
+    if (!unread.length) return Promise.resolve()
+    return useCapabilitiesStore().supports('references_batch').then((batch) =>
+      (batch ? fetchReferenceBatches : fetchEachReference)(unread, peer, asked, current, valid))
+  }
+
+  async function fetchReferenceBatches (ids, peer, asked, current, valid) {
+    for (let i = 0; i < ids.length; i += REFERENCE_BATCH) {
+      const chunk = ids.slice(i, i + REFERENCE_BATCH)
+      try {
+        const data = await useRhizome().references(chunk, peer)
+        if (!current()) return
+        for (const id of chunk) {
+          const entry = data.entries?.[String(id)]
+          references.value[key(id)] = entry
+            ? { entry }
+            : { unavailable: true, reason: data.unavailable?.[String(id)] ?? '' }
+        }
+      } catch (err) {
+        if (valid() && err.kind === 'auth') useSessionStore().expire()
+        // Asked again next time, as a single reference that failed on the network is.
+        for (const id of chunk) asked.delete(key(id))
+      }
+    }
+  }
+
+  function fetchEachReference (ids, peer, asked, current, valid) {
+    return Promise.all(ids.map(async (id) => {
       let result
       try {
         result = { entry: (await useRhizome().reference(id, peer)).entry }
@@ -110,36 +248,56 @@ export const useThreadStore = defineStore('thread', () => {
           asked.delete(key(id))
           return
         }
-        result = { unavailable: true }
+        result = { unavailable: true, reason: err.message || '' }
       }
-      if (valid()) references.value[key(id)] = result
+      if (current()) references.value[key(id)] = result
     }))
   }
+
 
   function clearThread () {
     nodes.value = {}
     votes.value = {}
+    voters.value = {}
+  }
+
+  /** Keeps the references read so far while threads come from `peer` (null for this node). */
+  function referencesFrom (peer) {
+    if (peer === referencesPeer) return
+    referencesPeer = peer
     references.value = {}
     requested = new Set()
   }
 
   /**
    * Loads the thread of `id`, then the focus votes and the references. A
-   * different id or peer clears the thread shown until the answer. Never rejects.
+   * different id or peer clears the thread shown until the answer. With
+   * `within`, a thought of the thread already shown only takes the focus:
+   * `/thread` sent the whole tree. Never rejects.
    */
-  async function open (id, peer_id = null) {
+  async function open (id, peer_id = null, { within = false } = {}) {
     const started = ++generation
     const valid = () => started === generation
     const nextPeer = peer_id || null
+    if (within && nextPeer === peerId.value && !loading.value && !error.value && nodes.value[key(id)]) {
+      focusId.value = nodes.value[key(id)].id
+      if (!votes.value[key(id)]) await fetchVotes(focusId.value, nextPeer, valid)
+      return
+    }
     if (key(id) !== key(focusId.value) || nextPeer !== peerId.value) clearThread()
+    referencesFrom(nextPeer)
     peerId.value = nextPeer
     loading.value = true
     error.value = null
     try {
-      const data = await useRhizome().thread(id, nextPeer ?? undefined)
+      const withVotes = await useCapabilitiesStore().supports('thread_votes')
+      const data = await useRhizome().thread(id, nextPeer ?? undefined, { include_votes: withVotes })
       if (!valid()) return
       clearThread()
       nodes.value = Object.fromEntries(data.nodes.map((entry) => [key(entry.id), mark(entry)]))
+      // Each card's summary came with the thread, so it asks for none.
+      const summaries = useVoteSummariesStore()
+      for (const node of Object.values(nodes.value)) if (node.votes) summaries.put(node, node.votes)
       rootId.value = data.root.id
       focusId.value = data.focus_id
       loading.value = false
@@ -179,7 +337,7 @@ export const useThreadStore = defineStore('thread', () => {
   async function castVote (id, verity, valence) {
     const k = key(id)
     if (votes.value[k]?.pending) return
-    const node = nodes.value[k]
+    const node = entryOf(k)
     const target = node?.id ?? id
     const mine = {
       verity: node?.type === 'question' ? 0.5 : clamp(verity, 0, 1, 0.5),
@@ -246,9 +404,12 @@ export const useThreadStore = defineStore('thread', () => {
     focusId.value = null
     peerId.value = null
     loading.value = false
+    known.value = {}
     clearThread()
+    referencesPeer = undefined
+    referencesFrom(null)
     error.value = null
   }
 
-  return { rootId, focusId, peerId, loading, nodes, tree, votes, references, error, open, loadVotes, insert, castVote, reset }
+  return { rootId, focusId, peerId, loading, nodes, tree, votes, voters, known, references, error, entryOf, remember, open, loadVotes, insert, castVote, reset }
 })

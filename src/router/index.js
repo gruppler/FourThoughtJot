@@ -2,6 +2,8 @@ import { route } from 'quasar/wrappers'
 import { createRouter, createWebHashHistory, createWebHistory } from 'vue-router'
 import routes from './routes'
 import { useSessionStore } from 'src/stores/session.js'
+import { feedScrollBehavior } from 'src/composables/feed-scroll.js'
+import { COMPOSE_PATH } from 'src/composables/compose-dialog.js'
 
 /**
  * Waits for the session to be known, then sends an anonymous visitor of a
@@ -20,7 +22,7 @@ export async function authGuard (to) {
 export default route(function () {
   const createHistory = process.env.MODE === 'bex' ? createWebHashHistory : createWebHistory
   const router = createRouter({
-    scrollBehavior: () => ({ left: 0, top: 0 }),
+    scrollBehavior: feedScrollBehavior(['/', COMPOSE_PATH]),
     routes,
     history: createHistory(process.env.VUE_ROUTER_BASE)
   })
