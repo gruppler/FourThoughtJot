@@ -47,6 +47,8 @@ export const useComposerStore = defineStore('composer', () => {
   const replyTarget = ref(null)
   const mode = ref('single')
   const multi = ref([])
+  // Text pasted for distilling, kept here so switching modes doesn't lose it.
+  const distillText = ref('')
   const suggesting = ref(false)
   // Rhizome's "Review" or "Stake directly", kept under its key: on unless turned off.
   const REVIEW_KEY = 'fourthought-iris-review'
@@ -237,6 +239,7 @@ export const useComposerStore = defineStore('composer', () => {
     distilling.value = false
     mode.value = 'single'
     multi.value = []
+    distillText.value = ''
     if (reading) for (const key of Object.keys(DRAFT_FIELDS)) dirty.add(key)
     await reset()
   }
@@ -259,6 +262,7 @@ export const useComposerStore = defineStore('composer', () => {
     replyTarget.value = null
     mode.value = 'single'
     multi.value = []
+    distillText.value = ''
     fieldErrors.value = {}
   }
 
@@ -380,7 +384,8 @@ export const useComposerStore = defineStore('composer', () => {
     try {
       const { thoughts } = await useRhizome().distill({ text, tier: draft.value.tier })
       if (started !== generation) return
-      multi.value = thoughts.map(row)
+      // Added after the rows already there, so distilling never drops one.
+      multi.value = [...multi.value, ...thoughts.map(row)]
       mode.value = 'multi'
     } catch (err) {
       fieldErrors.value = { form: err.message }
@@ -389,6 +394,33 @@ export const useComposerStore = defineStore('composer', () => {
       // A request dropped by a generation bump no longer owns the flag.
       if (started === generation) distilling.value = false
     }
+  }
+
+  /**
+   * Switches between one thought and several, carrying the thought across:
+   * into multi, the draft's text becomes the first row (and the draft's text
+   * empties); back to single, an empty draft takes the first row that has
+   * text. Either way the rest stays where it is, so a round trip loses
+   * nothing. Nothing switches while staking.
+   */
+  function setMode (next) {
+    if (next === mode.value || staking.value || !['single', 'multi'].includes(next)) return
+    const { thought, type, verity, valence, domain, tier, iris_assessment_receipt: receipt } = draft.value
+    if (next === 'multi') {
+      if (thought.trim()) {
+        multi.value = [row({ thought, type, verity, valence, domain, tier, iris_assessment_receipt: receipt }), ...multi.value]
+        update({ thought: '' })
+      }
+    } else if (!thought.trim()) {
+      const first = multi.value.find((r) => r.thought.trim())
+      if (first) {
+        multi.value = multi.value.filter((r) => r !== first)
+        update({ thought: first.thought, type: first.type, verity: first.verity, valence: first.valence })
+        // The row's IRIS receipt still matches its text; `update` drops it for a new thought.
+        if (first.iris_assessment_receipt) draft.value.iris_assessment_receipt = first.iris_assessment_receipt
+      }
+    }
+    mode.value = next
   }
 
   function addRow () {
@@ -505,6 +537,8 @@ export const useComposerStore = defineStore('composer', () => {
     allowsTier,
     mode,
     multi,
+    distillText,
+    setMode,
     suggesting,
     irisReview,
     reviewing,

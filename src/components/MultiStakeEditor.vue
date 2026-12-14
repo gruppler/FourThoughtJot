@@ -1,7 +1,7 @@
 <template>
-  <div class="multi-stake-editor column q-gutter-md">
+  <div class="multi-stake-editor column no-wrap q-gutter-md">
     <q-input
-      v-model="text"
+      v-model="composer.distillText"
       data-test="distill-input"
       type="textarea"
       :label="t('Text to distill')"
@@ -19,8 +19,8 @@
         no-caps
         :label="t('Distill')"
         :loading="composer.distilling"
-        :disable="!text.trim()"
-        @click="composer.distill(text)"
+        :disable="!composer.distillText.trim()"
+        @click="composer.distill(composer.distillText)"
       />
       <q-btn
         data-test="add-row"
@@ -35,12 +35,12 @@
 
     <transition-group
       tag="div"
-      class="multi-stake-editor__rows column"
+      class="multi-stake-editor__rows column no-wrap"
       :css="false"
       @enter="growIn"
       @leave="foldAway"
     >
-      <div v-for="row in composer.multi" :key="row.key" data-test="row" class="multi-stake-editor__row column">
+      <div v-for="row in composer.multi" :key="row.key" data-test="row" class="multi-stake-editor__row column no-wrap">
         <div class="row items-start no-wrap q-gutter-sm">
           <q-select
             :model-value="row.type"
@@ -95,6 +95,8 @@
       </div>
     </transition-group>
 
+    <!-- Fills what the rows leave, and always keeps a gap above the footer. -->
+    <div class="multi-stake-editor__spacer" />
     <div class="multi-stake-editor__actions row items-center no-wrap">
       <composer-reset />
       <q-space />
@@ -115,7 +117,7 @@
 </template>
 
 <script>
-import { computed, defineComponent, ref, watch } from "vue";
+import { computed, defineComponent, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useComposerStore } from "stores/composer";
 import { ALLOWED_TYPES } from "src/constants/fourthought.js";
@@ -155,7 +157,8 @@ const foldAway = (el, done) => animateHeight(el, el.offsetHeight, 0, done);
  * order. Emits `done({ staked, queued, failed })` after a stake run; rows
  * that failed on the network went to the outbox and count in `queued`. Each
  * row's sliders take its own type's colour; the actions take the draft's.
- * Reset sits beside Stake all; leaving multi mode empties the pasted text.
+ * Reset sits beside Stake all. The pasted text lives in the composer store, so
+ * switching modes keeps it.
  */
 export default defineComponent({
   name: "MultiStakeEditor",
@@ -168,13 +171,6 @@ export default defineComponent({
   setup(props, { emit }) {
     const { t } = useI18n();
     const composer = useComposerStore();
-    const text = ref("");
-    watch(
-      () => composer.mode,
-      (mode) => {
-        if (mode === "single") text.value = "";
-      }
-    );
     const colors = computed(() => typeColor(composer.draft.type));
 
     const typeOptions = computed(() =>
@@ -204,7 +200,7 @@ export default defineComponent({
       else removeNow(row.key);
     }
 
-    return { t, composer, text, colors, typeOptions, ready, stakeAll, confirming, remove, removeNow, growIn, foldAway };
+    return { t, composer, colors, typeOptions, ready, stakeAll, confirming, remove, removeNow, growIn, foldAway };
   },
 });
 </script>
@@ -221,6 +217,9 @@ export default defineComponent({
 .multi-stake-editor__row {
   gap: 4px;
   padding-bottom: 16px;
+}
+.multi-stake-editor__spacer {
+  flex: 1 0 0;
 }
 .multi-stake-editor__confirm {
   gap: 8px;

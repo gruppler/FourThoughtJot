@@ -1128,4 +1128,75 @@ describe('useComposerStore', () => {
       expect(useOutboxStore().items).toEqual([])
     })
   })
+
+  describe('switching modes', () => {
+    it('moves the draft into the first row and back, keeping the other rows', async () => {
+      const composer = await signedIn()
+      composer.addRow()
+      composer.updateRow(composer.multi[0].key, { thought: 'Already a row.' })
+      composer.update({ thought: 'My draft.', type: 'prediction', verity: 0.8, valence: -0.4 })
+
+      composer.setMode('multi')
+      expect(composer.mode).toBe('multi')
+      expect(composer.multi.map((r) => [r.thought, r.type, r.verity, r.valence])).toEqual([
+        ['My draft.', 'prediction', 0.8, -0.4],
+        ['Already a row.', 'statement', 0.5, 0]
+      ])
+      expect(composer.draft.thought).toBe('')
+
+      composer.setMode('single')
+      expect(composer.draft).toMatchObject({ thought: 'My draft.', type: 'prediction', verity: 0.8, valence: -0.4 })
+      expect(composer.multi.map((r) => r.thought)).toEqual(['Already a row.'])
+    })
+
+    it('moves nothing when there is nothing to carry or the target already has text', async () => {
+      const composer = await signedIn()
+      composer.setMode('multi')
+      expect(composer.multi).toEqual([])
+      composer.addRow()
+      composer.addRow()
+      composer.updateRow(composer.multi[1].key, { thought: 'Second row.' })
+      composer.setMode('single')
+      // The first row with text comes across; the empty one stays.
+      expect(composer.draft.thought).toBe('Second row.')
+      expect(composer.multi).toHaveLength(1)
+
+      composer.addRow()
+      composer.updateRow(composer.multi[1].key, { thought: 'Waiting.' })
+      composer.update({ thought: 'Typed in single.' })
+      composer.mode = 'multi'
+      composer.setMode('single')
+      expect(composer.draft.thought).toBe('Typed in single.')
+      expect(composer.multi.map((r) => r.thought)).toEqual(['', 'Waiting.'])
+    })
+
+    it('does not switch while staking', async () => {
+      const composer = await signedIn()
+      composer.update({ thought: 'Going out.' })
+      composer.staking = true
+      composer.setMode('multi')
+      expect(composer.mode).toBe('single')
+      expect(composer.draft.thought).toBe('Going out.')
+    })
+
+    it('adds distilled rows after the rows already there', async () => {
+      const composer = await signedIn()
+      composer.setMode('multi')
+      composer.addRow()
+      composer.updateRow(composer.multi[0].key, { thought: 'Mine.' })
+      vi.spyOn(useRhizome(), 'distill').mockResolvedValue({ thoughts: [{ thought: 'Distilled.' }] })
+      await composer.distill('Distilled.')
+      expect(composer.multi.map((r) => r.thought)).toEqual(['Mine.', 'Distilled.'])
+    })
+
+    it('keeps the pasted text until the composer is cleared', async () => {
+      const composer = await signedIn()
+      composer.distillText = 'Pasted.'
+      composer.setMode('multi')
+      composer.setMode('single')
+      expect(composer.distillText).toBe('Pasted.')
+      await composer.clear()
+      expect(composer.distillText).toBe('')
+    })
+  })
 })

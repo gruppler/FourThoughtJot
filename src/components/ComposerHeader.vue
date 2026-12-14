@@ -31,7 +31,7 @@
       />
       <q-btn-toggle
         data-test="mode"
-        v-model="composer.mode"
+        :model-value="composer.mode"
         class="jot-segmented jot-h40"
         :options="modeOptions"
         :toggle-color="colors.color"
@@ -39,6 +39,7 @@
         unelevated
         no-caps
         spread
+        @update:model-value="(mode) => composer.setMode(mode)"
       />
     </div>
   </div>

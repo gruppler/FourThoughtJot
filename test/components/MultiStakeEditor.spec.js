@@ -123,6 +123,15 @@ describe('MultiStakeEditor', () => {
     expect(findAll(wrapper, 'row-thought')[1].element.value).toBe('Will it flood?')
   })
 
+  it('keeps the pasted text when the editor is shown again', async () => {
+    const first = await mountEditor()
+    await find(first, 'distill-input').setValue('Pasted text.')
+    first.unmount()
+    const again = mount(MultiStakeEditor, { global: { plugins: plugins() } })
+    await flushPromises()
+    expect(find(again, 'distill-input').element.value).toBe('Pasted text.')
+  })
+
   it('empties the distill text when the composer is cleared', async () => {
     const wrapper = await mountEditor()
     useComposerStore().mode = 'multi'
