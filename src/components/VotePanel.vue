@@ -9,15 +9,7 @@
       @update:valence="(valence) => set({ valence })"
     />
 
-    <div v-if="summary?.aggregate" data-test="aggregate" class="text-caption">
-      {{ t("Average") }}: {{ t("Verity") }} {{ percent(summary.aggregate.verity) }} ·
-      {{ t("Valence") }} {{ signed(summary.aggregate.valence) }} ·
-      {{ t("voteCount", summary.aggregate.count) }}
-    </div>
-    <div v-if="summary?.original" data-test="original" class="text-caption text-grey">
-      {{ t("Original") }}: {{ t("Verity") }} {{ percent(summary.original.verity) }} ·
-      {{ t("Valence") }} {{ signed(summary.original.valence) }}
-    </div>
+    <vote-breakdown :entry="entry" :summary="summary" :voters="voters" :values="values" />
 
     <div v-if="!session.canStake" data-test="cannot-stake" class="text-caption text-warning">
       {{ t("Staking is not enabled for this account") }}
@@ -46,13 +38,15 @@ import { useI18n } from "vue-i18n";
 import { useSessionStore } from "stores/session";
 import { useThreadStore } from "stores/thread";
 import ThoughtSliders from "components/ThoughtSliders.vue";
+import VoteBreakdown from "components/VoteBreakdown.vue";
 import { typeColor } from "src/utils/type-color.js";
 
 const DEFAULT = Object.freeze({ verity: 0.5, valence: 0 });
 const isScore = (value) => typeof value === "number" && Number.isFinite(value);
 
 /**
- * Voting on one thought of the open thread. The sliders start from my vote,
+ * Voting on one thought of the open thread, with who voted what beside the
+ * original scores (VoteBreakdown). The sliders start from my vote,
  * else the aggregate, else the original scores, else the defaults, and follow
  * that until the user moves one. A missing vote summary is loaded on mount.
  * Voting needs stake access; questions vote with verity 0.5. The panel takes
@@ -60,7 +54,7 @@ const isScore = (value) => typeof value === "number" && Number.isFinite(value);
  */
 export default defineComponent({
   name: "VotePanel",
-  components: { ThoughtSliders },
+  components: { ThoughtSliders, VoteBreakdown },
   props: {
     entryId: { type: [String, Number], required: true },
   },
@@ -70,8 +64,9 @@ export default defineComponent({
     const thread = useThreadStore();
 
     const id = computed(() => String(props.entryId));
-    const entry = computed(() => thread.nodes[id.value]);
+    const entry = computed(() => thread.entryOf(id.value));
     const summary = computed(() => thread.votes[id.value]);
+    const voters = computed(() => thread.voters[id.value] ?? null);
     const isQuestion = computed(() => entry.value?.type === "question");
     const colors = computed(() => typeColor(entry.value?.type));
 
@@ -93,15 +88,11 @@ export default defineComponent({
       edited.value = { ...values.value, ...patch };
     };
 
-    const percent = (value) =>
-      isQuestion.value || !isScore(value) ? "—" : `${Math.round(value * 100)}%`;
-    const signed = (value) => (isScore(value) ? `${value > 0 ? "+" : ""}${value.toFixed(2)}` : "—");
-
     const cast = () => thread.castVote(props.entryId, values.value.verity, values.value.valence);
 
     if (!summary.value) thread.loadVotes(entry.value?.id ?? props.entryId);
 
-    return { t, session, entry, summary, isQuestion, colors, values, set, percent, signed, cast };
+    return { t, session, entry, summary, voters, isQuestion, colors, values, set, cast };
   },
 });
 </script>

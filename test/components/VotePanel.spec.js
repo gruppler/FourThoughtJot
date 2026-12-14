@@ -32,6 +32,7 @@ async function mountPanel (id = '1', { login = 'alice', open = '1', votes } = {}
 const find = (wrapper, name) => wrapper.find(`[data-test="${name}"]`)
 const sliders = (wrapper) => wrapper.findComponent(ThoughtSliders)
 const values = (wrapper) => ({ verity: sliders(wrapper).props('verity'), valence: sliders(wrapper).props('valence') })
+const cells = (wrapper, name) => find(wrapper, name).findAll('th, td').map((c) => c.text().replace(/\s+/g, ' ').trim())
 const disabled = (el) => el.attributes('disabled') !== undefined
 
 describe('VotePanel', () => {
@@ -58,8 +59,8 @@ describe('VotePanel', () => {
     const wrapper = mount(VotePanel, { props: { entryId: 2 }, global: { plugins: plugins() } })
     await vi.waitFor(() => expect(release).toBeTypeOf('function'))
     expect(values(wrapper)).toEqual({ verity: 0.5, valence: 0 })
-    expect(find(wrapper, 'aggregate').exists()).toBe(false)
-    expect(find(wrapper, 'original').exists()).toBe(false)
+    expect(find(wrapper, 'row-average').exists()).toBe(false)
+    expect(cells(wrapper, 'row-original')).toEqual(['Original', '—', '—'])
     release()
     await flushPromises()
     expect(values(wrapper)).toEqual({ verity: 0.75, valence: 0.5 })
@@ -74,22 +75,23 @@ describe('VotePanel', () => {
     expect(values(wrapper)).toEqual({ verity: 0.1, valence: -1 })
   })
 
-  it('shows the aggregate with its count, and the original', async () => {
+  it('averages the votes, showing their change from the original', async () => {
     const { wrapper } = await mountPanel('1', { votes: SUMMARY })
-    expect(find(wrapper, 'aggregate').text()).toBe('Average: Verity 75% · Valence +0.50 · 3 votes')
-    expect(find(wrapper, 'original').text()).toBe('Original: Verity 40% · Valence -0.20')
+    expect(cells(wrapper, 'row-original')).toEqual(['Original · Alice', '40%', '-0.20'])
+    // Rhizome's average of three votes, 75% and +0.50; the original is not in it.
+    expect(cells(wrapper, 'row-average')).toEqual(['Average · 3 votes', '75% +35', '+0.50 +0.70'])
   })
 
   it('counts a single vote', async () => {
     const { wrapper } = await mountPanel('1', { votes: { ...SUMMARY, aggregate: { verity: 1, valence: 0, count: 1 } } })
-    expect(find(wrapper, 'aggregate').text()).toContain('1 vote')
-    expect(find(wrapper, 'aggregate').text()).not.toContain('1 votes')
+    expect(cells(wrapper, 'row-average')[0]).toBe('Average · 1 vote')
   })
 
-  it('disables verity for a question and shows it as a dash', async () => {
+  it('disables verity for a question and leaves it out of the breakdown', async () => {
     const { wrapper } = await mountPanel('3', { open: '3', votes: SUMMARY })
     expect(sliders(wrapper).props('disableVerity')).toBe(true)
-    expect(find(wrapper, 'aggregate').text()).toBe('Average: Verity — · Valence +0.50 · 3 votes')
+    expect(cells(wrapper, 'row-average')).toEqual(['Average · 3 votes', '+0.50 +0.70'])
+    expect(find(wrapper, 'strip-verity').exists()).toBe(false)
   })
 
   it('colours the sliders with the thought\'s type, not the composer\'s', async () => {
@@ -122,14 +124,15 @@ describe('VotePanel', () => {
     sliders(wrapper).vm.$emit('update:valence', 0.3)
     await find(wrapper, 'cast').trigger('click')
     expect(cast).toHaveBeenCalledWith('1', 0.8, 0.3)
-    await vi.waitFor(() => expect(find(wrapper, 'aggregate').exists()).toBe(true))
-    expect(find(wrapper, 'aggregate').text()).toContain('1 vote')
+    await vi.waitFor(() => expect(find(wrapper, 'row-average').exists()).toBe(true))
+    expect(cells(wrapper, 'row-average')[0]).toBe('Average · 1 vote')
+    await vi.waitFor(() => expect(cells(wrapper, 'row-mine')).toEqual([expect.stringMatching(/^You · /), '80% +30', '+0.30 +0.30']))
   })
 
   it('fills in scores the summary leaves out', async () => {
     const { wrapper } = await mountPanel('1', { votes: { original: { verity: null, valence: null }, aggregate: null } })
     expect(values(wrapper)).toEqual({ verity: 0.5, valence: 0 })
-    expect(find(wrapper, 'original').text()).toBe('Original: Verity — · Valence —')
+    expect(cells(wrapper, 'row-original')).toEqual(['Original · Alice', '—', '—'])
   })
 
   it('starts over for another thought', async () => {
