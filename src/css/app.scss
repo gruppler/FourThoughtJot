@@ -226,4 +226,10 @@ body,
 .q-page-container {
   background: var(--jot-page-background);
 }
+// The body too, so a page shorter than the window (the extension's Options)
+// is textured to the bottom. Beats Quasar's own `.body--dark` page colour.
+body.body--light,
+body.body--dark {
+  background: var(--jot-page-background);
+}
 

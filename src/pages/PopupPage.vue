@@ -51,7 +51,7 @@
 </template>
 
 <script>
-import { computed, defineComponent, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, defineComponent, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useComposerStore } from "stores/composer";
 import { threadId } from "src/services/rhizome/stake.js";
@@ -124,21 +124,41 @@ export default defineComponent({
 
     onBeforeUnmount(() => clearTimeout(closeTimer));
 
-    const openOptions = () => webext().runtime.openOptionsPage();
     const addPageLink = () => appendWebUrl(composer, pageLink.value);
     // The extension's own app, on the feed, composing. The home node is a
     // Rhizome server and serves no Jot pages.
     const COMPOSE_PATH = "www/index.html#/#compose";
+    const OPTIONS_PATH = "www/index.html#/options";
     const feedUrl = webext().runtime.getURL(COMPOSE_PATH);
     // In the browser's side panel where it has one and the user has not chosen a tab.
     const settings = useSettingsStore();
     const panel = sidePanel(webext());
     const inPanel = computed(() => Boolean(panel) && settings.openIn === "panel");
     const openTip = computed(() => (inPanel.value ? t("Open Jot in the side panel") : t("Open Jot")));
+    // The panel shows what this popup's one way out leads to: Options while
+    // logged out, Jot composing otherwise. Prepared ahead, as the click must
+    // open the panel at once.
+    const panelPath = computed(() => (session.status === "anonymous" ? OPTIONS_PATH : COMPOSE_PATH));
+    const settingsLoaded = ref(false);
     onMounted(async () => {
       await settings.load();
-      if (inPanel.value) panel.prepare(COMPOSE_PATH);
+      settingsLoaded.value = true;
     });
+    watch([settingsLoaded, inPanel, panelPath], ([loaded, panelled, path]) => {
+      if (loaded && panelled) panel.prepare(path);
+    });
+
+    /** Opens Options in the side panel when the user chose the panel, else as the browser does. */
+    function openOptions() {
+      if (!inPanel.value) return webext().runtime.openOptionsPage();
+      panel.open().then(
+        () => window.close(),
+        () => {
+          webext().runtime.openOptionsPage();
+          window.close();
+        }
+      );
+    }
 
     /**
      * Saves the draft for the app to read, then opens the side panel; its

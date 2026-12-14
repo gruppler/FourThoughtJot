@@ -210,6 +210,35 @@ describe('PopupPage', () => {
       expect(window.close).toHaveBeenCalled()
     })
 
+    it('opens Options in the side panel for a logged-out user', async () => {
+      withPanel()
+      const wrapper = await mountPopup({ login: null })
+      expect(fake.sidePanel.setOptions).toHaveBeenLastCalledWith({ path: 'www/index.html#/options', enabled: true })
+      await find(wrapper, 'open-options').trigger('click')
+      await flushPromises()
+      expect(fake.sidePanel.open).toHaveBeenCalledWith({ windowId: 3 })
+      expect(fake.runtime.openOptionsPage).not.toHaveBeenCalled()
+      expect(window.close).toHaveBeenCalled()
+    })
+
+    it('opens Options the browser\'s way when the panel will not open', async () => {
+      withPanel({ fails: true })
+      const wrapper = await mountPopup({ login: null })
+      await find(wrapper, 'open-options').trigger('click')
+      await flushPromises()
+      expect(fake.runtime.openOptionsPage).toHaveBeenCalledTimes(1)
+    })
+
+    it('opens Options the browser\'s way when the user chose tabs', async () => {
+      withPanel()
+      fake.state.storage[KEYS.settings] = { openIn: 'tab' }
+      const wrapper = await mountPopup({ login: null })
+      await find(wrapper, 'open-options').trigger('click')
+      await flushPromises()
+      expect(fake.sidePanel.open).not.toHaveBeenCalled()
+      expect(fake.runtime.openOptionsPage).toHaveBeenCalledTimes(1)
+    })
+
     it('follows the link to a tab when the user chose tabs in Options', async () => {
       withPanel()
       fake.state.storage[KEYS.settings] = { openIn: 'tab' }
