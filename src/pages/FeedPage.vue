@@ -1,6 +1,23 @@
 <template>
-  <q-page class="feed-page q-pa-md column q-gutter-md">
-    <feed-filters :filters="feed.filters" @change="(patch) => feed.setFilters(patch)" />
+  <q-page class="feed-page q-pa-md jot-stack">
+    <div
+      ref="bar"
+      data-test="filters-bar"
+      class="feed-page__filters"
+      :class="{ 'feed-page__filters--stuck': stuck }"
+    >
+      <feed-filters :filters="feed.filters" @change="changeFilters">
+        <export-button
+          class="feed-page__export"
+          outline
+          color="grey-7"
+          padding="0 10px"
+          :collect="exportFeed"
+          :name="exportName"
+          :label="t('Download these thoughts as CSV')"
+        />
+      </feed-filters>
+    </div>
 
     <q-banner v-if="feed.offline" data-test="offline" rounded class="bg-warning text-dark" role="status">
       <template #avatar><q-icon :name="icons.offline" /></template>
@@ -9,35 +26,46 @@
 
     <q-banner v-if="feed.error" data-test="error" rounded class="bg-negative text-white" role="alert">
       <div class="text-weight-medium">{{ t("Could not load the feed") }}</div>
-      <div>{{ feed.error.message }}</div>
+      <div class="jot-selectable">{{ feed.error.message }}</div>
       <template #action>
         <q-btn data-test="retry" flat color="white" :label="t('Retry')" @click="feed.retry()" />
       </template>
     </q-banner>
 
     <template v-if="feed.loading && !feed.ids.length">
-      <q-card v-for="n in 3" :key="n" data-test="skeleton" flat bordered class="q-pa-md">
-        <q-skeleton type="text" width="40%" />
-        <q-skeleton type="text" />
-        <q-skeleton type="text" width="70%" />
-      </q-card>
+      <thought-card-skeleton v-for="(width, n) in SKELETON_WIDTHS" :key="n" :width="width" />
     </template>
 
-    <thought-card
+    <div
       v-for="entry in feed.entries"
       :key="entry.id"
-      :entry="entry"
-      :peer-name="peerName(entry)"
-      @open="open"
-      @reply="reply"
-      @vote="vote"
-    />
+      class="feed-page__item"
+      data-test="feed-item"
+      :data-entry-id="String(entry.id)"
+    >
+      <thought-card
+        :entry="entry"
+        :peer-name="peerName(entry)"
+        :reply-disabled="composer.staking"
+        :active="isReplying(entry) ? 'reply' : isVoting(entry) ? 'vote' : null"
+        @open="open"
+        @reply="reply"
+        @vote="vote"
+      />
+      <inline-actions
+        :entry="entry"
+        :voting="isVoting(entry)"
+        :replying="isReplying(entry)"
+        @staked="staked"
+        @queued="closeReply"
+      />
+    </div>
 
     <div v-if="showEmpty" data-test="empty" class="text-center text-grey q-pa-lg">
       {{ filtered ? t("No thoughts match these filters") : t("No thoughts yet") }}
     </div>
 
-    <div v-if="feed.nextCursor && !feed.loading" class="row justify-center">
+    <div v-if="feed.nextCursor && !feed.loading" ref="more" class="row justify-center">
       <q-btn
         data-test="load-more"
         flat
@@ -48,8 +76,10 @@
       />
     </div>
 
+    <!-- Hidden while a reply or vote is open under a card, whose buttons it would cover. -->
     <q-page-sticky position="bottom-right" :offset="[18, 18]">
       <q-btn
+        v-show="!inlineOpen"
         data-test="compose"
         fab
         color="primary"
@@ -72,31 +102,41 @@
 </template>
 
 <script>
-import { computed, defineComponent, onMounted } from "vue";
+import { computed, defineComponent, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { DEFAULT_FILTERS, useFeedStore } from "stores/feed";
 import { useComposerStore } from "stores/composer";
 import FeedFilters from "components/FeedFilters.vue";
 import ThoughtCard from "components/ThoughtCard.vue";
+import ThoughtCardSkeleton from "components/ThoughtCardSkeleton.vue";
 import ComposeDialog from "components/ComposeDialog.vue";
-import { useComposeDialog } from "src/composables/compose-dialog.js";
+import InlineActions from "components/InlineActions.vue";
+import ExportButton from "components/ExportButton.vue";
+import { csvName } from "src/utils/export-csv.js";
+import { useInlineActions } from "src/composables/inline-actions.js";
+import { useFeedScroll } from "src/composables/feed-scroll.js";
+import { filtersFromQuery, queryFromFilters, sameFilters } from "src/utils/feed-query.js";
+import { COMPOSE_PATH, useComposeDialog } from "src/composables/compose-dialog.js";
 import ICONS from "src/icons.js";
 
 /**
  * The browse page: filters, the thought list with paging, and the loading,
  * empty, error and offline states. Opening a card goes to its thread, with
- * `?peer=` for a peer's thought; Vote opens the thread with `?vote=1`. The
- * Compose button and Reply open the compose dialog in place; `/compose`
- * renders this page with the dialog open. A stake from the dialog reloads
- * the list. A reply dismissed without a stake drops its target, so the next
- * compose is not a reply; the draft keeps the target across an unmount.
+ * `?peer=` for a peer's thought. Reply and Vote expand a composer or a vote
+ * panel under the card, one of each at a time; pressing either again folds
+ * it. The Compose button opens the compose dialog; `/compose` renders this
+ * page with the dialog open, and a stake from it reloads the list. A reply
+ * folded or left without a stake drops its target, so the next compose is
+ * not a reply.
  */
 export default defineComponent({
   name: "FeedPage",
-  components: { FeedFilters, ThoughtCard, ComposeDialog },
+  components: { FeedFilters, ThoughtCard, ThoughtCardSkeleton, ComposeDialog, InlineActions, ExportButton },
   setup() {
+    const SKELETON_WIDTHS = ["60%", "85%", "45%"];
     const { t } = useI18n();
+    const route = useRoute();
     const router = useRouter();
     const feed = useFeedStore();
     const composer = useComposerStore();
@@ -122,46 +162,125 @@ export default defineComponent({
     });
 
     const open = (entry) => router.push(thread(entry));
-    const vote = (entry) => router.push(thread(entry, { vote: "1" }));
-    let replying = false;
-    const reply = (entry) => {
-      composer.setReplyTarget(entry);
-      replying = true;
-      setOpen(true);
-    };
+    const { replyingId, votingId, isReplying, isVoting, reply, vote, closeReply, abandonReply } = useInlineActions();
+    const inlineOpen = computed(() => replyingId.value !== null || votingId.value !== null);
+
+    function staked(entry) {
+      const parent = feed.byId[entry.reply_to];
+      if (parent) feed.upsert({ ...parent, reply_count: (parent.reply_count ?? 0) + 1 });
+      closeReply();
+    }
+
+    // The dialog composes a new thought, never the reply open under a card.
     const compose = () => {
-      replying = false;
+      abandonReply();
       setOpen(true);
     };
-    const done = () => {
-      replying = false;
-      feed.load();
-    };
-    const dismissed = () => {
-      if (replying && !composer.staking) composer.setReplyTarget(null);
-      replying = false;
-    };
+    const done = () => feed.load();
+    const dismissed = () => {};
+
+    // The route's query is the feed's filters, so Back and Forward return to
+    // earlier filters. A filter change is a new history entry; typing in the
+    // search replaces the current one rather than stacking keystrokes.
+    function show(query) {
+      const wanted = filtersFromQuery(query);
+      if (sameFilters(wanted, feed.filters) && (feed.ids.length || feed.loading)) return;
+      if (sameFilters(wanted, feed.filters)) feed.load();
+      else feed.setFilters(wanted);
+    }
+
+    function changeFilters(patch) {
+      const next = { ...feed.filters, ...patch };
+      // A new source starts at its whole timeline, as in Rhizome; one other
+      // than everyone drops the speaker or group too.
+      if (patch.source !== undefined) {
+        if (!("dateStart" in patch)) Object.assign(next, { dateStart: "", dateEnd: "" });
+        if (patch.source !== "all") Object.assign(next, { speaker: "", speakerName: "", group: "" });
+      }
+      const onlySearch = Object.keys(patch).every((key) => key === "q");
+      const to = { path: route.path, query: queryFromFilters(next) };
+      return onlySearch ? router.replace(to) : router.push(to);
+    }
+
+    // Only the feed's own routes carry filters; leaving for a thread does not.
+    watch(() => route.query, (query) => {
+      if (route.path === "/" || route.path === COMPOSE_PATH) show(query);
+    });
 
     onMounted(() => {
       feed.loadPeers();
-      feed.load();
+      show(route.query);
     });
 
+    // Every thought these filters match, not just the pages shown.
+    const exportFeed = () => feed.collect();
+    const exportName = computed(() => {
+      const f = feed.filters;
+      const source = f.source?.peer ? peerName({ remote: true, peer_id: f.source.peer }) || f.source.peer : f.source === "mine" ? "mine" : "";
+      return csvName("fourthoughts", source, f.speakerName || f.speaker, f.type, f.domain, f.tier, f.q);
+    });
+
+    // Back to the thought that was at the top, by id, when returning to a list.
+    const bar = ref(null);
+    useFeedScroll({ bar, route, feedPaths: ["/", COMPOSE_PATH] });
+
+    // The bar casts a shadow once cards scroll beneath it.
+    const stuck = ref(false);
+    const onScroll = () => {
+      stuck.value = window.scrollY > 0;
+    };
+    onMounted(() => {
+      onScroll();
+      window.addEventListener("scroll", onScroll, { passive: true });
+    });
+    onBeforeUnmount(() => window.removeEventListener("scroll", onScroll));
+
+    // The next page loads as Load more comes near the view; the button stays
+    // for when it cannot (no IntersectionObserver, or a failed page).
+    const more = ref(null);
+    let observer = null;
+    watch(more, (el) => {
+      observer?.disconnect();
+      observer = null;
+      if (!el || typeof IntersectionObserver === "undefined") return;
+      observer = new IntersectionObserver(
+        (seen) => {
+          if (seen.some((item) => item.isIntersecting) && !feed.error) feed.loadMore();
+        },
+        { rootMargin: "400px 0px" }
+      );
+      observer.observe(el);
+    });
+    onBeforeUnmount(() => observer?.disconnect());
+
     return {
+      SKELETON_WIDTHS,
       t,
       icons: ICONS,
       feed,
+      exportFeed,
+      exportName,
+      bar,
+      more,
+      stuck,
       filtered,
       showEmpty,
       offlineMessage,
       peerName,
+      composer,
+      isReplying,
+      isVoting,
       open,
+      changeFilters,
       vote,
       reply,
+      staked,
+      closeReply,
       compose,
       done,
       dismissed,
       composeOpen,
+      inlineOpen,
       setOpen,
     };
   },
@@ -169,6 +288,28 @@ export default defineComponent({
 </script>
 
 <style scoped>
+/*
+ * The search and filters stay at the top of the feed, just under the
+ * header, over the page's own background so cards pass beneath them.
+ */
+.feed-page__filters {
+  position: sticky;
+  top: var(--jot-header-height, 50px);
+  z-index: 2;
+  margin: -16px -16px 0;
+  padding: 16px 16px 8px;
+  background: var(--jot-page-background);
+  transition: box-shadow 0.2s;
+}
+.feed-page__export {
+  height: 40px;
+}
+.feed-page__filters--stuck {
+  box-shadow: 0 4px 6px -2px rgba(0, 0, 0, 0.2);
+}
+.body--dark .feed-page__filters--stuck {
+  box-shadow: 0 4px 6px -2px rgba(0, 0, 0, 0.6);
+}
 .feed-page {
   max-width: 760px;
   margin: 0 auto;

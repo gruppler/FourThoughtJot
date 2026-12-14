@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
-import { QSelect } from 'quasar'
 import { atNodeOrigin, plugins, resetApp } from '../helpers/app.js'
 import { DEFAULT_FILTERS, useFeedStore } from 'src/stores/feed.js'
 import FeedFilters from 'src/components/FeedFilters.vue'
@@ -10,13 +9,23 @@ import FeedFilters from 'src/components/FeedFilters.vue'
 installQuasarPlugin()
 
 beforeEach(() => atNodeOrigin())
-afterEach(resetApp)
+enableAutoUnmount(afterEach)
+afterEach(() => {
+  vi.useRealTimers()
+  return resetApp()
+})
 
 const mountFilters = (filters = DEFAULT_FILTERS) =>
-  mount(FeedFilters, { props: { filters }, global: { plugins: plugins() } })
+  mount(FeedFilters, { props: { filters }, attachTo: document.body, global: { plugins: plugins() } })
 
-const select = (wrapper, name) => wrapper.findAllComponents(QSelect).find((c) => c.vm.$attrs['data-test'] === name)
-const labels = (component) => component.props('options').map((o) => o.label)
+/** Opens a filter's menu and returns its items. */
+async function menu (wrapper, name) {
+  await wrapper.find(`[data-test="${name}"]`).trigger('click')
+  await vi.waitFor(() => expect(document.body.querySelector(`[data-test="${name}-options"]`)).not.toBeNull())
+  return [...document.body.querySelectorAll(`[data-test="${name}-options"] [data-test="${name}-option"]`)]
+}
+const labels = (items) => items.map((item) => item.textContent.trim())
+const selected = (items) => labels(items.filter((item) => item.classList.contains('q-item--active')))
 
 describe('FeedFilters', () => {
   it('debounces the search by 300 ms', async () => {
@@ -74,61 +83,91 @@ describe('FeedFilters', () => {
   })
 
   it.each([
-    ['type', ['All types', 'Statement', 'Reflection', 'Prediction', 'Question'], 'question'],
-    ['domain', ['All domains', 'General', 'Health', 'Art', 'Finance', 'Research'], 'art'],
-    ['tier', ['All tiers', 'Private', 'Local', 'Global'], 'global']
-  ])('offers every %s with All first', (name, expected, value) => {
+    ['type', ['All types', 'Statement', 'Reflection', 'Prediction', 'Question'], 'Question', 'question'],
+    ['domain', ['All domains', 'General', 'Health', 'Art', 'Finance', 'Research'], 'Art', 'art'],
+    ['tier', ['All tiers', 'Private', 'Local', 'Global'], 'Global', 'global']
+  ])('offers every %s with All first', async (name, expected, label, value) => {
     const wrapper = mountFilters()
-    const component = select(wrapper, name)
-    expect(labels(component)).toEqual(expected)
-    expect(component.props('modelValue')).toBe('')
-    component.vm.$emit('update:modelValue', value)
+    const items = await menu(wrapper, name)
+    expect(labels(items)).toEqual(expected)
+    expect(selected(items)).toEqual([expected[0]])
+    items.find((item) => item.textContent.trim() === label).click()
     expect(wrapper.emitted('change')).toEqual([[{ [name]: value }]])
   })
 
-  it('reflects the current filters', () => {
+  it('marks the current choice in each menu', async () => {
     const wrapper = mountFilters({ ...DEFAULT_FILTERS, type: 'question', source: 'mine' })
-    expect(select(wrapper, 'type').props('modelValue')).toBe('question')
-    expect(select(wrapper, 'source').props('modelValue')).toBe('mine')
+    expect(selected(await menu(wrapper, 'type'))).toEqual(['Question'])
   })
 
-  it('offers Everyone and Mine as sources without peers', () => {
+  it('offers Everyone and Mine as sources without peers', async () => {
     const wrapper = mountFilters()
-    expect(labels(select(wrapper, 'source'))).toEqual(['Everyone', 'Mine'])
+    expect(labels(await menu(wrapper, 'source'))).toEqual(['Everyone', 'Mine'])
   })
 
   it.each([
-    ['type', 'Type'],
-    ['domain', 'Domain'],
-    ['tier', 'Tier'],
-    ['source', 'Source']
-  ])('names the %s select for assistive technology', (name, text) => {
-    const wrapper = mountFilters()
+    ['type', {}, 'Type: All types'],
+    ['domain', { domain: 'art' }, 'Domain: Art'],
+    ['tier', {}, 'Tier: All tiers'],
+    ['source', { source: 'mine' }, 'Source: Mine']
+  ])('names the %s filter and its value for assistive technology', (name, filters, text) => {
+    const wrapper = mountFilters({ ...DEFAULT_FILTERS, ...filters })
     expect(wrapper.find(`[data-test="${name}"]`).attributes('aria-label')).toBe(text)
   })
 
-  it('outlines in the primary colour each select set away from its default', () => {
+  it('fills each filter set away from its default, showing the chosen option\'s icon', () => {
     const wrapper = mountFilters({ ...DEFAULT_FILTERS, type: 'question', source: { peer: 'peer-1' } })
     const active = ['type', 'domain', 'tier', 'source']
-      .filter((name) => select(wrapper, name).classes('feed-filters__select--active'))
+      .filter((name) => wrapper.find(`[data-test="${name}"]`).classes('feed-filters__select--active'))
     expect(active).toEqual(['type', 'source'])
-  })
-
-  it('keeps every control the same dense outlined height', () => {
-    const wrapper = mountFilters()
-    const fields = [wrapper.findComponent({ name: 'QInput' }), ...wrapper.findAllComponents(QSelect)]
-    expect(fields).toHaveLength(5)
-    for (const field of fields) expect([field.props('dense'), field.props('outlined')]).toEqual([true, true])
+    expect(wrapper.find('[data-test="type"] .q-icon').classes()).toContain('mdi-cloud-question')
+    expect(wrapper.find('[data-test="domain"] .q-icon').classes()).toContain('mdi-tag-outline')
   })
 
   it('offers each peer as a source, by name or id', async () => {
     useFeedStore().peers = [{ node_id: 'peer-1', name: 'Peer One' }, { node_id: 'peer-2', name: '' }]
     const wrapper = mountFilters({ ...DEFAULT_FILTERS, source: { peer: 'peer-1' } })
-    const source = select(wrapper, 'source')
-    expect(labels(source)).toEqual(['Everyone', 'Mine', 'Peer One', 'peer-2'])
-    expect(source.props('modelValue')).toEqual({ peer: 'peer-1' })
-    source.vm.$emit('update:modelValue', { peer: 'peer-2' })
-    source.vm.$emit('update:modelValue', 'all')
-    expect(wrapper.emitted('change')).toEqual([[{ source: { peer: 'peer-2' } }], [{ source: 'all' }]])
+    const items = await menu(wrapper, 'source')
+    expect(labels(items)).toEqual(['Everyone', 'Mine', 'Peer One', 'peer-2'])
+    expect(selected(items)).toEqual(['Peer One'])
+    items[3].click()
+    expect(wrapper.emitted('change')).toEqual([[{ source: { peer: 'peer-2' }, group: '' }]])
   })
 })
+
+describe('FeedFilters speaker groups', () => {
+  const group = { id: 'group:r', name: 'Readers', speakers: ['speaker:rhizome:home:spk-reader'] }
+  const actions = () => [...document.body.querySelectorAll('[data-test="source-options"] [data-test^="group-"]')].map((el) => el.dataset.test)
+
+  async function signedIn (filters = DEFAULT_FILTERS) {
+    const { rhizome } = await import('../msw/handlers.js')
+    const { useSessionStore } = await import('src/stores/session.js')
+    const { useSpeakerGroupsStore } = await import('src/stores/speaker-groups.js')
+    rhizome.signIn('alice')
+    rhizome.state.speakerGroups.alice = [group]
+    await useSessionStore().init()
+    const wrapper = mountFilters(filters)
+    await vi.waitFor(() => expect(useSpeakerGroupsStore().groups).toHaveLength(1))
+    return wrapper
+  }
+
+  it('offers the saved groups as sources, choosing one for everyone\'s thoughts', async () => {
+    const wrapper = await signedIn()
+    const items = await menu(wrapper, 'source')
+    expect(labels(items)).toEqual(['Everyone', 'Mine', 'Readers'])
+    expect(actions()).toEqual(['group-custom'])
+    items[2].click()
+    expect(wrapper.emitted('change')).toEqual([[{ source: 'all', group: 'group:r', speaker: '', speakerName: '' }]])
+  })
+
+  it('marks the group chosen, offers to edit it, and Everyone leaves it', async () => {
+    const wrapper = await signedIn({ ...DEFAULT_FILTERS, group: 'group:r' })
+    const items = await menu(wrapper, 'source')
+    expect(selected(items)).toEqual(['Readers'])
+    expect(wrapper.find('[data-test="source"]').attributes('aria-label')).toBe('Source: Readers')
+    expect(actions()).toEqual(['group-custom', 'group-edit'])
+    items[0].click()
+    expect(wrapper.emitted('change')).toEqual([[{ source: 'all', group: '' }]])
+  })
+})
+

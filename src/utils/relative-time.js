@@ -22,3 +22,14 @@ export function relativeTime (timestamp, locale, now = Date.now()) {
   // Truncated toward zero, so 90 minutes reads "1 hour ago".
   return format.format(Math.trunc(seconds / size), unit)
 }
+
+/**
+ * `timestamp` as a full date and time in the browser's preferred locale and
+ * format (no locale passed, so Intl uses the browser's own). Falls back to
+ * the raw value when it is not a date.
+ */
+export function formatTimestamp (timestamp, locales = undefined) {
+  const date = new Date(timestamp)
+  if (timestamp == null || Number.isNaN(date.getTime())) return timestamp ?? ''
+  return new Intl.DateTimeFormat(locales, { dateStyle: 'full', timeStyle: 'short' }).format(date)
+}

@@ -9,6 +9,7 @@ import { useRhizome } from 'src/services/rhizome/index.js'
 import { RhizomeError } from 'src/services/rhizome/errors.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { DEFAULT_FILTERS, useFeedStore } from 'src/stores/feed.js'
+import { useVoteSummariesStore } from 'src/stores/vote-summaries.js'
 
 beforeEach(() => atNodeOrigin())
 afterEach(resetApp)
@@ -39,7 +40,7 @@ const offline = (route) => server.use(...rhizome({ [route]: () => HttpResponse.e
 describe('useFeedStore', () => {
   it('starts empty with the default filters', () => {
     const feed = useFeedStore()
-    expect(feed.filters).toEqual({ q: '', type: '', domain: '', tier: '', source: 'all' })
+    expect(feed.filters).toEqual({ q: '', type: '', domain: '', tier: '', source: 'all', speaker: '', speakerName: '', dateStart: '', dateEnd: '', group: '' })
     expect(DEFAULT_FILTERS).toEqual(feed.filters)
     expect(feed.entries).toEqual([])
     expect(feed.nextCursor).toBeNull()
@@ -80,11 +81,23 @@ describe('useFeedStore', () => {
       expect(await getKV().get(KEYS.feedLastPage)).toBeUndefined()
     })
 
+    it('keeps the vote summary each listed entry carries, so its card asks for none', async () => {
+      const feed = await signedIn()
+      rhizome.state.votes.push({ id: 1, verity: 0.9, valence: 0.4, speaker_id: 'spk-reader' })
+      const votes = requestsTo('/api/fourthought/votes')
+      await feed.load()
+      const summaries = useVoteSummariesStore()
+      expect(summaries.get({ id: 1 })).toMatchObject({ aggregate: { count: 1 } })
+      expect(summaries.get({ id: 3 })).toMatchObject({ aggregate: null })
+      summaries.request(feed.byId[1])
+      expect(votes).toEqual([])
+    })
+
     it('loads root thoughts with reply counts and keeps the cursor', async () => {
       const feed = await signedIn()
       const seen = requestsTo('/api/fourthought/list')
       await feed.load()
-      expect(params(seen[0])).toEqual({ roots: '1', include_reply_counts: '1', include_origin: '1' })
+      expect(params(seen[0])).toEqual({ roots: '1', include_reply_counts: '1', include_origin: '1', include_votes: '1' })
       expect(feed.ids).toEqual([3, 1])
       expect(feed.byId[1]).toMatchObject({ thought: 'The river is rising.', reply_count: 1 })
       expect(feed.entries.map((e) => e.id)).toEqual([3, 1])
@@ -304,7 +317,7 @@ describe('useFeedStore', () => {
       expect(feed.nextCursor).toBeNull()
       await done
       expect(feed.filters).toEqual({ ...DEFAULT_FILTERS, q: 'river', tier: 'local' })
-      expect(params(seen[0])).toEqual({ q: 'river', tier: 'local', roots: '1', include_reply_counts: '1', include_origin: '1' })
+      expect(params(seen[0])).toEqual({ q: 'river', tier: 'local', roots: '1', include_reply_counts: '1', include_origin: '1', include_votes: '1' })
       expect(feed.ids).toEqual([1])
     })
 
@@ -313,7 +326,7 @@ describe('useFeedStore', () => {
       await feed.setFilters({ type: 'question', domain: 'cognicism' })
       const seen = requestsTo('/api/fourthought/list')
       await feed.setFilters({ type: '' })
-      expect(params(seen[0])).toEqual({ domain: 'cognicism', roots: '1', include_reply_counts: '1', include_origin: '1' })
+      expect(params(seen[0])).toEqual({ domain: 'cognicism', roots: '1', include_reply_counts: '1', include_origin: '1', include_votes: '1' })
     })
 
     it('sends speaker_id for mine', async () => {
@@ -322,6 +335,15 @@ describe('useFeedStore', () => {
       await feed.setFilters({ source: 'mine' })
       expect(params(seen[0])).toMatchObject({ speaker_id: 'spk-alice', roots: '1' })
       expect(feed.ids).toEqual([1])
+    })
+
+    it('sends speaker_id for a chosen speaker', async () => {
+      const feed = await signedIn()
+      const seen = requestsTo('/api/fourthought/list')
+      await feed.setFilters({ speaker: 'spk-reader', speakerName: 'Reader' })
+      expect(params(seen[0])).toMatchObject({ speaker_id: 'spk-reader', roots: '1' })
+      expect(params(seen[0])).not.toHaveProperty('speakerName')
+      expect(feed.ids).toEqual([3])
     })
 
     it('expires the session for mine without a speaker, sending nothing', async () => {
@@ -423,7 +445,7 @@ describe('useFeedStore', () => {
         next_cursor: 'next=='
       })
       await feed.loadMore()
-      expect(list).toHaveBeenCalledWith({ q: 'i', roots: 1, cursor: 'cursor/with+base64==' })
+      expect(list).toHaveBeenCalledWith({ q: 'i', roots: 1, cursor: 'cursor/with+base64==', include_votes: 1 })
       expect(feed.ids).toEqual([3, 1, 7])
       expect(feed.byId[1].thought).toBe('The river is rising.')
       expect(feed.nextCursor).toBe('next==')
@@ -688,5 +710,54 @@ describe('useFeedStore', () => {
       await feed.loadPeers()
       expect(useSessionStore().status).toBe('anonymous')
     })
+  })
+})
+
+describe('collect', () => {
+  it('reads every page the filters match, leaving the shown list alone', async () => {
+    const { useFeedStore } = await import('src/stores/feed.js')
+    const { rhizome } = await import('../msw/handlers.js')
+    const { useSessionStore } = await import('src/stores/session.js')
+    rhizome.signIn('alice')
+    await useSessionStore().init()
+    const feed = useFeedStore()
+    const shown = feed.ids.slice()
+    const all = rhizome.state.entries.filter((e) => e.reply_to === null)
+    const { entries, complete } = await feed.collect()
+    expect(complete).toBe(true)
+    expect(entries.map((e) => e.id).sort()).toEqual(all.map((e) => e.id).sort())
+    expect(feed.ids).toEqual(shown)
+  })
+})
+
+describe('collect on a node that exports', () => {
+  it('asks the node for the CSV of every match, in one request', async () => {
+    const { useFeedStore } = await import('src/stores/feed.js')
+    const { rhizome } = await import('../msw/handlers.js')
+    const { useSessionStore } = await import('src/stores/session.js')
+    rhizome.state.features = ['export_scope']
+    rhizome.signIn('alice')
+    await useSessionStore().init()
+    const feed = useFeedStore()
+    feed.filters.type = 'question'
+    const result = await feed.collect()
+    expect(result.complete).toBe(true)
+    expect(result.csv.startsWith('id,thought')).toBe(true)
+    expect(rhizome.state.exports).toEqual([expect.objectContaining({ scope: 'all', type: 'question', roots: '1', order: 'desc' })])
+  })
+})
+
+describe('timeline', () => {
+  it('asks for whole days and reads the range of the source', async () => {
+    const { useFeedStore } = await import('src/stores/feed.js')
+    const { rhizome } = await import('../msw/handlers.js')
+    const { useSessionStore } = await import('src/stores/session.js')
+    rhizome.signIn('alice')
+    await useSessionStore().init()
+    const feed = useFeedStore()
+    await feed.setFilters({ dateStart: '2026-12-02', dateEnd: '2026-12-02' })
+    expect(feed.entries.map((e) => e.timestamp.slice(0, 10))).toEqual(['2026-12-02'].slice(0, feed.entries.length))
+    await feed.loadRange()
+    expect(feed.range.min <= feed.range.max).toBe(true)
   })
 })

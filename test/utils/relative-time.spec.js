@@ -37,3 +37,20 @@ describe('relativeTime', () => {
     expect(relativeTime(timestamp, 'en-US', NOW)).toBe('')
   })
 })
+
+describe('formatTimestamp', () => {
+  it('formats the full date and time in the given locale, defaulting to the browser\'s', async () => {
+    const { formatTimestamp } = await import('src/utils/relative-time.js')
+    const iso = '2026-12-05T11:55:00Z'
+    const expected = (locales) => new Intl.DateTimeFormat(locales, { dateStyle: 'full', timeStyle: 'short' }).format(new Date(iso))
+    expect(formatTimestamp(iso)).toBe(expected(undefined))
+    expect(formatTimestamp(iso, 'de-DE')).toBe(expected('de-DE'))
+    expect(formatTimestamp(iso, 'de-DE')).not.toBe(formatTimestamp(iso, 'en-US'))
+  })
+
+  it('keeps a value that is not a date', async () => {
+    const { formatTimestamp } = await import('src/utils/relative-time.js')
+    expect(formatTimestamp('soon')).toBe('soon')
+    expect(formatTimestamp(undefined)).toBe('')
+  })
+})

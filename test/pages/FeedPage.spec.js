@@ -12,11 +12,13 @@ import { KEYS, getKV } from 'src/persistence/index.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { useComposerStore } from 'src/stores/composer.js'
 import { useFeedStore } from 'src/stores/feed.js'
+import { useThreadStore } from 'src/stores/thread.js'
 import FeedPage from 'src/pages/FeedPage.vue'
 import { resetOnSessionChange } from 'src/stores/reset-on-session.js'
 import FeedFilters from 'src/components/FeedFilters.vue'
 import ThoughtCard from 'src/components/ThoughtCard.vue'
 import ComposeDialog from 'src/components/ComposeDialog.vue'
+import ThoughtComposer from 'src/components/ThoughtComposer.vue'
 
 installQuasarPlugin()
 
@@ -26,14 +28,15 @@ afterEach(resetApp)
 
 const Stub = { name: 'Stub', render: () => null }
 
-async function mountFeed ({ settle = true } = {}) {
+async function mountFeed ({ settle = true, path = '/' } = {}) {
   rhizome.signIn('alice')
   await useSessionStore().init()
   const router = memoryRouter([
     { path: '/', component: FeedPage },
+    { path: '/compose', component: FeedPage },
     { path: '/t/:id', component: Stub }
   ])
-  await router.push('/')
+  await router.push(path)
   const wrapper = mount({ render: () => h(RouterView) }, { global: { plugins: plugins(router) } })
   if (settle) await flushPromises()
   return { router, wrapper }
@@ -48,6 +51,9 @@ describe('FeedPage', () => {
   it('is a q-page that lists the root thoughts and loads the peers', async () => {
     const { wrapper } = await mountFeed()
     expect(wrapper.find('.q-page').exists()).toBe(true)
+    // A gap stack: a gutter's negative margin would lose to the centring `margin: 0 auto`.
+    expect(wrapper.find('.q-page').classes()).toContain('jot-stack')
+    expect(wrapper.find('.q-page').attributes('class')).not.toMatch(/q-gutter/)
     expect(cards(wrapper).map((c) => c.props('entry').id)).toEqual([3, 1])
     expect(useFeedStore().peers).toHaveLength(1)
     expect(find(wrapper, 'skeleton').exists()).toBe(false)
@@ -69,13 +75,91 @@ describe('FeedPage', () => {
     await vi.waitFor(() => expect(find(wrapper, 'skeleton').exists()).toBe(false))
   })
 
-  it('passes filter changes to the store', async () => {
-    const { wrapper } = await mountFeed()
-    const setFilters = vi.spyOn(useFeedStore(), 'setFilters')
+  it('puts filter changes in the URL, and the URL in the store', async () => {
+    const { router, wrapper } = await mountFeed()
     wrapper.findComponent(FeedFilters).vm.$emit('change', { type: 'question' })
     await flushPromises()
-    expect(setFilters).toHaveBeenCalledWith({ type: 'question' })
+    expect(router.currentRoute.value.fullPath).toBe('/?type=question')
+    expect(useFeedStore().filters.type).toBe('question')
     expect(cards(wrapper).map((c) => c.props('entry').id)).toEqual([3])
+  })
+
+  it('hides the compose button while a reply or vote is open under a card', async () => {
+    const { wrapper } = await mountFeed()
+    const fab = () => wrapper.find('[data-test="compose"]').element.style.display
+    expect(fab()).toBe('')
+    cards(wrapper)[0].vm.$emit('vote', cards(wrapper)[0].props('entry'))
+    await flushPromises()
+    expect(fab()).toBe('none')
+    expect(cards(wrapper).map((c) => c.props('active'))).toEqual(['vote', ...cards(wrapper).slice(1).map(() => null)])
+    cards(wrapper)[0].vm.$emit('vote', cards(wrapper)[0].props('entry'))
+    await flushPromises()
+    expect(fab()).toBe('')
+  })
+
+  describe('timeline in the URL', () => {
+    it('keeps the days in the URL, and a new source starts at its whole timeline', async () => {
+      const { router, wrapper } = await mountFeed()
+      wrapper.findComponent(FeedFilters).vm.$emit('change', { dateStart: '2026-12-02', dateEnd: '2026-12-03' })
+      await flushPromises()
+      expect(router.currentRoute.value.query).toEqual({ from: '2026-12-02', to: '2026-12-03' })
+      expect(cards(wrapper).every((c) => c.props('entry').timestamp.slice(0, 10) >= '2026-12-02')).toBe(true)
+      wrapper.findComponent(FeedFilters).vm.$emit('change', { source: 'mine' })
+      await flushPromises()
+      expect(router.currentRoute.value.query).toEqual({ source: 'mine' })
+    })
+  })
+
+  describe('speaker filter in the URL', () => {
+    it('shows a speaker\'s thoughts from a speaker name, and Back restores the feed before it', async () => {
+      const { router, wrapper } = await mountFeed()
+      wrapper.findComponent(FeedFilters).vm.$emit('change', { type: 'question' })
+      await flushPromises()
+      wrapper.findComponent(FeedFilters).vm.$emit('change', { type: '' })
+      await flushPromises()
+      const before = cards(wrapper).map((c) => c.props('entry').id)
+      expect(before.length).toBeGreaterThan(1)
+      const reader = cards(wrapper).find((c) => c.props('entry').speaker_id === 'spk-reader')
+      await reader.find('[data-test="speaker"]').trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.query).toEqual({ speaker: 'spk-reader', name: 'Reader' })
+      expect(cards(wrapper).map((c) => c.props('entry').speaker_id)).toEqual(['spk-reader'])
+      expect(find(wrapper, 'speaker-filter').text()).toContain('By Reader')
+      expect(router.currentRoute.value.path).toBe('/')
+      router.back()
+      await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/'))
+      await flushPromises()
+      expect(cards(wrapper).map((c) => c.props('entry').id)).toEqual(before)
+      expect(find(wrapper, 'speaker-filter').exists()).toBe(false)
+    })
+
+    it('opens filtered from a speaker URL, and the chip clears it as a new history entry', async () => {
+      const { router, wrapper } = await mountFeed({ path: '/?speaker=spk-reader&name=Reader' })
+      expect(useFeedStore().filters).toMatchObject({ speaker: 'spk-reader', speakerName: 'Reader', source: 'all' })
+      expect(cards(wrapper).map((c) => c.props('entry').speaker_id)).toEqual(['spk-reader'])
+      wrapper.findComponent({ name: 'QChip' }).vm.$emit('remove')
+      await flushPromises()
+      expect(router.currentRoute.value.fullPath).toBe('/')
+      expect(cards(wrapper).length).toBeGreaterThan(1)
+    })
+
+    it('replaces the history entry while searching, rather than adding one per search', async () => {
+      const { router, wrapper } = await mountFeed()
+      const push = vi.spyOn(router, 'push')
+      const replace = vi.spyOn(router, 'replace')
+      wrapper.findComponent(FeedFilters).vm.$emit('change', { q: 'river' })
+      await flushPromises()
+      expect(replace).toHaveBeenCalledWith({ path: '/', query: { q: 'river' } })
+      expect(push).not.toHaveBeenCalled()
+    })
+
+    it('leaves the filters alone when opening a thread', async () => {
+      const { router, wrapper } = await mountFeed({ path: '/?type=question' })
+      cards(wrapper)[0].vm.$emit('open', cards(wrapper)[0].props('entry'))
+      await flushPromises()
+      expect(router.currentRoute.value.path).toBe('/t/3')
+      expect(useFeedStore().filters.type).toBe('question')
+    })
   })
 
   it('loads more while a cursor exists', async () => {
@@ -161,73 +245,93 @@ describe('FeedPage', () => {
       expect(router.currentRoute.value.query.peer).toBe('rhizome:peer')
     })
 
-    it('opens the thread to vote', async () => {
+    it('expands a vote panel under the card without navigating, and folds it again', async () => {
       const { router, wrapper } = await mountFeed()
-      cards(wrapper)[1].vm.$emit('vote', { id: 1 })
+      const entry = cards(wrapper)[1].props('entry')
+      cards(wrapper)[1].vm.$emit('vote', entry)
       await flushPromises()
-      expect(router.currentRoute.value.fullPath).toBe('/t/1?vote=1')
+      const items = wrapper.findAll('[data-test="feed-item"]')
+      expect(items[1].find('[data-test="inline-vote"]').exists()).toBe(true)
+      expect(items[0].find('[data-test="inline-vote"]').exists()).toBe(false)
+      expect(router.currentRoute.value.fullPath).toBe('/')
+      expect(useThreadStore().entryOf(entry.id)).toEqual(entry)
+      cards(wrapper)[1].vm.$emit('vote', entry)
+      await flushPromises()
+      expect(wrapper.find('[data-test="inline-vote"]').exists()).toBe(false)
     })
 
-    it('opens a remote thread to vote', async () => {
-      const { router, wrapper } = await mountFeed()
-      cards(wrapper)[1].vm.$emit('vote', { id: 's', remote: true, peer_id: 'peer-1' })
+    it('votes from the feed and shows the count on the card', async () => {
+      const { wrapper } = await mountFeed()
+      const entry = cards(wrapper)[1].props('entry')
+      cards(wrapper)[1].vm.$emit('vote', entry)
       await flushPromises()
-      expect(router.currentRoute.value.query).toEqual({ peer: 'peer-1', vote: '1' })
+      await wrapper.find('[data-test="inline-vote"] [data-test="cast"]').trigger('click')
+      await vi.waitFor(() => expect(cards(wrapper)[1].find('[data-test="votes"]').text()).toBe('1'))
+      expect(rhizome.state.votes).toEqual([expect.objectContaining({ id: entry.id, speaker_id: 'spk-alice' })])
     })
 
-    it('replies in the compose dialog, without navigating', async () => {
+    it('expands a reply composer under the card without navigating', async () => {
       const { router, wrapper } = await mountFeed()
       const composer = useComposerStore()
-      const setReplyTarget = vi.spyOn(composer, 'setReplyTarget')
       const push = vi.spyOn(router, 'push')
       const entry = cards(wrapper)[1].props('entry')
-      expect(wrapper.findComponent(ComposeDialog).props('modelValue')).toBe(false)
       cards(wrapper)[1].vm.$emit('reply', entry)
       await flushPromises()
-      expect(setReplyTarget).toHaveBeenCalledWith(entry)
-      expect(wrapper.findComponent(ComposeDialog).findComponent(QDialog).props('modelValue')).toBe(true)
-      expect(composer.draft.reply_to).toBe(1)
-      await vi.waitFor(() => expect(document.body.querySelector('[data-test="reply-target"]')?.textContent).toContain(entry.thought))
+      const reply = wrapper.findAll('[data-test="feed-item"]')[1].find('[data-test="inline-reply"]')
+      expect(reply.exists()).toBe(true)
+      expect(reply.find('[data-test="reply-target"]').text()).toContain(entry.thought)
+      expect(composer.draft.reply_to).toBe(entry.id)
+      expect(wrapper.findComponent(ComposeDialog).findComponent(QDialog).props('modelValue')).toBe(false)
       expect(push).not.toHaveBeenCalled()
-      expect(router.currentRoute.value.fullPath).toBe('/')
     })
 
-    it('drops the reply target when the reply is closed without a stake', async () => {
+    it('drops the reply target when the reply is folded without a stake', async () => {
+      const { wrapper } = await mountFeed()
+      const composer = useComposerStore()
+      const entry = cards(wrapper)[1].props('entry')
+      cards(wrapper)[1].vm.$emit('reply', entry)
+      await flushPromises()
+      cards(wrapper)[1].vm.$emit('reply', entry)
+      await flushPromises()
+      expect(wrapper.find('[data-test="inline-reply"]').exists()).toBe(false)
+      expect(composer.draft.reply_to).toBeNull()
+    })
+
+    it('composes a new thought from the dialog, folding an open reply', async () => {
       const { wrapper } = await mountFeed()
       const composer = useComposerStore()
       cards(wrapper)[1].vm.$emit('reply', cards(wrapper)[1].props('entry'))
-      await vi.waitFor(() => expect(document.body.querySelector('[data-test="reply-target"]')).not.toBeNull())
-      document.body.querySelector('[data-test="compose-close"]').click()
-      await vi.waitFor(() => expect(document.body.querySelector('[data-test="compose-dialog"]')).toBeNull())
-      expect(composer.draft.reply_to).toBeNull()
+      await flushPromises()
       await wrapper.find('[data-test="compose"]').trigger('click')
       await vi.waitFor(() => expect(document.body.querySelector('[data-test="compose-dialog"]')).not.toBeNull())
+      expect(wrapper.find('[data-test="inline-reply"]').exists()).toBe(false)
       expect(document.body.querySelector('[data-test="reply-target"]')).toBeNull()
       expect(composer.draft.reply_to).toBeNull()
     })
 
-    it('keeps the reply target while a stake is in flight', async () => {
+    it('keeps the reply open while its stake is in flight', async () => {
       const { wrapper } = await mountFeed()
       const composer = useComposerStore()
-      cards(wrapper)[1].vm.$emit('reply', cards(wrapper)[1].props('entry'))
+      const entry = cards(wrapper)[1].props('entry')
+      cards(wrapper)[1].vm.$emit('reply', entry)
       await flushPromises()
       composer.staking = true
-      wrapper.findComponent(ComposeDialog).findComponent(QDialog).vm.$emit('update:modelValue', false)
+      cards(wrapper)[1].vm.$emit('reply', entry)
       await flushPromises()
-      expect(composer.draft.reply_to).toBe(1)
+      expect(composer.draft.reply_to).toBe(entry.id)
+      expect(wrapper.find('[data-test="inline-reply"]').exists()).toBe(true)
     })
 
-    it('keeps the reply target after a stake from the reply', async () => {
+    it('counts a staked reply on its card and folds the composer', async () => {
       const { wrapper } = await mountFeed()
-      const composer = useComposerStore()
-      cards(wrapper)[1].vm.$emit('reply', cards(wrapper)[1].props('entry'))
+      const entry = cards(wrapper)[1].props('entry')
+      const before = entry.reply_count ?? 0
+      cards(wrapper)[1].vm.$emit('reply', entry)
       await flushPromises()
-      const setReplyTarget = vi.spyOn(composer, 'setReplyTarget')
-      wrapper.findComponent(ComposeDialog).vm.$emit('done')
+      wrapper.findComponent(ThoughtComposer).vm.$emit('staked', { id: 99, reply_to: entry.id })
       await flushPromises()
-      wrapper.findComponent(ComposeDialog).findComponent(QDialog).vm.$emit('update:modelValue', false)
-      await flushPromises()
-      expect(setReplyTarget).not.toHaveBeenCalled()
+      expect(wrapper.find('[data-test="inline-reply"]').exists()).toBe(false)
+      expect(cards(wrapper)[1].props('entry').reply_count).toBe(before + 1)
     })
 
     it('keeps the draft when the compose button\'s dialog is closed', async () => {
@@ -254,26 +358,31 @@ describe('FeedPage', () => {
       await vi.waitFor(() => expect(document.body.querySelector('.q-tooltip')?.textContent).toBe('Compose'))
     })
 
-    it('opens the compose dialog without navigating', async () => {
-      const { router, wrapper } = await mountFeed()
-      const push = vi.spyOn(router, 'push')
+    it('opens the compose dialog as a history entry, keeping the feed\'s filters', async () => {
+      const { router, wrapper } = await mountFeed({ path: '/?type=question' })
       await wrapper.find('[data-test="compose"]').trigger('click')
       await flushPromises()
+      expect(router.currentRoute.value.fullPath).toBe('/?type=question#compose')
       expect(wrapper.findComponent(ComposeDialog).props('modelValue')).toBe(true)
-      await vi.waitFor(() => expect(document.body.querySelector('[data-test="compose-dialog"]')).not.toBeNull())
-      expect(push).not.toHaveBeenCalled()
-      expect(router.currentRoute.value.fullPath).toBe('/')
     })
 
-    it('closes the dialog in place', async () => {
-      const { router, wrapper } = await mountFeed()
-      const replace = vi.spyOn(router, 'replace')
+    it('closes with Back', async () => {
+      const { router, wrapper } = await mountFeed({ path: '/?type=question' })
+      await wrapper.find('[data-test="compose"]').trigger('click')
+      await flushPromises()
+      router.back()
+      await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/?type=question'))
+      await flushPromises()
+      expect(wrapper.findComponent(ComposeDialog).props('modelValue')).toBe(false)
+    })
+
+    it('closes by dropping #compose, keeping the filters', async () => {
+      const { router, wrapper } = await mountFeed({ path: '/?type=question' })
       await wrapper.find('[data-test="compose"]').trigger('click')
       await flushPromises()
       wrapper.findComponent(ComposeDialog).vm.$emit('update:modelValue', false)
-      await flushPromises()
+      await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/?type=question'))
       expect(wrapper.findComponent(ComposeDialog).props('modelValue')).toBe(false)
-      expect(replace).not.toHaveBeenCalled()
     })
   })
 

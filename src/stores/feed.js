@@ -1,11 +1,16 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { KEYS, getKV } from 'src/persistence/index.js'
+import { useSpeakerGroupsStore } from 'src/stores/speaker-groups.js'
 import { useRhizome } from 'src/services/rhizome/index.js'
 import { RhizomeError } from 'src/services/rhizome/errors.js'
 import { useSessionStore } from 'src/stores/session.js'
+import { useVoteSummariesStore } from 'src/stores/vote-summaries.js'
+import { useCapabilitiesStore } from 'src/stores/capabilities.js'
 
-export const DEFAULT_FILTERS = Object.freeze({ q: '', type: '', domain: '', tier: '', source: 'all' })
+export const DEFAULT_FILTERS = Object.freeze({
+  q: '', type: '', domain: '', tier: '', source: 'all', speaker: '', speakerName: '', dateStart: '', dateEnd: '', group: ''
+})
 
 const TEXT_FILTERS = ['q', 'type', 'domain', 'tier']
 
@@ -17,7 +22,9 @@ const isDefault = (filters) => Object.keys(DEFAULT_FILTERS).every((key) => filte
  * The browse list. `filters.source` is `'all'` (root thoughts), `'mine'`
  * (root thoughts by the signed-in speaker) or `{ peer: node_id }` (a search
  * of an approved peer, whose entries are keyed by `stake_id` and marked
- * `remote`). Empty text filters are not sent. Cursors are opaque and passed
+ * `remote`). `filters.speaker` narrows this node's thoughts to one speaker
+ * id; `speakerName` only labels it. `filters.group` narrows it to a saved
+ * speaker group's members on this node. Empty text filters are not sent. Cursors are opaque and passed
  * back unchanged.
  *
  * Each `load()` supersedes any load or `loadMore()` still out: only the
@@ -40,6 +47,12 @@ export const useFeedStore = defineStore('feed', () => {
   const offline = ref(false)
   const error = ref(null)
   const peers = ref([])
+  /**
+   * Where the reader was in each list of filters, by `feedKey()`: the ids of
+   * the thought at the top of the view and of the few after it (in case it is
+   * gone), and how far below the filter bar its top edge was.
+   */
+  const anchors = ref({})
 
   const entries = computed(() => ids.value.map((id) => byId.value[id]))
 
@@ -54,11 +67,16 @@ export const useFeedStore = defineStore('feed', () => {
     const { source } = filters.value
     const sent = {}
     for (const key of TEXT_FILTERS) if (filters.value[key]) sent[key] = filters.value[key]
+    // Rhizome's timeline: whole days, both ends included.
+    if (filters.value.dateStart) sent.date_start = filters.value.dateStart
+    if (filters.value.dateEnd) sent.date_end = filters.value.dateEnd
     if (source?.peer) return { ...sent, include_reply_counts: 1 }
     if (source === 'mine') {
       const speaker = owner().speakerId
       if (!speaker) throw new RhizomeError('auth', { message: 'not signed in' })
       sent.speaker_id = speaker
+    } else if (filters.value.speaker) {
+      sent.speaker_id = filters.value.speaker
     }
     return { ...sent, roots: 1 }
   }
@@ -73,11 +91,37 @@ export const useFeedStore = defineStore('feed', () => {
     return Boolean(speakerId) && saved?.speakerId === speakerId && saved.nodeUrl === nodeUrl
   }
 
+  /**
+   * The current filters as `/list` takes them on this node, or null for a
+   * group with no members here. Only a group waits, to read its members.
+   */
+  function localQuery () {
+    const sent = query()
+    if (!filters.value.group) return sent
+    return withGroup(sent)
+  }
+
+  // A group lists its members on this node; one with none here lists nothing.
+  async function withGroup (sent) {
+    const groups = useSpeakerGroupsStore()
+    await groups.load()
+    const selectors = groups.selectors(filters.value.group).slice(0, 100)
+    if (!selectors.length) return null
+    return { ...sent, speakers: JSON.stringify(selectors) }
+  }
+
   async function fetchPage (cursor) {
     const peer = filters.value.source?.peer
-    const sent = cursor ? { ...query(), cursor } : query()
+    let sent = cursor ? { ...query(), cursor } : query()
     if (!peer) {
-      const data = await useRhizome().list(sent)
+      let local = localQuery()
+      if (local instanceof Promise) local = await local
+      if (!local) return { entries: [], nextCursor: null }
+      sent = cursor ? { ...local, cursor } : local
+      const data = await useRhizome().list({ ...sent, include_votes: 1 })
+      // Each entry's vote summary comes with it, so its card needs no request of its own.
+      const summaries = useVoteSummariesStore()
+      for (const entry of data.entries) if (entry.votes) summaries.put(entry, entry.votes)
       return { entries: data.entries, nextCursor: data.next_cursor ?? null }
     }
     const data = await useRhizome().peerSearch(peer, sent)
@@ -211,6 +255,51 @@ export const useFeedStore = defineStore('feed', () => {
     if (started === epoch) peers.value = list
   }
 
+  /**
+   * Every thought the current filters match, read page by page from the first
+   * (up to `maxPages`), for export, or `{ csv }` where the node writes it.
+   * Leaves the shown list alone. Rejects with the node's error.
+   */
+  async function collect ({ maxPages = 100 } = {}) {
+    // A node with `export_scope` writes the CSV of every match itself, in one request.
+    if (!filters.value.source?.peer && await useCapabilitiesStore().supports('export_scope')) {
+      const sent = await localQuery()
+      if (!sent) return { entries: [], complete: true }
+      return { csv: await useRhizome().exportCsv({ ...sent, scope: 'all', order: 'desc' }), complete: true }
+    }
+    const all = []
+    const seen = new Set()
+    let cursor = null
+    for (let page = 0; page < maxPages; page++) {
+      const result = await fetchPage(cursor)
+      for (const entry of result.entries) {
+        if (seen.has(String(entry.id))) continue
+        seen.add(String(entry.id))
+        all.push(entry)
+      }
+      cursor = result.nextCursor
+      if (!cursor) return { entries: all, complete: true }
+    }
+    return { entries: all, complete: false }
+  }
+
+  /**
+   * The first and last thought's times (`{ min, max }`) of the current
+   * source, for the timeline; null until read or when it cannot be.
+   */
+  const range = ref(null)
+  let rangeRun = 0
+  async function loadRange () {
+    const run = ++rangeRun
+    const peer = filters.value.source?.peer
+    try {
+      const data = peer ? (await useRhizome().peerContext(peer)).range : await useRhizome().range()
+      if (run === rangeRun) range.value = data?.min && data?.max ? { min: data.min, max: data.max } : null
+    } catch {
+      if (run === rangeRun) range.value = null
+    }
+  }
+
   /** Restores the initial state and drops every answer still out. */
   function reset () {
     generation++
@@ -224,9 +313,13 @@ export const useFeedStore = defineStore('feed', () => {
     offline.value = false
     error.value = null
     peers.value = []
+    anchors.value = {}
+    rangeRun++
+    range.value = null
   }
 
   return {
+    anchors,
     filters,
     ids,
     byId,
@@ -240,6 +333,9 @@ export const useFeedStore = defineStore('feed', () => {
     load,
     setFilters,
     loadMore,
+    collect,
+    range,
+    loadRange,
     retry,
     upsert,
     loadPeers,
