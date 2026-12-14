@@ -85,6 +85,8 @@ function createState () {
     /** Speaker votes: `{ id, verity, valence, speaker_id }`, latest per speaker counts. */
     votes: [],
     peers: [{ node_id: 'peer-1', name: 'Peer One', url: 'https://peer.test' }],
+    /** This node's advertised browser app, served in its manifest when set. */
+    appUrl: null,
     /** Entries served by `/peers/:node_id/search`, keyed by node_id. */
     peerEntries: {
       'peer-1': [entry(101, { stake_id: 'fourthought:stake:peer.test:101', thought: 'A peer observation.', remote: true, peer_id: 'peer-1', speaker_id: 'spk-peer', username: 'Peer Speaker' })]
@@ -353,7 +355,7 @@ const defaults = {
     return HttpResponse.json({ ok: true })
   },
 
-  'GET /.well-known/rhizome': () => HttpResponse.json({ node_id: rhizome.state.nodeId, name: 'Home' }),
+  'GET /.well-known/rhizome': () => HttpResponse.json({ node_id: rhizome.state.nodeId, name: 'Home', ...(rhizome.state.appUrl ? { app_url: rhizome.state.appUrl } : {}) }),
 
   'GET /api/feedback': () => {
     const acct = currentAccount()

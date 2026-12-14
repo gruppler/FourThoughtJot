@@ -237,6 +237,10 @@
                 <q-item-section avatar><q-icon :name="icons.reference" /></q-item-section>
                 <q-item-section>{{ t("Reference") }}</q-item-section>
               </q-item>
+              <q-item v-if="canShare" v-close-popup data-test="share-open" clickable @click="setShareOpen(true)">
+                <q-item-section avatar><q-icon :name="icons.share" /></q-item-section>
+                <q-item-section>{{ t("Share") }}</q-item-section>
+              </q-item>
               <q-item
                 v-if="canRequestFeedback"
                 v-close-popup
@@ -252,6 +256,13 @@
         </q-btn>
       </q-btn-group>
     </div>
+    <share-dialog
+      v-if="shareOpen"
+      :model-value="shareOpen"
+      :entry="entry"
+      @update:model-value="setShareOpen"
+      @click.stop
+    />
     <request-feedback-dialog
       v-if="feedbackOpen"
       :model-value="feedbackOpen"
@@ -277,6 +288,7 @@ import { useRoute, useRouter } from "vue-router";
 import { COMPOSE_HASH } from "src/composables/compose-dialog.js";
 import { useRouteDialog } from "src/composables/route-dialog.js";
 import RequestFeedbackDialog from "components/RequestFeedbackDialog.vue";
+import ShareDialog from "components/ShareDialog.vue";
 import ThoughtStrip from "components/ThoughtStrip.vue";
 import { mentionLabel, mentionParts, mentionText } from "src/utils/mentions.js";
 import { useMentionNames } from "src/composables/mention-names.js";
@@ -304,7 +316,7 @@ const percent = (fraction) => `${Math.round(fraction * 1000) / 10}%`;
  */
 export default defineComponent({
   name: "ThoughtCard",
-  components: { ScoreMeter, RequestFeedbackDialog, ThoughtStrip },
+  components: { ScoreMeter, RequestFeedbackDialog, ShareDialog, ThoughtStrip },
   props: {
     entry: { type: Object, required: true },
     // The thoughts it cites, `{ id, entry }` or `{ id, unavailable }`, shown above its text.
@@ -326,7 +338,11 @@ export default defineComponent({
     const { open: feedbackOpen, setOpen: setFeedbackOpen } = useRouteDialog(
       () => `feedback-${props.entry.peer_id ? `${props.entry.peer_id}-` : ""}${props.entry.stake_id || props.entry.id}`
     );
+    const { open: shareOpen, setOpen: setShareOpen } = useRouteDialog(
+      () => `share-${props.entry.peer_id ? `${props.entry.peer_id}-` : ""}${props.entry.stake_id || props.entry.id}`
+    );
     // Rhizome shares only non-private thoughts, and only a staker may ask.
+    const canShare = computed(() => props.entry.tier !== "private");
     const canRequestFeedback = computed(() => props.entry.tier !== "private" && session.canStake);
 
     /** Cites this thought in the compose draft and opens it, keeping the feed's filters. */
@@ -504,6 +520,9 @@ export default defineComponent({
       speaker,
       speakerLink,
       feedbackOpen,
+      shareOpen,
+      setShareOpen,
+      canShare,
       setFeedbackOpen,
       canRequestFeedback,
       reference,
