@@ -8,6 +8,7 @@ import { clientsClaim } from 'workbox-core'
 import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching'
 import { NavigationRoute, registerRoute } from 'workbox-routing'
 import { NetworkOnly } from 'workbox-strategies'
+import { notificationFor } from './push-notification.js'
 import { OUTBOX_SYNC_TAG } from '../src/services/background-sync.js'
 
 clientsClaim()
@@ -22,7 +23,7 @@ cleanupOutdatedCaches()
 // The dev server serves index.html for every path itself.
 if (process.env.PROD) {
   registerRoute(
-    new NavigationRoute(createHandlerBoundToURL('/index.html'), { denylist: [/^\/api\//, /^\/\.well-known\//] })
+    new NavigationRoute(createHandlerBoundToURL('/index.html'), { denylist: [/^\/api\//, /^\/ws\//, /^\/\.well-known\//, /^\/extension\//] })
   )
 }
 
@@ -42,3 +43,32 @@ self.addEventListener('sync', (event) => {
       .then((clients) => clients.forEach((client) => client.postMessage({ type: 'outbox.flush' })))
   )
 })
+
+// A notification from the node (Web Push): its own wording, opening its thought when clicked.
+self.addEventListener('push', (event) => {
+  let payload = null
+  try {
+    payload = event.data?.json() ?? null
+  } catch {
+    payload = null
+  }
+  const shown = notificationFor(payload, self.registration.scope)
+  if (!shown) return
+  event.waitUntil(self.registration.showNotification(shown.title, shown.options))
+})
+
+// A click focuses an open Jot window on the thought, or opens one.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  const url = event.notification.data?.url ?? self.registration.scope
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+    const open = windows.find((client) => new URL(client.url).origin === self.location.origin)
+    if (open) {
+      await open.focus()
+      return open.navigate(url).catch(() => self.clients.openWindow(url))
+    }
+    return self.clients.openWindow(url)
+  })())
+})
+
