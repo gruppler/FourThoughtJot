@@ -66,6 +66,7 @@ export default {
   "This browser can't show alerts from Jot.": "This browser can't show alerts from Jot.",
   "Shows these on this device even when Jot is closed.": "Shows these on this device even when Jot is closed.",
   "Couldn't save: {error}": "Couldn't save: {error}",
+  "Remove this thought?": "Remove this thought?",
   "Brave has push turned off. Turn on “Use Google services for push messaging” in brave://settings/privacy, restart Brave, then try again.": "Brave has push turned off. Turn on “Use Google services for push messaging” in brave://settings/privacy, restart Brave, then try again.",
   "Notifications weren't allowed. Allow them for this site in the browser's site settings, then try again.": "Notifications weren't allowed. Allow them for this site in the browser's site settings, then try again.",
   "This browser's push service refused: {error}. Some browsers, such as Chromium builds or Brave, have push turned off.": "This browser's push service refused: {error}. Some browsers, such as Chromium builds or Brave, have push turned off.",

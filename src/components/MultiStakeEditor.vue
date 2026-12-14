@@ -1,5 +1,5 @@
 <template>
-  <div class="column q-gutter-md">
+  <div class="multi-stake-editor column q-gutter-md">
     <q-input
       v-model="text"
       data-test="distill-input"
@@ -33,48 +33,67 @@
       />
     </div>
 
-    <div v-for="row in composer.multi" :key="row.key" data-test="row" class="column q-gutter-xs">
-      <div class="row items-start no-wrap q-gutter-sm">
-        <q-select
-          :model-value="row.type"
-          :options="typeOptions"
-          :aria-label="t('Type')"
-          emit-value
-          map-options
-          dense
-          outlined
-          @update:model-value="(type) => composer.updateRow(row.key, { type })"
-        />
-        <q-input
-          data-test="row-thought"
-          class="col"
-          :model-value="row.thought"
-          :error="Boolean(row.error)"
-          :error-message="row.error"
-          :readonly="composer.staking"
-          autogrow
-          dense
-          outlined
-          @update:model-value="(thought) => composer.updateRow(row.key, { thought })"
-        />
-        <q-btn
-          data-test="remove-row"
-          flat
-          round
-          icon="delete"
-          :aria-label="t('Remove')"
-          @click="composer.removeRow(row.key)"
+    <transition-group
+      tag="div"
+      class="multi-stake-editor__rows column"
+      :css="false"
+      @enter="growIn"
+      @leave="foldAway"
+    >
+      <div v-for="row in composer.multi" :key="row.key" data-test="row" class="multi-stake-editor__row column">
+        <div class="row items-start no-wrap q-gutter-sm">
+          <q-select
+            :model-value="row.type"
+            :options="typeOptions"
+            :aria-label="t('Type')"
+            emit-value
+            map-options
+            dense
+            outlined
+            @update:model-value="(type) => composer.updateRow(row.key, { type })"
+          />
+          <q-input
+            data-test="row-thought"
+            class="col"
+            :model-value="row.thought"
+            :error="Boolean(row.error)"
+            :error-message="row.error"
+            :readonly="composer.staking"
+            autogrow
+            dense
+            outlined
+            @update:model-value="(thought) => composer.updateRow(row.key, { thought })"
+          />
+          <q-btn
+            data-test="remove-row"
+            flat
+            round
+            icon="delete"
+            :aria-label="t('Remove')"
+            :disable="confirming === row.key"
+            @click="remove(row)"
+          />
+        </div>
+        <div
+          v-if="confirming === row.key"
+          data-test="confirm-remove"
+          class="multi-stake-editor__confirm row items-center no-wrap"
+          role="alert"
+        >
+          <span class="col text-body2">{{ t("Remove this thought?") }}</span>
+          <q-btn data-test="confirm-remove-yes" flat dense no-caps color="negative" :label="t('Remove')" @click="removeNow(row.key)" />
+          <q-btn data-test="confirm-remove-no" flat dense no-caps :label="t('Keep')" @click="confirming = null" />
+        </div>
+        <thought-sliders
+          :verity="row.verity"
+          :valence="row.valence"
+          :disable-verity="row.type === 'question'"
+          :type="row.type"
+          @update:verity="(verity) => composer.updateRow(row.key, { verity })"
+          @update:valence="(valence) => composer.updateRow(row.key, { valence })"
         />
       </div>
-      <thought-sliders
-        :verity="row.verity"
-        :valence="row.valence"
-        :disable-verity="row.type === 'question'"
-        :type="row.type"
-        @update:verity="(verity) => composer.updateRow(row.key, { verity })"
-        @update:valence="(valence) => composer.updateRow(row.key, { valence })"
-      />
-    </div>
+    </transition-group>
 
     <div class="multi-stake-editor__actions row items-center no-wrap">
       <composer-reset />
@@ -106,6 +125,31 @@ import { typeColor } from "src/utils/type-color.js";
 
 const capitalize = (word) => word[0].toUpperCase() + word.slice(1);
 
+const ROW_MS = 220;
+const EASE = "cubic-bezier(0.25, 0.8, 0.5, 1)";
+const reducedMotion = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+// A row opens from nothing to its height, or folds back to nothing, so the
+// rows below slide rather than jump. Without Web Animations (or with reduced
+// motion) it simply appears or goes.
+function animateHeight(el, from, to, done) {
+  if (typeof el.animate !== "function" || reducedMotion()) return done();
+  el.style.overflow = "hidden";
+  const animation = el.animate(
+    [
+      { height: `${from}px`, opacity: from ? 1 : 0 },
+      { height: `${to}px`, opacity: to ? 1 : 0 },
+    ],
+    { duration: ROW_MS, easing: EASE }
+  );
+  animation.onfinish = animation.oncancel = () => {
+    el.style.overflow = "";
+    done();
+  };
+}
+const growIn = (el, done) => animateHeight(el, 0, el.scrollHeight, done);
+const foldAway = (el, done) => animateHeight(el, el.offsetHeight, 0, done);
+
 /**
  * Distills pasted text into rows, lets each row be edited, and stakes them in
  * order. Emits `done({ staked, queued, failed })` after a stake run; rows
@@ -115,6 +159,7 @@ const capitalize = (word) => word[0].toUpperCase() + word.slice(1);
  */
 export default defineComponent({
   name: "MultiStakeEditor",
+  __test__: { growIn, foldAway },
   components: { ThoughtSliders, ComposerReset },
   props: {
     disable: { type: Boolean, default: false },
@@ -148,7 +193,18 @@ export default defineComponent({
       } catch {}
     }
 
-    return { t, composer, text, colors, typeOptions, ready, stakeAll };
+    // A row with text asks before it goes; an empty one goes at once.
+    const confirming = ref(null);
+    function removeNow(key) {
+      confirming.value = null;
+      composer.removeRow(key);
+    }
+    function remove(row) {
+      if (row.thought.trim()) confirming.value = row.key;
+      else removeNow(row.key);
+    }
+
+    return { t, composer, text, colors, typeOptions, ready, stakeAll, confirming, remove, removeNow, growIn, foldAway };
   },
 });
 </script>
@@ -156,5 +212,20 @@ export default defineComponent({
 <style scoped>
 .multi-stake-editor__actions {
   gap: 8px;
+}
+/* Each row carries its own space below, so a folding row takes it along; the
+   list gives back the last row's, which the column's gap already provides. */
+.multi-stake-editor__rows {
+  margin-bottom: -16px;
+}
+.multi-stake-editor__row {
+  gap: 4px;
+  padding-bottom: 16px;
+}
+.multi-stake-editor__confirm {
+  gap: 8px;
+  padding: 4px 8px 4px 12px;
+  border-radius: 4px;
+  background: rgba(193, 0, 21, 0.08);
 }
 </style>

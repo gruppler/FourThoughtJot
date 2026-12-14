@@ -131,6 +131,10 @@ export default defineComponent({
 .compose-dialog__body > :deep(.thought-composer) {
   flex: 1 0 auto;
 }
+/* So does the multi editor inside it, keeping Reset and Stake all at the bottom too. */
+.compose-dialog__body :deep(.multi-stake-editor) {
+  flex: 1 0 auto;
+}
 /* Reset, Suggest and Stake stay in a footer while the form scrolls under it. */
 .compose-dialog__body :deep(.thought-composer__actions),
 .compose-dialog__body :deep(.multi-stake-editor__actions) {

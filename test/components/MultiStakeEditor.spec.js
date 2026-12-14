@@ -51,8 +51,54 @@ describe('MultiStakeEditor', () => {
     expect(disabled(find(wrapper, 'stake-all'))).toBe(false)
 
     await findAll(wrapper, 'remove-row')[0].trigger('click')
+    await find(wrapper, 'confirm-remove-yes').trigger('click')
     expect(composer.multi.map((r) => r.thought)).toEqual(['Second?'])
     expect(findAll(wrapper, 'row')).toHaveLength(1)
+  })
+
+  it('asks before removing a row with text, and removes an empty row at once', async () => {
+    const wrapper = await mountEditor()
+    const composer = useComposerStore()
+    await find(wrapper, 'add-row').trigger('click')
+    await find(wrapper, 'add-row').trigger('click')
+    await findAll(wrapper, 'row-thought')[0].setValue('Keep me.')
+
+    await findAll(wrapper, 'remove-row')[0].trigger('click')
+    expect(composer.multi).toHaveLength(2)
+    expect(findAll(wrapper, 'row')[0].find('[data-test="confirm-remove"]').exists()).toBe(true)
+    expect(findAll(wrapper, 'confirm-remove')).toHaveLength(1)
+    await find(wrapper, 'confirm-remove-no').trigger('click')
+    expect(find(wrapper, 'confirm-remove').exists()).toBe(false)
+    expect(composer.multi).toHaveLength(2)
+
+    // Blank (or whitespace-only) text is nothing to lose.
+    await findAll(wrapper, 'row-thought')[1].setValue('   ')
+    await findAll(wrapper, 'remove-row')[1].trigger('click')
+    expect(find(wrapper, 'confirm-remove').exists()).toBe(false)
+    expect(composer.multi.map((r) => r.thought)).toEqual(['Keep me.'])
+  })
+
+  it('grows rows in and folds them away, or skips that for reduced motion', async () => {
+    const { growIn, foldAway } = MultiStakeEditor.__test__
+    const animation = {}
+    const el = { scrollHeight: 120, offsetHeight: 120, style: {}, animate: vi.fn(() => animation) }
+    const done = vi.fn()
+    growIn(el, done)
+    expect(el.animate.mock.calls[0][0]).toEqual([{ height: '0px', opacity: 0 }, { height: '120px', opacity: 1 }])
+    expect(el.style.overflow).toBe('hidden')
+    expect(done).not.toHaveBeenCalled()
+    animation.onfinish()
+    expect(done).toHaveBeenCalledOnce()
+    expect(el.style.overflow).toBe('')
+
+    foldAway(el, done)
+    expect(el.animate.mock.calls[1][0]).toEqual([{ height: '120px', opacity: 1 }, { height: '0px', opacity: 0 }])
+
+    vi.stubGlobal('matchMedia', (query) => ({ matches: query.includes('reduce') }))
+    const still = vi.fn()
+    growIn({ ...el, animate: vi.fn() }, still)
+    expect(still).toHaveBeenCalledOnce()
+    vi.unstubAllGlobals()
   })
 
   it('colours each row by its type and the actions by the draft type', async () => {
