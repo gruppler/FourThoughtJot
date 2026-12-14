@@ -115,6 +115,78 @@ docker compose up -d
 
 Browsers install PWAs and run service workers only for HTTPS sites or `localhost`. Over plain HTTP on a LAN address, Jot works as an ordinary web app without offline support.
 
+### Run as a user service (Nginx Proxy Manager)
+
+This setup serves `https://jot.gruppler.us` from Nginx Proxy Manager (NPM) running in Docker, next to a Rhizome node that already runs as `rhizome.service` under gunicorn on `192.168.1.2:4444`. NPM sends `/api/` and `/.well-known/rhizome` straight to gunicorn and everything else to `jot.service`, which serves the PWA on `192.168.1.2:4450`.
+
+`deploy/serve.mjs` is the static server. It needs Node 22 and no packages, and it reads `JOT_HOST` (default `127.0.0.1`), `JOT_PORT` (default `4450`) and `JOT_ROOT` (default `dist/pwa`). It falls back to `index.html` for app routes, answers 404 for a missing file that has an extension, and sends the same `Cache-Control` rules as the other configs.
+
+`serve.mjs` never proxies `/api`. gunicorn's `--forwarded-allow-ips 172.19.0.0/16` trusts `X-Forwarded-Proto` only from NPM's Docker network. A request relayed through `serve.mjs` would come from `192.168.1.2`, so Rhizome would see plain http, reject every write's `Origin`, and set the session cookie without `Secure`. `serve.mjs` answers 404 for `/api/*` and `/.well-known/*`, so a missing NPM location fails loudly.
+
+#### Install the unit
+
+```bash
+cp deploy/jot.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+yarn deploy:pwa                  # builds the first release and starts the unit
+systemctl --user enable jot.service
+systemctl --user status jot.service
+```
+
+The unit's `ExecStart` names nvm's Node 22 binary on this machine. On another machine, use the path from `nvm which 22`. Like `rhizome.service`, it binds the LAN address NPM forwards to, so if that address changes, update `JOT_HOST` in the unit.
+
+#### DNS
+
+Add a record for `jot.gruppler.us` pointing at the same public address as `rhizome.gruppler.us`: either an `A` record with that IP, or a `CNAME` to `rhizome.gruppler.us`.
+
+#### NPM proxy host
+
+Add a proxy host:
+
+- **Details:** domain `jot.gruppler.us`, scheme `http`, forward hostname `192.168.1.2`, forward port `4450`. Turn on Block Common Exploits. Leave Cache Assets off, because `serve.mjs` sets the caching headers. Websockets Support is not needed, because Jot uses no websockets.
+- **SSL:** request a new Let's Encrypt certificate. Turn on Force SSL, HTTP/2 Support and HSTS.
+- **Custom locations:** add three, each with scheme `http`, forward hostname `192.168.1.2` and forward port `4444`:
+  - location `/api/`
+  - location `/ws/` (the chat's live run events, a websocket)
+  - location `/.well-known/rhizome`
+
+NPM's custom location template already sets the headers Rhizome needs, and overwrites any value the client sent: `Host $host`, `X-Forwarded-Proto $scheme` and `X-Forwarded-For $remote_addr`. In each location's advanced field (the gear icon), add this line as well:
+
+```nginx
+proxy_set_header X-Forwarded-Host $host;
+```
+
+The `/ws/` location also needs the websocket upgrade headers. NPM's own Websockets Support switch sets them only for `location /`, so add these lines to the `/ws/` location's advanced field too:
+
+```nginx
+proxy_http_version 1.1;
+proxy_set_header Upgrade $http_upgrade;
+proxy_set_header Connection "upgrade";
+proxy_read_timeout 300s;
+```
+
+Without the `/ws/` location chat still works: the page polls the run's status instead, but Iris's steps do not show while it works.
+
+Rhizome ignores this header as long as `RHIZOME_TRUSTED_PROXY_IPS` is unset. The line makes sure that if you ever set it, Rhizome receives NPM's value and never the client's.
+
+This setup needs no change to `rhizome.env`. gunicorn takes the https scheme from NPM, and Rhizome compares a write's `Origin` with `https://` plus the `Host` header NPM forwards, which is `https://jot.gruppler.us`. The session cookie has no `Domain` attribute, so a login on `jot.gruppler.us` is separate from a login on `rhizome.gruppler.us`.
+
+To check, open `https://jot.gruppler.us`, log in, and stake a thought. A 403 from the login means the request reached Rhizome without NPM's headers.
+
+#### Redeploy
+
+```bash
+git pull
+yarn deploy:pwa
+```
+
+`yarn deploy:pwa` runs `deploy/deploy-pwa.sh`. It builds into `dist/pwa`, which nothing serves, copies the finished build to a new directory under `~/.local/share/jot`, points the `current` symlink at it with one rename, and restarts `jot.service`. A failed build leaves the live site untouched. The script keeps the three newest releases. To roll back, point `current` at an older one and restart the unit:
+
+```bash
+ln -sfn ~/.local/share/jot/<release> ~/.local/share/jot/current
+systemctl --user restart jot.service
+```
+
 ## Installing the extension
 
 1. Build it: `yarn build:chrome` or `yarn build:firefox`.
@@ -126,6 +198,45 @@ Browsers install PWAs and run service workers only for HTTPS sites or `localhost
 5. Log in on the Options page with your Rhizome account.
 
 The popup stakes to the home node. The popup displays the current page's URL and title as context but does not send them, because Rhizome has no field for a source URL. When the current page is a Jot thread on the home node, its thought is added to the stake's references. The **Stake selection in Jot** context menu item opens the popup with the selected text.
+
+## Releasing the extension
+
+`yarn extension` builds both extensions, packages them and offers them on the
+app's Settings page, which reads `/extension/extension.json`. With store
+credentials it publishes them too.
+
+```bash
+yarn extension --bump patch
+```
+
+- `--bump patch|minor|major|X.Y.Z` raises the version in `package.json`. Both stores refuse a version they already have, so bump for every published update.
+- `--dry-run` prints each step and changes nothing.
+- `--no-build` packages the current `dist/bex-*` builds.
+- `--skip-chrome` and `--skip-firefox` publish to one store only.
+
+The packages go to `~/.local/share/jot/extension` (`JOT_EXTENSION_DIR`). The
+script also copies them into the live release, and `yarn deploy:pwa` copies
+them into each new one.
+
+Credentials go in `deploy/extension.env`, which git ignores. Copy
+`deploy/extension.env.example` to start. Without credentials, the script only
+packages. Settings then offers a zip with steps to load it by hand.
+
+### Going live
+
+These steps are done once, by hand:
+
+1. **Firefox.** Create API keys at <https://addons.mozilla.org/developers/addon/api/key/> and set `AMO_JWT_ISSUER` and `AMO_JWT_SECRET`.
+   - With `AMO_CHANNEL=unlisted`, Mozilla signs each release at once. Jot hosts the `.xpi`, Settings offers **Add to Firefox**, and installed copies update from `/extension/updates.json`. Set `JOT_PUBLIC_URL` for that address.
+   - With `AMO_CHANNEL=listed`, each release waits for Mozilla's review. Set `FIREFOX_LISTING_URL` once the listing exists.
+   - Each signing uploads the source, because the build is bundled.
+   - Decide the add-on's id (`FIREFOX_ADDON_ID`, default `jot@fourthought.invalid`) before the first signing. It cannot change afterwards.
+2. **Chrome.** Register at <https://chrome.google.com/webstore/devconsole> (a one-time fee). Upload the first `jot-chrome-X.Y.Z.zip` there by hand, and fill in the listing and privacy forms. Then set:
+   - `CWS_EXTENSION_ID`, the item's id from the dashboard;
+   - an OAuth client and refresh token for the Chrome Web Store API (<https://developer.chrome.com/docs/webstore/using-api>): `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET` and `CWS_REFRESH_TOKEN`.
+
+   Each later run uploads the new zip and submits it for review. Settings links
+   to the listing.
 
 ## Development
 

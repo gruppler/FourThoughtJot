@@ -27,7 +27,7 @@ function block (text, opener) {
 }
 
 describe('Caddyfile', () => {
-  it.each(['handle /api/*', 'handle /.well-known/rhizome'])('%s proxies to the Rhizome upstream', (opener) => {
+  it.each(['handle /api/*', 'handle /ws/*', 'handle /.well-known/rhizome'])('%s proxies to the Rhizome upstream', (opener) => {
     const body = block(caddy, opener)
     expect(body).not.toBeNull()
     expect(body).toMatch(/reverse_proxy \{\$RHIZOME_UPSTREAM:127\.0\.0\.1:4444\}/)
@@ -71,7 +71,7 @@ describe('nginx.conf', () => {
     expect(block(nginx, 'upstream rhizome_upstream')).toMatch(/server 127\.0\.0\.1:4444;/)
   })
 
-  it.each(['location /api/', 'location = /.well-known/rhizome'])('%s proxies with Host and forwarded headers', (opener) => {
+  it.each(['location /api/', 'location /ws/', 'location = /.well-known/rhizome'])('%s proxies with Host and forwarded headers', (opener) => {
     const body = block(nginx, opener)
     expect(body).not.toBeNull()
     expect(body).toMatch(/proxy_pass http:\/\/rhizome_upstream;/)

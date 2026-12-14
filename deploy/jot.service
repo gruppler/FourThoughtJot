@@ -1,0 +1,36 @@
+# Serves the Jot PWA on 192.168.1.2:4450 for Nginx Proxy Manager, which
+# sends /api/ and /.well-known/rhizome straight to Rhizome on :4444.
+#
+# Install:
+#   cp deploy/jot.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   yarn deploy:pwa               # builds the first release and starts the unit
+#   systemctl --user enable jot.service
+#
+# The unit serves ~/.local/share/jot/current, a symlink that
+# deploy/deploy-pwa.sh points at the newest release. dist/pwa is only the
+# build output, so a failed or running build never changes the live site.
+
+[Unit]
+Description=FourThought Jot PWA (static files for Nginx Proxy Manager)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/gruppler/Projects/FourThoughtJot
+# JOT_HOST is this machine's LAN address, the one NPM forwards to (as in
+# rhizome.service). If the address changes, the bind fails and the unit
+# restarts until this line is fixed.
+Environment=JOT_HOST=192.168.1.2 JOT_PORT=4450 JOT_ROOT=%h/.local/share/jot/current
+# serve.mjs needs Node 22; the system node is older. This is nvm's install
+# path on this machine: on another machine use the output of
+# `nvm which 22`.
+ExecStart=%h/.nvm/versions/node/v22.22.2/bin/node deploy/serve.mjs
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target

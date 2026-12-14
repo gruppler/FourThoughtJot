@@ -31,7 +31,7 @@ export default defineConfig({
     include: ['test/**/*.spec.js'],
     coverage: {
       provider: 'v8',
-      include: ['src/**/*.{js,vue}', 'src-bex/**/*.js', 'src-pwa/**/*.js'],
+      include: ['src/**/*.{js,vue}', 'src-bex/**/*.js', 'src-pwa/**/*.js', 'deploy/**/*.mjs'],
       exclude: [
         'src/boot/**',
         '**/*.d.ts',

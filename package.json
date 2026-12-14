@@ -1,6 +1,6 @@
 {
   "name": "fourthoughtjot",
-  "version": "0.0.1",
+  "version": "0.0.14",
   "description": "A logging tool for the FourThought protocol",
   "productName": "FourThought Jot",
   "author": "Craig Laparo <gruppler+github@gmail.com>",
@@ -19,10 +19,14 @@
     "build": "yarn build:pwa && yarn build:chrome && yarn build:firefox",
     "build:pwa": "quasar build -m pwa",
     "build:chrome": "quasar build -m bex -T chrome",
-    "build:firefox": "quasar build -m bex -T firefox"
+    "build:firefox": "quasar build -m bex -T firefox",
+    "deploy:pwa": "sh deploy/deploy-pwa.sh",
+    "extension": "node deploy/extension.mjs"
   },
   "dependencies": {
     "@quasar/extras": "^1.16.9",
+    "dompurify": "^3.5.1",
+    "marked": "^18.4.1",
     "pinia": "^2.1.7",
     "quasar": "^2.36.0",
     "register-service-worker": "^1.7.2",
@@ -46,6 +50,7 @@
     "eslint-plugin-vue": "^9.18.0",
     "fake-indexeddb": "^6.2.9",
     "happy-dom": "^20",
+    "jsdom": "^31.3.0",
     "msw": "^2.15.0",
     "postcss": "^8.5.28",
     "prettier": "^2.8.8",

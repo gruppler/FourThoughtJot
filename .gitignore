@@ -38,3 +38,6 @@ yarn-error.log*
 /test-results
 /playwright-report
 /e2e/.node.json
+
+# Extension publishing credentials (yarn extension)
+deploy/extension.env
