@@ -4,16 +4,17 @@
     class="jot-action"
     flat
     no-caps
+    no-wrap
     icon="reset"
     :label="t('Reset')"
     :disable="composer.staking"
     @click="reset"
   />
-  <q-dialog v-model="confirming" data-test="reset-dialog">
+  <q-dialog :model-value="confirming" data-test="reset-dialog" @update:model-value="setConfirming">
     <q-card data-test="reset-confirm" class="composer-reset__card">
       <q-card-section class="text-body1">{{ t("Discard this draft?") }}</q-card-section>
       <q-card-actions align="right">
-        <q-btn data-test="reset-cancel" flat no-caps :label="t('Cancel')" @click="confirming = false" />
+        <q-btn data-test="reset-cancel" flat no-caps :label="t('Cancel')" @click="setConfirming(false)" />
         <q-btn
           data-test="reset-discard"
           flat
@@ -29,9 +30,10 @@
 </template>
 
 <script>
-import { computed, defineComponent, ref } from "vue";
+import { computed, defineComponent } from "vue";
 import { useI18n } from "vue-i18n";
 import { useComposerStore } from "stores/composer";
+import { useRouteDialog } from "src/composables/route-dialog.js";
 
 /**
  * The composer's Reset button. It returns the composer to a fresh draft
@@ -45,7 +47,7 @@ export default defineComponent({
   setup() {
     const { t } = useI18n();
     const composer = useComposerStore();
-    const confirming = ref(false);
+    const { open: confirming, setOpen: setConfirming } = useRouteDialog("reset");
 
     const blank = computed(() => {
       const { thought, references, reply_to, verity, valence } = composer.draft;
@@ -61,15 +63,15 @@ export default defineComponent({
 
     function reset() {
       if (blank.value) composer.clear();
-      else confirming.value = true;
+      else setConfirming(true);
     }
 
     function discard() {
-      confirming.value = false;
+      setConfirming(false);
       composer.clear();
     }
 
-    return { t, composer, confirming, reset, discard };
+    return { t, composer, confirming, setConfirming, reset, discard };
   },
 });
 </script>

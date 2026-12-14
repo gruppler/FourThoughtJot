@@ -27,7 +27,6 @@
         map-options
         dense
         outlined
-        options-dense
         @update:model-value="setDomain"
       />
       <q-btn-toggle

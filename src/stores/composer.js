@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { KEYS, getKV } from 'src/persistence/index.js'
 import { useRhizome } from 'src/services/rhizome/index.js'
 import { useSessionStore } from 'src/stores/session.js'
@@ -7,6 +7,7 @@ import { useSettingsStore } from 'src/stores/settings.js'
 import { isQueueable, useOutboxStore } from 'src/stores/outbox.js'
 import { ALLOWED_TIERS, ALLOWED_TYPES, normalizeDomain } from 'src/constants/fourthought.js'
 import { DRAFT_FIELDS, clamp, isThoughtId, nonEmpty, stakePayload } from 'src/services/rhizome/stake.js'
+import { mentionsIn } from 'src/utils/mentions.js'
 
 const PERSIST_MS = 500
 
@@ -38,6 +39,7 @@ export const useComposerStore = defineStore('composer', () => {
     reply_to: null,
     peer_id: null,
     references: [],
+    mentions: [],
     iris_assessment_receipt: null
   })
 
@@ -46,6 +48,13 @@ export const useComposerStore = defineStore('composer', () => {
   const mode = ref('single')
   const multi = ref([])
   const suggesting = ref(false)
+  // Rhizome's "Review" or "Stake directly", kept under its key: on unless turned off.
+  const REVIEW_KEY = 'fourthought-iris-review'
+  const readReview = () => {
+    try { return globalThis.localStorage?.getItem(REVIEW_KEY) !== '0' } catch { return true }
+  }
+  const irisReview = ref(readReview())
+  const reviewing = ref(false)
   const distilling = ref(false)
   const staking = ref(false)
   const fieldErrors = ref({})
@@ -67,15 +76,61 @@ export const useComposerStore = defineStore('composer', () => {
     return Boolean(speakerId) && saved?.speakerId === speakerId && saved.nodeUrl === nodeUrl
   }
 
+  // The draft as this page last stored it, as JSON, to know its own changes when they come back.
+  let lastWritten
+  let watching = false
+
+  function write (edited) {
+    const { iris_assessment_receipt: _receipt, ...stored } = JSON.parse(JSON.stringify(draft.value))
+    const value = { ...edited, ...stored }
+    lastWritten = JSON.stringify(value)
+    getKV().set(KEYS.draft, value).catch(() => {})
+  }
+
   function persist () {
     clearTimeout(timer)
     const edited = owner()
     timer = setTimeout(() => {
       timer = null
-      if (!ownedByCurrent(edited)) return
-      const { iris_assessment_receipt: _receipt, ...stored } = JSON.parse(JSON.stringify(draft.value))
-      getKV().set(KEYS.draft, { ...edited, ...stored }).catch(() => {})
+      if (ownedByCurrent(edited)) write(edited)
     }, PERSIST_MS)
+  }
+
+  /** Stores a pending edit now, such as before another page opens to read it. */
+  function flush () {
+    if (!timer) return
+    clearTimeout(timer)
+    timer = null
+    const edited = owner()
+    if (ownedByCurrent(edited)) write(edited)
+  }
+
+  /**
+   * The draft another page stored (the extension's popup, or another tab):
+   * applied here too, so both show the same thought. This page's own edits
+   * win while their save is pending, and its own writes are known and left alone.
+   */
+  function external (saved) {
+    if (timer || staking.value || reading) return
+    if (JSON.stringify(saved) === lastWritten) return
+    lastWritten = JSON.stringify(saved)
+    if (saved === undefined) {
+      if (!owner().speakerId) return
+      draft.value = defaults()
+      replyTarget.value = null
+      fieldErrors.value = {}
+      return
+    }
+    if (!ownedByCurrent(saved)) return
+    const next = defaults()
+    for (const [key, valid] of Object.entries(DRAFT_FIELDS)) {
+      if (valid(saved[key])) next[key] = saved[key]
+    }
+    next.references = next.references.filter((r) => r && isThoughtId(r.id))
+    next.mentions = mentionsIn(next.thought, next.mentions)
+    draft.value = next
+    if (next.reply_to === null) replyTarget.value = null
+    else if (replyTarget.value?.id !== next.reply_to) replyTarget.value = { id: next.reply_to, thought: '', speaker: '' }
   }
 
   // A read without a known speaker applies the defaults only and is not kept.
@@ -97,6 +152,7 @@ export const useComposerStore = defineStore('composer', () => {
         if (!dirty.has(key) && valid(saved[key])) next[key] = saved[key]
       }
       next.references = next.references.filter((r) => r && isThoughtId(r.id))
+      next.mentions = mentionsIn(next.thought, next.mentions)
     }
     draft.value = next
     if (!owner().speakerId) return false
@@ -110,6 +166,10 @@ export const useComposerStore = defineStore('composer', () => {
    * failed or had no speaker to match is not kept. Never rejects.
    */
   function load () {
+    if (!watching) {
+      watching = true
+      getKV().watch?.(KEYS.draft, external)
+    }
     if (!loading) {
       reading++
       const current = read().then((ok) => {
@@ -125,7 +185,16 @@ export const useComposerStore = defineStore('composer', () => {
    * Applies `patch` to the draft and persists it after a quiet 500 ms. A new
    * thought drops the IRIS receipt, which is bound to the text it assessed.
    */
+  // Rhizome refuses a reply more visible than its parent (TIER_RANK in
+  // fourthought_core.py), so a reply's tier is held to its parent's at most.
+  const tierLimit = computed(() => {
+    const tier = replyTarget.value?.tier
+    return ALLOWED_TIERS.includes(tier) ? tier : null
+  })
+  const allowsTier = (tier) => !tierLimit.value || ALLOWED_TIERS.indexOf(tier) <= ALLOWED_TIERS.indexOf(tierLimit.value)
+
   function update (patch) {
+    if ('tier' in patch && !allowsTier(patch.tier)) patch = { ...patch, tier: tierLimit.value }
     if ('thought' in patch && patch.thought !== draft.value.thought) {
       patch = { iris_assessment_receipt: null, ...patch }
       const { thought, ...rest } = fieldErrors.value
@@ -145,6 +214,7 @@ export const useComposerStore = defineStore('composer', () => {
   /** Restores the defaults and forgets the stored draft. Best-effort on storage. */
   async function reset () {
     cancelPersist()
+    lastWritten = undefined
     draft.value = defaults()
     replyTarget.value = null
     fieldErrors.value = {}
@@ -163,6 +233,7 @@ export const useComposerStore = defineStore('composer', () => {
     if (staking.value) return
     generation++
     suggesting.value = false
+    reviewing.value = false
     distilling.value = false
     mode.value = 'single'
     multi.value = []
@@ -180,6 +251,7 @@ export const useComposerStore = defineStore('composer', () => {
     cancelPersist()
     generation++
     suggesting.value = false
+    reviewing.value = false
     distilling.value = false
     loading = null
     dirty.clear()
@@ -193,11 +265,12 @@ export const useComposerStore = defineStore('composer', () => {
   function setReplyTarget (entry) {
     update({ reply_to: entry?.id ?? null, peer_id: entry?.remote ? entry.peer_id ?? null : null })
     replyTarget.value = entry
-      ? { id: entry.id, thought: entry.thought ?? '', speaker: entry.username ?? '' }
+      ? { id: entry.id, thought: entry.thought ?? '', speaker: entry.username ?? entry.local_username ?? '', tier: entry.tier ?? null, type: entry.type ?? '' }
       : null
+    if (!allowsTier(draft.value.tier)) update({ tier: tierLimit.value })
   }
 
-  /** Adds `{ id, peer_id?, preview? }` unless its id is not a thought id or is already referenced. */
+  /** Adds `{ id, peer_id?, preview?, type? }` unless its id is not a thought id or is already referenced. */
   function addReference (reference) {
     if (!isThoughtId(reference?.id) || draft.value.references.some((r) => r.id === reference.id)) return
     update({ references: [...draft.value.references, reference] })
@@ -205,6 +278,16 @@ export const useComposerStore = defineStore('composer', () => {
 
   function removeReference (id) {
     update({ references: draft.value.references.filter((r) => r.id !== id) })
+  }
+
+  /**
+   * Puts `text` (the thought with `@name` written in) and remembers which
+   * speaker `mention` (`{ node_id, speaker_id, name }`) names. Speakers whose
+   * names have left the text are dropped.
+   */
+  function addMention (mention, text) {
+    const mentions = mentionsIn(text, [...draft.value.mentions.filter((m) => !(m.node_id === mention.node_id && m.speaker_id === mention.speaker_id)), mention])
+    update({ thought: text, mentions })
   }
 
   async function suggest () {
@@ -233,6 +316,48 @@ export const useComposerStore = defineStore('composer', () => {
     }
   }
 
+  /** Chooses whether staking asks Iris to review first, and remembers it. */
+  function setIrisReview (on) {
+    irisReview.value = Boolean(on)
+    try { globalThis.localStorage?.setItem(REVIEW_KEY, on ? '1' : '0') } catch {}
+  }
+
+  /**
+   * Asks Iris to label the draft, as Rhizome's Review does, without changing
+   * it: resolves `{ mine, iris, reason, receipt }`, where `mine` is the draft's
+   * own labels and `iris` the same with Iris's type, verity and valence (the
+   * domain and tier stay the speaker's). Resolves null if the draft changed
+   * meanwhile. Rejects with the node's error; nothing is staked either way.
+   */
+  async function review () {
+    if (reviewing.value) return null
+    reviewing.value = true
+    fieldErrors.value = {}
+    const started = generation
+    const { thought, tier, type, domain, verity, valence } = draft.value
+    const mine = { type, domain, tier, verity, valence }
+    try {
+      const s = await useRhizome().suggest({ thought, tier, provided_type: type })
+      if (started !== generation || draft.value.thought !== thought) return null
+      return {
+        mine,
+        iris: {
+          ...mine,
+          ...(ALLOWED_TYPES.includes(s.type) ? { type: s.type } : {}),
+          ...(Number.isFinite(s.verity) ? { verity: clamp(s.verity, 0, 1) } : {}),
+          ...(Number.isFinite(s.valence) ? { valence: clamp(s.valence, -1, 1) } : {})
+        },
+        reason: typeof s.type_reason === 'string' ? s.type_reason : '',
+        receipt: nonEmpty(s.iris_assessment_receipt) ? s.iris_assessment_receipt : null
+      }
+    } catch (err) {
+      expireOnAuth(err)
+      throw err
+    } finally {
+      if (started === generation) reviewing.value = false
+    }
+  }
+
   function row (fields) {
     return {
       key: nextKey++,
@@ -241,7 +366,7 @@ export const useComposerStore = defineStore('composer', () => {
       domain: normalizeDomain(fields.domain, draft.value.domain),
       verity: clamp(fields.verity, 0, 1, 0.5),
       valence: clamp(fields.valence, -1, 1, 0),
-      tier: ALLOWED_TIERS.includes(fields.tier) ? fields.tier : draft.value.tier,
+      tier: ALLOWED_TIERS.includes(fields.tier) && allowsTier(fields.tier) ? fields.tier : draft.value.tier,
       iris_assessment_receipt: nonEmpty(fields.iris_assessment_receipt) ? fields.iris_assessment_receipt : null,
       error: null
     }
@@ -373,11 +498,18 @@ export const useComposerStore = defineStore('composer', () => {
   }
 
   return {
+    flush,
     draft,
     replyTarget,
+    tierLimit,
+    allowsTier,
     mode,
     multi,
     suggesting,
+    irisReview,
+    reviewing,
+    setIrisReview,
+    review,
     distilling,
     staking,
     fieldErrors,
@@ -390,6 +522,7 @@ export const useComposerStore = defineStore('composer', () => {
     setReplyTarget,
     addReference,
     removeReference,
+    addMention,
     suggest,
     distill,
     addRow,

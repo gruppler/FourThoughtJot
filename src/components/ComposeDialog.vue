@@ -6,7 +6,11 @@
     @update:model-value="toggled"
     @hide="hidden"
   >
-    <q-card data-test="compose-dialog" class="compose-dialog column no-wrap">
+    <q-card
+      data-test="compose-dialog"
+      class="compose-dialog column no-wrap"
+      :style="$q.screen.lt.sm ? keyboardFit : undefined"
+    >
       <div class="compose-dialog__header row items-center no-wrap">
         <div class="text-subtitle1 text-weight-medium">{{ t("Compose") }}</div>
         <q-space />
@@ -28,7 +32,7 @@
 </template>
 
 <script>
-import { defineComponent, onBeforeUnmount, watch } from "vue";
+import { defineComponent, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useComposerStore } from "stores/composer";
 import ThoughtComposer from "components/ThoughtComposer.vue";
@@ -73,6 +77,27 @@ export default defineComponent({
       emit("dismissed");
     }
 
+    // Where the browser lets an on-screen keyboard cover the page (iOS
+    // Safari; Android resizes it, as index.html asks), the full-screen dialog
+    // fits the part still visible, so its footer stays above the keyboard.
+    const keyboardFit = ref(undefined);
+    const viewport = globalThis.visualViewport;
+    function fit() {
+      const covered = viewport && globalThis.innerHeight - viewport.height > 1;
+      keyboardFit.value = covered
+        ? { height: `${viewport.height}px`, maxHeight: `${viewport.height}px`, transform: `translateY(${viewport.offsetTop}px)` }
+        : undefined;
+    }
+    onMounted(() => {
+      fit();
+      viewport?.addEventListener("resize", fit);
+      viewport?.addEventListener("scroll", fit);
+    });
+    onBeforeUnmount(() => {
+      viewport?.removeEventListener("resize", fit);
+      viewport?.removeEventListener("scroll", fit);
+    });
+
     const toggled = (value) => (value ? emit("update:modelValue", true) : dismiss());
 
     const single = () => {
@@ -80,7 +105,7 @@ export default defineComponent({
     };
     onBeforeUnmount(single);
 
-    return { t, icons: ICONS, done, dismiss, toggled, hidden: single };
+    return { t, icons: ICONS, done, dismiss, toggled, hidden: single, keyboardFit };
   },
 });
 </script>
@@ -97,7 +122,29 @@ export default defineComponent({
 .compose-dialog__body {
   flex: 1 1 auto;
   min-height: 0;
-  padding: 12px 20px 20px;
+  padding: 12px 20px 0;
   overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+/* The composer fills the body, so on a full-screen dialog its footer sits at the screen's bottom. */
+.compose-dialog__body > :deep(.thought-composer) {
+  flex: 1 0 auto;
+}
+/* Reset, Suggest and Stake stay in a footer while the form scrolls under it. */
+.compose-dialog__body :deep(.thought-composer__actions),
+.compose-dialog__body :deep(.multi-stake-editor__actions) {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin: auto -20px 0;
+  padding: 12px 20px;
+  background: #fff;
+  border-top: 1px solid rgba(0, 0, 0, 0.12);
+}
+.body--dark .compose-dialog__body :deep(.thought-composer__actions),
+.body--dark .compose-dialog__body :deep(.multi-stake-editor__actions) {
+  background: var(--q-dark);
+  border-top-color: rgba(255, 255, 255, 0.28);
 }
 </style>

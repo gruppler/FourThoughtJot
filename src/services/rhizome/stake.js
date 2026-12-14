@@ -1,4 +1,5 @@
 import { ALLOWED_TIERS, ALLOWED_TYPES, normalizeDomain } from 'src/constants/fourthought.js'
+import { mentionsIn } from 'src/utils/mentions.js'
 
 const STAKE_PREFIX = 'fourthought:stake:'
 
@@ -39,8 +40,8 @@ export function parseReference (text, nodeUrl) {
 
 /**
  * The `/stake` body for a draft. Questions carry no verity of their own and
- * send 0.5; verity and valence are clamped; `peer_id` and the IRIS receipt
- * are sent only when set.
+ * send 0.5; verity and valence are clamped; `peer_id`, the IRIS receipt and
+ * `mentions` (the speakers still named in the text) are sent only when set.
  */
 export function stakePayload (draft) {
   const payload = {
@@ -53,6 +54,8 @@ export function stakePayload (draft) {
     reply_to: draft.reply_to ?? null,
     references: (draft.references ?? []).map((reference) => reference.id)
   }
+  const mentions = mentionsIn(payload.thought, draft.mentions)
+  if (mentions.length) payload.mentions = mentions
   if (draft.peer_id) payload.peer_id = draft.peer_id
   if (nonEmpty(draft.iris_assessment_receipt)) payload.iris_assessment_receipt = draft.iris_assessment_receipt
   return payload
@@ -71,5 +74,6 @@ export const DRAFT_FIELDS = Object.freeze({
   tier: (v) => ALLOWED_TIERS.includes(v),
   reply_to: isThoughtId,
   peer_id: nonEmpty,
-  references: Array.isArray
+  references: Array.isArray,
+  mentions: Array.isArray
 })

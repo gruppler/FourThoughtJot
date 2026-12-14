@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
-import { QBtn, QBtnToggle, QDialog, QSelect, QSlider } from 'quasar'
+import { QBtn, QBtnToggle, QDialog, QMenu, QSelect, QSlider } from 'quasar'
 import { HttpResponse } from 'msw'
 import { NODE, server } from '../msw/server.js'
 import { rhizome } from '../msw/handlers.js'
@@ -93,6 +93,27 @@ describe('ThoughtComposer', () => {
     }
   })
 
+  it('lists references just under the reply target, above the thought', async () => {
+    const wrapper = await mountComposer()
+    useComposerStore().setReplyTarget({ id: 1, thought: 'The river is rising.', tier: 'local' })
+    await flushPromises()
+    const html = wrapper.html()
+    const at = (name) => html.indexOf(`data-test="${name}"`)
+    expect(at('reply-target')).toBeGreaterThan(-1)
+    expect(at('reply-target')).toBeLessThan(at('reference-open'))
+    expect(at('reference-open')).toBeLessThan(at('thought'))
+  })
+
+  it('edges the reply target in its type colour and names its speaker', async () => {
+    const wrapper = await mountComposer()
+    useComposerStore().setReplyTarget({ id: 2, thought: 'It rose a metre overnight.', type: 'reflection', username: 'Alice' })
+    await flushPromises()
+    const target = find(wrapper, 'reply-target')
+    expect(target.attributes('style')).toContain('border-left-color: #039be5')
+    expect(target.text()).toContain('Replying to Alice')
+    expect(target.text()).toContain('It rose a metre overnight.')
+  })
+
   it.each([
     ['statement', 'on-statement'],
     ['reflection', 'on-reflection'],
@@ -117,6 +138,8 @@ describe('ThoughtComposer', () => {
     expect(find(wrapper, 'suggest').classes()).toEqual(expect.arrayContaining(['q-btn--outline', `text-${type}-ink`]))
     expect(find(wrapper, 'suggest').classes()).not.toContain(`text-${type}`)
     expect(find(wrapper, 'reset').classes().filter((name) => name.startsWith('text-'))).toEqual([])
+    expect(find(wrapper, 'reference-open').classes()).toContain(`text-${type}-ink`)
+    await find(wrapper, 'reference-open').trigger('click')
     expect(wrapper.findAllComponents({ name: 'QInput' }).find((input) => input.find('[data-test="reference-input"]').exists()).props('color')).toBe(`${type}-ink`)
     expect(find(wrapper, 'reference-add').classes()).toEqual(expect.arrayContaining([`bg-${type}`, `text-${textColor}`]))
   })
@@ -129,6 +152,17 @@ describe('ThoughtComposer', () => {
     expect(toggle(wrapper, 'tier').props('options').map((o) => [o.label, o.icon])).toEqual([
       ['Private', 'private'], ['Local', 'local'], ['Global', 'global']
     ])
+  })
+
+  it('turns off tiers wider than a reply\'s parent, and says why', async () => {
+    const wrapper = await mountComposer()
+    expect(find(wrapper, 'tier-limit').exists()).toBe(false)
+    useComposerStore().setReplyTarget({ id: 1, thought: 'Parent', tier: 'local' })
+    await flushPromises()
+    expect(toggle(wrapper, 'tier').props('options').map((o) => [o.value, Boolean(o.disable)])).toEqual([
+      ['private', false], ['local', false], ['global', true]
+    ])
+    expect(find(wrapper, 'tier-limit').text()).toBe("A reply can't be more visible than the thought it answers, so it stays Local or narrower.")
   })
 
   it('shows the domain as General and keeps sending cognicism', async () => {
@@ -390,8 +424,8 @@ describe('ThoughtComposer', () => {
 
     it('sits left of Suggest as a flat Reset button', async () => {
       const wrapper = await mountComposer()
-      const names = wrapper.findAll('.thought-composer__actions > .q-btn').map((b) => b.attributes('data-test'))
-      expect(names).toEqual(['reset', 'suggest', 'stake'])
+      const names = wrapper.findAll('.thought-composer__actions > .q-btn, .thought-composer__actions > .q-btn-group > .q-btn').map((b) => b.attributes('data-test'))
+      expect(names).toEqual(['reset', 'suggest', 'stake', 'stake-mode'])
       const reset = find(wrapper, 'reset')
       expect(reset.classes()).toContain('q-btn--flat')
       expect(reset.text()).toContain('Reset')
@@ -538,5 +572,161 @@ describe('ThoughtComposer', () => {
       await vi.waitFor(() => expect(wrapper.emitted('staked')).toHaveLength(1))
       expect(disabled(find(wrapper, 'reset'))).toBe(false)
     })
+  })
+})
+
+describe('ThoughtComposer Iris review', () => {
+  const stakes = []
+  beforeEach(async () => {
+    localStorage.setItem('fourthought-iris-review', '1')
+    stakes.length = 0
+    const { server } = await import('../msw/server.js')
+    server.events.on('request:start', async ({ request }) => {
+      if (request.method === 'POST' && new URL(request.url).pathname === '/api/fourthought/stake') stakes.push(await request.clone().json())
+    })
+  })
+  const inBody = (name) => document.body.querySelector(`[data-test="${name}"]`)
+
+  async function reviewed (wrapper, thought = 'The river is rising.') {
+    await find(wrapper, 'thought').setValue(thought)
+    await find(wrapper, 'stake').trigger('click')
+    await vi.waitFor(() => expect(inBody('review')).not.toBeNull())
+  }
+
+  it('reviews by default, as Rhizome does, and offers Stake directly from the caret', async () => {
+    const wrapper = await mountComposer({}, 'alice')
+    expect(find(wrapper, 'stake').text()).toBe('Review')
+    expect(find(wrapper, 'stake-mode').exists()).toBe(true)
+  })
+
+  it('shows Iris\'s labels and reason, then stakes the labels shown with her receipt', async () => {
+    const wrapper = await mountComposer({}, 'alice')
+    await reviewed(wrapper)
+    expect(stakes).toEqual([])
+    expect(inBody('review').textContent).toContain('It asserts a claim.')
+    inBody('review-commit').click()
+    await vi.waitFor(() => expect(stakes).toHaveLength(1))
+    expect(stakes[0]).toMatchObject({ thought: 'The river is rising.', verity: 0.7, valence: 0.2, iris_assessment_receipt: 'receipt-1' })
+  })
+
+  it('stakes the speaker\'s own labels with Use mine, still sending the receipt', async () => {
+    const wrapper = await mountComposer({}, 'alice')
+    useComposerStore().update({ verity: 0.1, valence: -0.5 })
+    await reviewed(wrapper)
+    wrapper.findComponent({ name: 'ReviewDialog' }).findComponent('[data-test="review-side"]').vm.$emit('update:modelValue', 'mine')
+    await flushPromises()
+    inBody('review-commit').click()
+    await vi.waitFor(() => expect(stakes).toHaveLength(1))
+    expect(stakes[0]).toMatchObject({ verity: 0.1, valence: -0.5, iris_assessment_receipt: 'receipt-1' })
+  })
+
+  it('stakes nothing and says why when Iris cannot classify', async () => {
+    const { server } = await import('../msw/server.js')
+    const { http, HttpResponse } = await import('msw')
+    const { NODE } = await import('../msw/server.js')
+    server.use(http.post(`${NODE}/api/fourthought/suggest`, () => HttpResponse.json({ error: 'Ollama is not reachable' }, { status: 400 })))
+    const wrapper = await mountComposer({}, 'alice')
+    await find(wrapper, 'thought').setValue('The river is rising.')
+    await find(wrapper, 'stake').trigger('click')
+    await vi.waitFor(() => expect(find(wrapper, 'form-error').text()).toBe('Iris classification failed: Ollama is not reachable. Nothing was staked. Retry when Iris is available.'))
+    expect(stakes).toEqual([])
+  })
+
+  it('remembers Stake directly from the caret, and stakes at once', async () => {
+    const wrapper = await mountComposer({}, 'alice')
+    await find(wrapper, 'thought').setValue('The river is rising.')
+    await find(wrapper, 'stake-mode').trigger('click')
+    await vi.waitFor(() => expect(inBody('stake-mode-switch')?.textContent.trim()).toBe('Stake directly'))
+    inBody('stake-mode-switch').click()
+    await vi.waitFor(() => expect(stakes).toHaveLength(1))
+    expect(localStorage.getItem('fourthought-iris-review')).toBe('0')
+    expect(stakes[0].iris_assessment_receipt ?? null).toBeNull()
+  })
+
+  it('offers no review without models, or for a private thought outside models may not see', async () => {
+    const reader = await mountComposer({}, 'reader')
+    expect(find(reader, 'stake-mode').exists()).toBe(false)
+    expect(find(reader, 'stake').text()).toBe('Stake')
+    reader.unmount()
+    const alice = rhizome.state.accounts.find((a) => a.account.login_name === 'alice')
+    alice.access.use_local_models = false
+    const wrapper = await mountComposer({}, 'alice')
+    useComposerStore().update({ tier: 'private' })
+    await flushPromises()
+    expect(find(wrapper, 'stake').text()).toBe('Stake')
+  })
+})
+
+describe('ThoughtComposer mentions', () => {
+  beforeEach(() => {
+    rhizome.state.features = ['mentions']
+    rhizome.state.accessibleSpeakers = {
+      nodes: [{ node_id: 'peer-1', name: 'Peer One', available: true }],
+      speakers: [
+        { source_node_id: 'peer-1', source_id: 'src-carol', username: 'carol', local_username: 'Carol', node_name: 'Peer One' },
+        { source_node_id: 'rhizome:home', source_id: 'spk-bob', username: 'Bob' },
+        { source_node_id: 'peer-1', source_id: 'src-cass', username: 'Cass' }
+      ]
+    }
+  })
+
+  const field = (wrapper) => find(wrapper, 'thought').element
+  async function typeAt (wrapper, text) {
+    await type(wrapper, text)
+    field(wrapper).setSelectionRange(text.length, text.length)
+    await find(wrapper, 'thought').trigger('keyup', { key: 'a' })
+    await flushPromises()
+  }
+  const menuOpen = (wrapper) => wrapper.findAllComponents(QMenu).some((m) => m.props('modelValue'))
+  const options = () => [...document.querySelectorAll('[data-test="mention-option"]')]
+    .map((el) => [...el.querySelectorAll('.q-item__label')].map((label) => label.textContent.trim()).join(' · '))
+
+  it('offers matching speakers of this node first, then peers, and puts the chosen one in', async () => {
+    const wrapper = await mountComposer()
+    await typeAt(wrapper, 'Agree with @c')
+    expect(options()).toEqual(['@Carol · Peer One', '@Cass · Peer One'])
+    await find(wrapper, 'thought').trigger('keydown', { key: 'ArrowDown' })
+    await find(wrapper, 'thought').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    const composer = useComposerStore()
+    expect(composer.draft.thought).toBe('Agree with @Cass ')
+    expect(composer.draft.mentions).toEqual([{ node_id: 'peer-1', speaker_id: 'src-cass', name: 'Cass' }])
+    expect(menuOpen(wrapper)).toBe(false)
+
+    await typeAt(wrapper, 'Agree with @Cass and @')
+    expect(options()[0]).toBe('@Bob')
+    document.querySelector('[data-test="mention-option"]').click()
+    await flushPromises()
+    expect(composer.draft.thought).toBe('Agree with @Cass and @Bob ')
+    expect(composer.draft.mentions.map((m) => m.name)).toEqual(['Cass', 'Bob'])
+  })
+
+  it('sends the mentions with the stake, dropping a name taken out of the text', async () => {
+    const wrapper = await mountComposer()
+    const composer = useComposerStore()
+    composer.addMention({ node_id: 'peer-1', speaker_id: 'src-carol', name: 'Carol' }, 'Ask @Carol now.')
+    composer.addMention({ node_id: 'rhizome:home', speaker_id: 'spk-bob', name: 'Bob' }, 'Ask @Carol and @Bob now.')
+    await type(wrapper, 'Ask @Carol now.')
+    composer.irisReview = false
+    await find(wrapper, 'thought').trigger('keydown', { key: 'Enter', ctrlKey: true })
+    await flushPromises()
+    expect(rhizome.state.entries.at(-1)).toMatchObject({ thought: 'Ask @Carol now.', mentions: [{ node_id: 'peer-1', speaker_id: 'src-carol', name: 'Carol' }] })
+  })
+
+  it('closes on Escape, leaving the text', async () => {
+    const wrapper = await mountComposer()
+    await typeAt(wrapper, 'Hi @')
+    expect(menuOpen(wrapper)).toBe(true)
+    await find(wrapper, 'thought').trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    expect(menuOpen(wrapper)).toBe(false)
+    expect(useComposerStore().draft.thought).toBe('Hi @')
+  })
+
+  it('offers nothing where the node takes no mentions', async () => {
+    rhizome.state.features = []
+    const wrapper = await mountComposer()
+    await typeAt(wrapper, 'Hi @')
+    expect(menuOpen(wrapper)).toBe(false)
   })
 })

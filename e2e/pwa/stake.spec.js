@@ -41,7 +41,7 @@ test('a two-sentence thought shows Rhizome\'s message inline and is not queued',
   const dialog = await stakeThought(page, `${text}. Then a second claim follows.`)
 
   await expect(dialog.getByRole('alert').filter({ hasText: 'Please split this into separate stakes' })).toBeVisible()
-  await expect(page).toHaveURL(/\/compose$/)
+  await expect(page).toHaveURL(/\/#compose$/)
   await expect(dialog).toBeVisible()
   await expect(byTest(page, 'outbox-badge')).toHaveCount(0)
   expect(await listOnNode(page, text)).toHaveLength(0)

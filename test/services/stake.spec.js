@@ -115,3 +115,14 @@ describe('DRAFT_FIELDS', () => {
     expect(DRAFT_FIELDS).not.toHaveProperty('iris_assessment_receipt')
   })
 })
+
+describe('stakePayload mentions', () => {
+  const draft = { thought: ' Ask @Carol and @Bob ', type: 'statement', domain: 'cognicism', verity: 0.5, valence: 0, tier: 'local', references: [] }
+  const carol = { node_id: 'peer-1', speaker_id: 'src-carol', name: 'Carol' }
+
+  it('sends the speakers still named, and nothing without any', () => {
+    expect(stakePayload({ ...draft, mentions: [carol, { node_id: 'n', speaker_id: 's', name: 'Dan' }] }).mentions).toEqual([carol])
+    expect('mentions' in stakePayload({ ...draft, mentions: [] })).toBe(false)
+    expect('mentions' in stakePayload(draft)).toBe(false)
+  })
+})

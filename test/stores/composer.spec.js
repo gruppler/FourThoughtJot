@@ -25,6 +25,7 @@ const DEFAULTS = {
   reply_to: null,
   peer_id: null,
   references: [],
+  mentions: [],
   iris_assessment_receipt: null
 }
 
@@ -190,6 +191,36 @@ describe('useComposerStore', () => {
     })
   })
 
+  describe('another page', () => {
+    it("takes the draft another page stores, such as the extension's popup", async () => {
+      const composer = await signedIn()
+      await getKV().set(KEYS.draft, own({ thought: 'From the popup.', type: 'question', tier: 'global' }))
+      await vi.waitFor(() => expect(composer.draft).toMatchObject({ thought: 'From the popup.', type: 'question', tier: 'global' }))
+    })
+
+    it("clears when another page stakes or resets it, and ignores another speaker's", async () => {
+      const composer = await signedIn()
+      await getKV().set(KEYS.draft, own({ thought: 'From the popup.' }))
+      await vi.waitFor(() => expect(composer.draft.thought).toBe('From the popup.'))
+      await getKV().set(KEYS.draft, own({ thought: 'Not mine.' }, { speakerId: 'spk-bob' }))
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(composer.draft.thought).toBe('From the popup.')
+      await getKV().remove(KEYS.draft)
+      await vi.waitFor(() => expect(composer.draft).toEqual(DEFAULTS))
+    })
+
+    it('keeps an edit here whose save is still pending, and stores it at once on flush', async () => {
+      const composer = await signedIn()
+      composer.update({ thought: 'Typed here.' })
+      await getKV().set(KEYS.draft, own({ thought: 'From the popup.' }))
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(composer.draft.thought).toBe('Typed here.')
+      composer.flush()
+      await vi.waitFor(async () => expect(await getKV().get(KEYS.draft)).toMatchObject(own({ thought: 'Typed here.' })))
+      expect(composer.draft.thought).toBe('Typed here.')
+    })
+  })
+
   describe('update', () => {
     it('applies at once and persists a plain object with its owner after 500 ms', async () => {
       const composer = await signedIn()
@@ -291,12 +322,32 @@ describe('useComposerStore', () => {
   })
 
   describe('setReplyTarget', () => {
+    it('holds a reply to its parent\'s tier or narrower', async () => {
+      const composer = useComposerStore()
+      await composer.load()
+      composer.update({ tier: 'global' })
+      composer.setReplyTarget({ id: 1, thought: 'Local thought', tier: 'local' })
+      expect(composer.tierLimit).toBe('local')
+      expect(composer.draft.tier).toBe('local')
+      expect([composer.allowsTier('private'), composer.allowsTier('local'), composer.allowsTier('global')]).toEqual([true, true, false])
+      composer.update({ tier: 'global' })
+      expect(composer.draft.tier).toBe('local')
+      composer.update({ tier: 'private' })
+      expect(composer.draft.tier).toBe('private')
+      composer.setReplyTarget({ id: 2, thought: 'Private thought', tier: 'private' })
+      expect(composer.draft.tier).toBe('private')
+      composer.setReplyTarget(null)
+      expect(composer.tierLimit).toBeNull()
+      composer.update({ tier: 'global' })
+      expect(composer.draft.tier).toBe('global')
+    })
+
     it('targets a local entry and keeps display data', async () => {
       const composer = useComposerStore()
       await composer.load()
       composer.setReplyTarget({ id: 1, thought: 'The river is rising.', username: 'Alice', peer_id: 'ignored' })
       expect(composer.draft).toMatchObject({ reply_to: 1, peer_id: null })
-      expect(composer.replyTarget).toEqual({ id: 1, thought: 'The river is rising.', speaker: 'Alice' })
+      expect(composer.replyTarget).toEqual({ id: 1, thought: 'The river is rising.', speaker: 'Alice', tier: null, type: '' })
       composer.setReplyTarget(null)
       expect(composer.draft).toMatchObject({ reply_to: null, peer_id: null })
       expect(composer.replyTarget).toBeNull()
