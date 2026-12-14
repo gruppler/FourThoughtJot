@@ -4,6 +4,7 @@
       <q-toolbar>
         <q-toolbar-title>{{ t("appTitle") }}</q-toolbar-title>
         <outbox-badge class="q-mr-sm" />
+        <notifications-button class="q-mr-xs" />
         <q-btn
           data-test="account"
           flat
@@ -13,7 +14,14 @@
         >
           <q-menu anchor="bottom right" self="top right">
             <q-list style="min-width: 180px">
-              <q-item-label data-test="account-name" header>{{ session.displayName }}</q-item-label>
+              <q-item data-test="account-header" class="app-layout__account">
+                <q-item-section avatar><q-icon :name="icons.account" size="md" color="primary" /></q-item-section>
+                <q-item-section>
+                  <q-item-label data-test="account-name" class="text-weight-medium">{{ session.displayName }}</q-item-label>
+                  <q-item-label v-if="nodeHost" data-test="account-node" caption>{{ nodeHost }}</q-item-label>
+                </q-item-section>
+              </q-item>
+              <q-separator />
               <q-item data-test="menu-settings" v-close-popup clickable to="/settings">
                 <q-item-section avatar><q-icon :name="icons.settings" /></q-item-section>
                 <q-item-section>{{ t("Settings") }}</q-item-section>
@@ -72,29 +80,40 @@ import { useQuasar } from "quasar";
 import { useSessionStore } from "stores/session";
 import { useLogout } from "src/composables/logout.js";
 import OutboxBadge from "components/OutboxBadge.vue";
+import NotificationsButton from "components/NotificationsButton.vue";
 import ICONS from "src/icons.js";
 
 /**
  * The signed-in app shell: a header with the outbox badge and the account
- * menu, and Feed / Settings navigation as bottom tabs on narrow screens or a
- * mini side rail above `$q.screen.gt.sm`. The feed's own button composes.
+ * menu, and Feed / Chat / Settings navigation as bottom tabs on narrow screens or a
+ * mini side rail above `$q.screen.gt.xs` (600px). The feed's own button composes.
  */
 export default defineComponent({
   name: "AppLayout",
-  components: { OutboxBadge },
+  components: { OutboxBadge, NotificationsButton },
   setup() {
     const { t } = useI18n();
     const $q = useQuasar();
     const session = useSessionStore();
     const { loggingOut, logout } = useLogout();
 
-    const wide = computed(() => $q.screen.gt.sm);
+    const wide = computed(() => $q.screen.gt.xs);
     const nav = computed(() => [
       { to: "/", icon: ICONS.feed, label: t("Feed") },
+      { to: "/chat", icon: ICONS.chat, label: t("Chat") },
       { to: "/settings", icon: ICONS.settings, label: t("Settings") },
     ]);
 
-    return { t, icons: ICONS, session, wide, nav, loggingOut, logout };
+    // The node's host (`jot.example.org`), as the account menu names it.
+    const nodeHost = computed(() => {
+      try {
+        return session.nodeUrl ? new URL(session.nodeUrl).host : "";
+      } catch {
+        return "";
+      }
+    });
+
+    return { t, icons: ICONS, session, wide, nav, loggingOut, logout, nodeHost };
   },
 });
 </script>

@@ -15,7 +15,7 @@
       autocomplete="current-password"
       outlined
     />
-    <div v-if="error" class="text-negative" role="alert">{{ error }}</div>
+    <div v-if="error" class="text-negative jot-selectable" role="alert">{{ error }}</div>
     <q-btn
       class="self-start"
       type="submit"

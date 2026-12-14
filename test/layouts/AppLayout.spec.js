@@ -5,7 +5,7 @@ import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
 import { QDrawer, QFooter, QLayout, QRouteTab, QTooltip } from 'quasar'
 import { HttpResponse } from 'msw'
-import { server } from '../msw/server.js'
+import { NODE, server } from '../msw/server.js'
 import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
@@ -41,7 +41,7 @@ async function mountLayout ({ wide = false } = {}) {
     attachTo: document.body,
     global: { plugins: plugins(router) }
   })
-  wrapper.findComponent(AppLayout).vm.$q.screen.gt.sm = wide
+  wrapper.findComponent(AppLayout).vm.$q.screen.gt.xs = wide
   await flushPromises()
   return { router, wrapper }
 }
@@ -72,9 +72,10 @@ describe('AppLayout', () => {
     const tabs = footer.findAllComponents(QRouteTab)
     expect(tabs.map((tab) => [tab.props('to'), tab.text()])).toEqual([
       ['/', 'Feed'],
+      ['/chat', 'Chat'],
       ['/settings', 'Settings']
     ])
-    await tabs[1].trigger('click')
+    await tabs[2].trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/settings')
   })
@@ -85,8 +86,8 @@ describe('AppLayout', () => {
     const drawer = wrapper.findComponent(QDrawer)
     expect(drawer.props('mini')).toBe(true)
     const items = drawer.findAll('[data-test="rail-item"]')
-    expect(items.map((item) => item.text())).toEqual(['Feed', 'Settings'])
-    await items[1].trigger('click')
+    expect(items.map((item) => item.text())).toEqual(['Feed', 'Chat', 'Settings'])
+    await items[2].trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/settings')
   })
@@ -100,23 +101,25 @@ describe('AppLayout', () => {
 
   it('names each rail item in a tooltip', async () => {
     const { wrapper } = await mountLayout({ wide: true })
-    wrapper.findAllComponents(QTooltip)[1].vm.show()
-    await vi.waitFor(() => expect(document.body.querySelector('.q-tooltip')?.textContent).toBe('Settings'))
+    wrapper.findComponent(QDrawer).findAllComponents(QTooltip)[1].vm.show()
+    await vi.waitFor(() => expect(document.body.querySelector('.q-tooltip')?.textContent).toBe('Chat'))
   })
 
   it('follows a change of screen width', async () => {
     const { wrapper } = await mountLayout()
-    wrapper.findComponent(AppLayout).vm.$q.screen.gt.sm = true
+    wrapper.findComponent(AppLayout).vm.$q.screen.gt.xs = true
     await flushPromises()
     expect(wrapper.findComponent(QFooter).exists()).toBe(false)
     expect(wrapper.findComponent(QDrawer).exists()).toBe(true)
   })
 
-  it('shows the account name in a menu that opens Settings', async () => {
+  it('shows the account and its node in a menu that opens Settings', async () => {
     const { router, wrapper } = await mountLayout()
     expect(find(wrapper, 'account').attributes('aria-label')).toBe('Account menu')
     const menu = await openMenu(wrapper)
     expect(menu('account-name').textContent).toBe('Alice')
+    expect(menu('account-node').textContent).toBe(new URL(NODE).host)
+    expect(menu('account-header').querySelector('.q-item__section--avatar .q-icon').classList).toContain('mdi-account-circle')
     menu('menu-settings').click()
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/settings')
@@ -130,6 +133,28 @@ describe('AppLayout', () => {
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/login'))
     expect(logout).toHaveBeenCalledTimes(1)
     expect(router.currentRoute.value.query).toEqual({})
+  })
+
+  it("ends this browser's push subscription when logging out", async () => {
+    const subscription = { endpoint: 'https://push.example/sub/1', unsubscribe: vi.fn(async () => true) }
+    vi.stubGlobal('PushManager', function PushManager () {})
+    vi.stubGlobal('Notification', { permission: 'granted' })
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: { getRegistration: async () => ({ pushManager: { getSubscription: async () => subscription } }) }
+    })
+    try {
+      const { router, wrapper } = await mountLayout()
+      const speaker = useSessionStore().speakerId
+      rhizome.state.pushSubscriptions[speaker] = [{ endpoint: subscription.endpoint }]
+      await wrapper.findComponent(AppLayout).vm.logout()
+      expect(router.currentRoute.value.path).toBe('/login')
+      expect(rhizome.state.pushSubscriptions[speaker]).toEqual([])
+      expect(subscription.unsubscribe).toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+      delete navigator.serviceWorker
+    }
   })
 
   it('logs out once when asked twice', async () => {

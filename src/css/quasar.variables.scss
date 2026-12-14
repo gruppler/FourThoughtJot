@@ -19,6 +19,11 @@ $secondary: #78909c;
 $accent: #78909c;
 
 $dark: #1d1d1d;
+
+// The page's textured background, per theme (from Northern Approach). Fixed to
+// the viewport, so sticky bars painted with it line up with the page behind.
+$page-background: url("../assets/page-light.png") fixed 0 0;
+$page-background-dark: url("../assets/page-dark.png") fixed 0 0;
 $dark-shadow-color: #000;
 
 $positive: #21ba45;

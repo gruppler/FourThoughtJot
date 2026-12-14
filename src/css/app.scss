@@ -102,6 +102,10 @@ $type-inks-dark: (
 .q-tooltip.q-tooltip--style {
   background: rgba(0, 0, 0, 0.82);
   color: #fff;
+  // Quasar's 10px is too small to read.
+  font-size: 0.875rem;
+  line-height: 1.35;
+  padding: 6px 10px;
 }
 
 // Composer controls: segmented toggles, fixed control heights, paired columns.
@@ -135,6 +139,11 @@ $type-inks-dark: (
     height: 44px;
     min-height: 44px;
   }
+  // A dense label takes the top 14px, so the value gets the 30px under it.
+  &.q-field--labeled .q-field__native {
+    height: 30px;
+    min-height: 30px;
+  }
 }
 .jot-square44 {
   width: 44px;
@@ -165,3 +174,53 @@ $type-inks-dark: (
   flex-direction: column;
   gap: 16px;
 }
+
+// Text is not selectable, so taps and drags never highlight the interface.
+// What people may want to copy opts back in with `.jot-selectable`, and
+// fields always allow it.
+body {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.jot-selectable,
+.jot-selectable *,
+input,
+textarea,
+[contenteditable="true"] {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+// One scrollbar everywhere: the page's and every scrolling panel's (such as a
+// dialog's list) are the same thin grey bar on a clear track, in both themes.
+html,
+body,
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(127, 127, 127, 0.55) transparent;
+}
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: rgba(127, 127, 127, 0.55);
+}
+
+// The textured page, also used by the sticky bars that sit on it (the feed's
+// filters, the thread's Back bar) so they cover what scrolls under them while
+// matching the page exactly.
+:root {
+  --jot-page-background: #{$page-background};
+}
+.body--dark {
+  --jot-page-background: #{$page-background-dark};
+}
+.q-page-container {
+  background: var(--jot-page-background);
+}
+

@@ -33,12 +33,11 @@
           </div>
         </q-item-section>
         <q-item-section side>
-          <div class="row no-wrap q-gutter-xs">
+          <q-btn-group flat>
             <q-btn
               v-if="item.state === 'failed' && outbox.isCurrent(item)"
               data-test="retry"
               flat
-              round
               dense
               icon="update"
               :aria-label="t('Retry')"
@@ -48,13 +47,12 @@
               v-if="outbox.isCurrent(item)"
               data-test="discard"
               flat
-              round
               dense
               icon="delete"
               :aria-label="t('Discard')"
               @click="confirming = item.clientId"
             />
-          </div>
+          </q-btn-group>
         </q-item-section>
       </q-item>
     </q-list>

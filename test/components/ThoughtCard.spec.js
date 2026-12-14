@@ -9,6 +9,8 @@ import thoughtCardSource from 'src/components/ThoughtCard.vue?raw'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { ruleBody } from '../helpers/css-source.js'
+import { rhizome } from '../msw/handlers.js'
+import { useSessionStore } from 'src/stores/session.js'
 
 installQuasarPlugin()
 
@@ -51,14 +53,14 @@ describe('ThoughtCard', () => {
   it('shows the speaker, time, thought, scores and reply count', () => {
     const wrapper = mountCard()
     expect(find(wrapper, 'speaker').text()).toBe('Alice')
-    expect(find(wrapper, 'time').text()).toBe('· 5 minutes ago')
+    expect(find(wrapper, 'time').text()).toBe('5 minutes ago')
     expect(find(wrapper, 'thought').text()).toBe('The river is rising.')
     expect(label(wrapper, 'verity')).toBe('Verity 70%')
     expect(meter(wrapper, 'verity')).toContain('width: 70%')
     expect(label(wrapper, 'valence')).toBe('Valence +0.25')
     expect(meter(wrapper, 'valence')).toContain('width: 62.5%')
-    expect(find(wrapper, 'replies').text()).toContain('2')
-    expect(label(wrapper, 'replies')).toBe('2 replies')
+    expect(find(wrapper, 'replies').text()).toBe('2')
+    expect(label(wrapper, 'reply')).toBe('Reply · 2 replies')
     expect(find(wrapper, 'remote').exists()).toBe(false)
   })
 
@@ -67,7 +69,7 @@ describe('ThoughtCard', () => {
     expect(find(mountCard({ username: undefined, speaker_id: 'spk-short' }), 'speaker').text()).toBe('spk-short')
     const long = mountCard({ username: '', speaker_id: 'speaker-0123456789abcdef' })
     expect(find(long, 'speaker').text()).toBe('speaker-01…')
-    expect(find(long, 'speaker').attributes('title')).toBe('speaker-0123456789abcdef')
+    expect(find(long, 'speaker').attributes('title')).toBe('Show thoughts by speaker-01… · speaker-0123456789abcdef')
     expect(find(mountCard({ username: undefined, speaker_id: undefined }), 'speaker').text()).toBe('')
   })
 
@@ -77,9 +79,9 @@ describe('ThoughtCard', () => {
     expect(meter(negative, 'valence')).toContain('width: 25%')
     expect(label(mountCard({ valence: 0 }), 'valence')).toBe('Valence 0.00')
     const none = mountCard({ reply_count: undefined })
-    expect(find(none, 'replies').text()).toContain('0')
-    expect(label(none, 'replies')).toBe('0 replies')
-    expect(label(mountCard({ reply_count: 1 }), 'replies')).toBe('1 reply')
+    expect(find(none, 'replies').exists()).toBe(false)
+    expect(label(none, 'reply')).toBe('Reply · 0 replies')
+    expect(label(mountCard({ reply_count: 1 }), 'reply')).toBe('Reply · 1 reply')
   })
 
   it('shows a dash for missing scores', () => {
@@ -102,6 +104,7 @@ describe('ThoughtCard', () => {
     expect(badge.find(`.${ICONS[type]}`).exists()).toBe(true)
     expect(badge.classes()).toEqual(expect.arrayContaining([`bg-${type}`, `text-on-${type}`]))
     expect(wrapper.find('.thought-card').classes()).toContain(`thought-card--${type}`)
+    expect(find(wrapper, 'replies').classes()).toEqual(expect.arrayContaining([`bg-${type}`, `text-on-${type}`]))
     expect(find(wrapper, 'verity').find('.score-meter__fill').classes()).toContain(`bg-${type}`)
     expect(find(wrapper, 'valence').find('.score-meter__fill').classes()).toContain(`bg-${type}`)
   })
@@ -112,15 +115,34 @@ describe('ThoughtCard', () => {
     expect(badge.find('.q-avatar__content').attributes('style')).toContain('font-size: 18px')
   })
 
-  it('draws the footer icons at 20px, with Reply and Vote buttons to match', () => {
+  it('draws the tier icon at 18px, with larger Reply and Vote buttons grouped with More', () => {
     const wrapper = mountCard()
-    for (const name of ['domain', 'tier']) expect(find(wrapper, name).attributes('style')).toContain('font-size: 20px')
-    expect(find(wrapper, 'replies').find('.q-icon').attributes('style')).toContain('font-size: 20px')
+    expect(find(wrapper, 'tier').attributes('style')).toContain('font-size: 18px')
     for (const name of ['reply', 'vote']) {
       const button = find(wrapper, name)
-      expect(button.attributes('style')).toContain('font-size: 12px')
-      expect(button.classes()).toEqual(expect.arrayContaining(['q-btn--round', 'q-btn--dense']))
+      expect(button.attributes('style')).toContain('font-size: 14px')
+      expect(button.classes()).toContain('q-btn--dense')
     }
+    const group = wrapper.find('.q-btn-group')
+    expect(['reply', 'vote', 'more'].map((name) => group.find(`[data-test="${name}"]`).exists())).toEqual([true, true, true])
+  })
+
+  it('keeps the footer on one line, each count a badge on its button', async () => {
+    const { useVoteSummariesStore } = await import('src/stores/vote-summaries.js')
+    useVoteSummariesStore().put(ENTRY, { original: null, aggregate: { verity: 0.4, valence: 0, count: 3 }, iris: null })
+    const wrapper = mountCard()
+    expect(wrapper.find('.thought-card__footer').classes()).toContain('no-wrap')
+    expect(wrapper.find('.thought-card__actions').classes()).toContain('no-wrap')
+    for (const [button, badge] of [['reply', 'replies'], ['vote', 'votes']]) {
+      const el = find(find(wrapper, button), badge)
+      expect(el.classes()).toEqual(expect.arrayContaining(['q-badge', 'q-badge--floating', 'q-badge--rounded']))
+    }
+  })
+
+  it('gives the meters the space left, at a width every card shares', () => {
+    const meters = ruleBody(thoughtCardSource, /\.thought-card__meters/)
+    expect(meters).toMatch(/flex: 1 1 0/)
+    expect(meters).toMatch(/min-width: 0/)
   })
 
   it('rings keyboard focus in the card\'s own type ink', () => {
@@ -145,10 +167,12 @@ describe('ThoughtCard', () => {
     expect(find(wrapper, 'verity').find('.score-meter__fill').classes()).toContain('bg-secondary')
   })
 
-  it('shows no verity for questions', () => {
+  it('stripes a question\'s verity track, which has no score', () => {
     const wrapper = mountCard({ type: 'question' })
-    expect(label(wrapper, 'verity')).toBe('Verity —')
+    expect(label(wrapper, 'verity')).toBe('Questions have no verity')
     expect(meter(wrapper, 'verity')).toContain('width: 0%')
+    expect(wrapper.find('[data-test="verity"] .score-meter__track').classes()).toContain('score-meter__track--striped')
+    expect(wrapper.find('[data-test="valence"] .score-meter__track').classes()).not.toContain('score-meter__track--striped')
   })
 
   it.each([
@@ -163,6 +187,23 @@ describe('ThoughtCard', () => {
 
   it('shows an unknown tier by its raw value', () => {
     expect(label(mountCard({ tier: 'cosmic' }), 'tier')).toBe('Tier: cosmic')
+  })
+
+  it('names the domain after the speaker and puts the time, then the tier in the corner, at the right, leaving the footer to meters and actions', () => {
+    const wrapper = mountCard({ domain: 'health', remote: true, peer_id: 'peer-1' })
+    const header = wrapper.find('.thought-card__header')
+    const order = header.findAll('[data-test]').map((el) => el.attributes('data-test'))
+    expect(order).toEqual(['type', 'speaker', 'domain', 'remote', 'time', 'tier'])
+    expect(find(wrapper, 'domain').text()).toBe('· Health')
+    expect(wrapper.find('.thought-card__footer [data-test="domain"]').exists()).toBe(false)
+    expect(wrapper.find('.thought-card__footer [data-test="tier"]').exists()).toBe(false)
+  })
+
+  it('labels the meters with icons for verity and valence', () => {
+    const wrapper = mountCard()
+    expect(find(wrapper, 'verity').find('.q-icon').classes()).toContain('mdi-check-decagram-outline')
+    expect(find(wrapper, 'valence').find('.q-icon').classes()).toContain('mdi-plus-minus-variant')
+    expect(wrapper.find('.thought-card__footer').text()).not.toMatch(/\bV\b/)
   })
 
   it('shows the domain, or the raw value when unknown', () => {
@@ -182,14 +223,13 @@ describe('ThoughtCard', () => {
 
   it.each([
     ['type', 'Statement'],
-    ['time', ENTRY.timestamp],
+    ['time', new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeStyle: 'short' }).format(new Date(ENTRY.timestamp))],
     ['domain', 'Domain: General'],
     ['tier', 'Tier: Local'],
     ['verity', 'Verity 70%'],
     ['valence', 'Valence +0.25'],
-    ['replies', '2 replies'],
-    ['reply', 'Reply'],
-    ['vote', 'Vote']
+    ['reply', 'Reply · 2 replies'],
+    ['vote', 'Vote · 0 votes']
   ])('explains the %s in a tooltip', async (name, text) => {
     const wrapper = mount(ThoughtCard, { props: { entry: ENTRY }, attachTo: document.body, global: { plugins: plugins() } })
     expect(await tooltip(find(wrapper, name))).toBe(text)
@@ -206,8 +246,12 @@ describe('ThoughtCard', () => {
 
   it('names the icon-only buttons', () => {
     const wrapper = mountCard()
-    expect(find(wrapper, 'reply').attributes('aria-label')).toBe('Reply')
-    expect(find(wrapper, 'vote').attributes('aria-label')).toBe('Vote')
+    expect(find(wrapper, 'reply').attributes('aria-label')).toBe('Reply · 2 replies')
+    expect(find(wrapper, 'vote').attributes('aria-label')).toBe('Vote · 0 votes')
+  })
+
+  it('lets the thought text be selected for copying', () => {
+    expect(find(mountCard(), 'thought').classes()).toContain('jot-selectable')
   })
 
   it('disables Reply on request', () => {
@@ -246,3 +290,239 @@ describe('ThoughtCard', () => {
     })
   })
 })
+
+describe('ThoughtCard votes', () => {
+  const SUMMARY = { original: { verity: 0.7, valence: 0.25 }, aggregate: { verity: 0.4, valence: -0.5, count: 3 }, iris: null }
+
+  it('shows no badge before the summary or without votes', async () => {
+    const { useVoteSummariesStore } = await import('src/stores/vote-summaries.js')
+    const wrapper = mountCard()
+    expect(find(wrapper, 'votes').exists()).toBe(false)
+    expect(label(wrapper, 'vote')).toBe('Vote · 0 votes')
+    useVoteSummariesStore().put(ENTRY, { ...SUMMARY, aggregate: null })
+    await wrapper.vm.$nextTick()
+    expect(find(wrapper, 'votes').exists()).toBe(false)
+    expect(find(wrapper, 'verity').find('[data-test="mark"]').exists()).toBe(false)
+  })
+
+  async function votesRequests () {
+    const { server } = await import('../msw/server.js')
+    const seen = []
+    server.events.on('request:start', ({ request }) => {
+      const url = new URL(request.url)
+      if (url.pathname === '/api/fourthought/votes') seen.push(url.searchParams.get('id'))
+    })
+    return seen
+  }
+
+  it('asks for its summary once it comes into view', async () => {
+    let fire
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor (callback) { fire = (isIntersecting) => callback([{ isIntersecting }]) }
+      observe () {}
+      disconnect () {}
+    })
+    const seen = await votesRequests()
+    mountCard()
+    fire(false)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(seen).toEqual([])
+    fire(true)
+    await vi.waitFor(() => expect(seen).toEqual(['1']))
+    vi.unstubAllGlobals()
+  })
+
+  it('asks at once without IntersectionObserver', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined)
+    const seen = await votesRequests()
+    mountCard()
+    await vi.waitFor(() => expect(seen).toEqual(['1']))
+    vi.unstubAllGlobals()
+  })
+
+  it('shows the count, the average in a tooltip, and ticks the meters at the average', async () => {
+    const { useVoteSummariesStore } = await import('src/stores/vote-summaries.js')
+    useVoteSummariesStore().put(ENTRY, SUMMARY)
+    const wrapper = mountCard()
+    expect(find(wrapper, 'votes').text()).toBe('3')
+    // Rhizome's average of the three votes; the original's 70% and +0.25 are not in it.
+    expect(label(wrapper, 'vote')).toBe('Vote · 3 votes · Average: Verity 40%, Valence -0.50')
+    expect(find(wrapper, 'verity').find('[data-test="mark"]').attributes('style')).toContain('left: 40%')
+    expect(find(wrapper, 'valence').find('[data-test="mark"]').attributes('style')).toContain('left: 25%')
+    expect(label(wrapper, 'verity')).toBe('Verity 70% · Average 40%')
+    expect(label(wrapper, 'valence')).toBe('Valence +0.25 · Average -0.50')
+  })
+
+  it('leaves verity out of a question\'s votes', async () => {
+    const { useVoteSummariesStore } = await import('src/stores/vote-summaries.js')
+    const entry = { ...ENTRY, type: 'question' }
+    useVoteSummariesStore().put(entry, SUMMARY)
+    const wrapper = mountCard({ type: 'question' })
+    expect(label(wrapper, 'vote')).toBe('Vote · 3 votes · Average: Valence -0.50')
+    expect(find(wrapper, 'verity').find('[data-test="mark"]').exists()).toBe(false)
+  })
+})
+
+describe('ThoughtCard more actions', () => {
+  async function openMore (wrapper) {
+    await wrapper.find('[data-test="more"]').trigger('click')
+    await vi.waitFor(() => expect(document.body.querySelector('[data-test="reference"]')).not.toBeNull())
+  }
+
+  it('cites the thought in the compose draft and opens it, keeping the feed\'s filters', async () => {
+    const { memoryRouter } = await import('../helpers/app.js')
+    const { useComposerStore } = await import('src/stores/composer.js')
+    const Stub = { render: () => null }
+    const router = memoryRouter([{ path: '/', component: Stub }, { path: '/compose', component: Stub }])
+    await router.push('/?type=question')
+    const wrapper = mount(ThoughtCard, { props: { entry: ENTRY }, attachTo: document.body, global: { plugins: plugins(router) } })
+    await openMore(wrapper)
+    document.body.querySelector('[data-test="reference"]').click()
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/?type=question#compose'))
+    expect(useComposerStore().draft.references).toEqual([{ id: 1, preview: 'The river is rising.', type: ENTRY.type }])
+    wrapper.unmount()
+  })
+
+  it('offers Request feedback for a shared thought, not a private one', async () => {
+    const { rhizome } = await import('../msw/handlers.js')
+    const { useSessionStore } = await import('src/stores/session.js')
+    rhizome.signIn('alice')
+    await useSessionStore().init()
+    const shared = mount(ThoughtCard, { props: { entry: ENTRY }, attachTo: document.body, global: { plugins: plugins() } })
+    await openMore(shared)
+    expect(document.body.querySelector('[data-test="request-feedback-open"]')).not.toBeNull()
+    document.body.querySelector('[data-test="request-feedback-open"]').click()
+    await vi.waitFor(() => expect(document.body.querySelector('[data-test="request-feedback"]')).not.toBeNull())
+    shared.unmount()
+    await vi.waitFor(() => expect(document.body.querySelector('[data-test="reference"]')).toBeNull())
+    const secret = mount(ThoughtCard, { props: { entry: { ...ENTRY, tier: 'private' } }, attachTo: document.body, global: { plugins: plugins() } })
+    await openMore(secret)
+    expect(document.body.querySelector('[data-test="request-feedback-open"]')).toBeNull()
+    secret.unmount()
+  })
+})
+
+describe('ThoughtCard references', () => {
+  it('lists the cited thoughts above its text, in their type colours, each opening its own', async () => {
+    const wrapper = mountCard({}, { references: [{ id: 7, entry: { id: 7, type: 'question', thought: 'Why?', username: 'Ada' } }, { id: 8, unavailable: true }] })
+    const html = wrapper.html()
+    expect(html.indexOf('data-test="references"')).toBeLessThan(html.indexOf('data-test="thought"'))
+    const strip = wrapper.find('[data-test="reference"]')
+    expect(strip.text()).toBe('Why?')
+    expect(strip.attributes('style')).toContain('border-left-color')
+    expect(wrapper.find('[data-test="reference-unavailable"]').text()).toBe('Reference unavailable')
+    await strip.find('[data-test="reference-open"]').trigger('click')
+    expect(wrapper.emitted('open-reference')).toEqual([[7]])
+    expect(wrapper.emitted('open')).toBeUndefined()
+  })
+
+  it('unfolds a cited thought in place, whole, and folds it again', async () => {
+    const thought = 'A long cited thought that would not fit on one line.\nWith a second line.'
+    const wrapper = mountCard({}, { references: [{ id: 7, entry: { id: 7, type: 'question', thought, username: 'Ada', verity: 0.5, valence: 0.2, timestamp: '2026-12-01T10:00:00Z' } }] })
+    const strip = () => wrapper.find('[data-test="reference"]')
+    expect(strip().attributes('aria-expanded')).toBe('false')
+    expect(strip().find('.thought-strip__text--one').exists()).toBe(true)
+    await strip().trigger('click')
+    expect(strip().attributes('aria-expanded')).toBe('true')
+    expect(strip().find('.thought-strip__text--full').exists()).toBe(true)
+    expect(strip().text()).toContain('Ada · Question')
+    expect(strip().find('[data-test="reference-verity"]').classes()).toContain('score-meter')
+    expect(strip().find('[data-test="reference-verity"] .score-meter__track--striped').exists()).toBe(true)
+    expect(strip().find('[data-test="reference-valence"]').exists()).toBe(true)
+    expect(strip().find('[data-test="reference-time"]').text()).not.toBe('')
+    expect(wrapper.emitted('open-reference')).toBeUndefined()
+    expect(wrapper.emitted('open')).toBeUndefined()
+    await strip().trigger('keydown', { key: 'Enter' })
+    expect(strip().attributes('aria-expanded')).toBe('false')
+  })
+})
+
+describe('ThoughtCard mentions', () => {
+  it('shows a Discord mention by the name its author staked under, or as an unknown user', async () => {
+    const { useFeedStore } = await import('src/stores/feed.js')
+    useFeedStore().byId = { 9: { id: 9, user_id: '951209158441570317', username: 'Ada', thought: 'x' } }
+    const wrapper = mountCard({ thought: 'Goals with <@951209158441570317> and <@317834161497047040>.' })
+    expect(find(wrapper, 'thought').text()).toBe('Goals with @Ada and @user.')
+    const mentions = wrapper.findAll('[data-test="mention"]')
+    expect(mentions.map((m) => m.classes().includes('thought-card__mention--unknown'))).toEqual([false, true])
+  })
+})
+
+describe('ThoughtCard unavailable references', () => {
+  it('unfolds to say why, below it, and folds again', async () => {
+    const wrapper = mountCard({}, { references: [{ id: 12, unavailable: true }] })
+    const strip = wrapper.find('[data-test="reference-unavailable"]')
+    expect(strip.attributes('role')).toBe('button')
+    expect(strip.attributes('aria-expanded')).toBe('false')
+    expect(strip.find('[data-test="reference-why"]').exists()).toBe(false)
+    await strip.trigger('click')
+    expect(strip.attributes('aria-expanded')).toBe('true')
+    expect(strip.find('[data-test="reference-why"]').text()).toBe('Thought #12 is on this node but cannot be shown: it may be private or removed.')
+    expect(strip.find('[data-test="reference-meta"]').exists()).toBe(false)
+    expect(wrapper.emitted('open')).toBeUndefined()
+    await strip.trigger('keydown', { key: 'Enter' })
+    expect(strip.find('[data-test="reference-why"]').exists()).toBe(false)
+  })
+
+  it('explains a thought from another node that no peer could supply, with the node\'s answer', async () => {
+    const wrapper = mountCard({}, { references: [] })
+    const text = wrapper.vm.whyUnavailable({ id: 'fourthought:stake:e72ee56d-bc77-5b1d:53044', reason: 'referenced thought unavailable' })
+    expect(text).toContain('#53044')
+    expect(text).toContain('another node (ledger e72ee56d…)')
+    expect(text).toContain('“referenced thought unavailable”')
+  })
+
+  it('explains a thought on this node it may not show', () => {
+    const wrapper = mountCard({}, { references: [] })
+    expect(wrapper.vm.whyUnavailable({ id: 12 })).toBe('Thought #12 is on this node but cannot be shown: it may be private or removed.')
+  })
+
+  it('marks the strip with the unavailable icon', () => {
+    const wrapper = mountCard({}, { references: [{ id: 12, unavailable: true }] })
+    expect(wrapper.findComponent({ name: 'ThoughtStrip' }).props('icon')).toBe('mdi-link-variant-off')
+  })
+})
+
+describe('ThoughtCard speaker mentions', () => {
+  const mentions = [
+    { node_id: 'rhizome:home', speaker_id: 'spk-bob', name: 'Bob' },
+    { node_id: 'peer-1', speaker_id: 'src-carol', name: 'Carol' }
+  ]
+
+  it("links a speaker of this node to their thoughts and names one on a peer", async () => {
+    rhizome.signIn('alice')
+    await useSessionStore().init()
+    const { memoryRouter } = await import('../helpers/app.js')
+    const router = memoryRouter([{ path: '/', component: { render: () => null } }])
+    await router.push('/')
+    const wrapper = mount(ThoughtCard, {
+      props: { entry: { ...ENTRY, thought: 'Ask @Bob and @Carol, not @Dan.', mentions } },
+      attachTo: document.body,
+      global: { plugins: plugins(router) }
+    })
+    await vi.waitFor(() => expect(wrapper.find('a[data-test="mention"]').exists()).toBe(true))
+    const found = wrapper.findAll('[data-test="mention"]')
+    expect(found.map((m) => m.text())).toEqual(['@Bob', '@Carol'])
+    expect(found[0].attributes('href')).toContain('speaker=spk-bob')
+    expect(found[0].attributes('href')).toContain('name=Bob')
+    expect(found[1].element.tagName).toBe('SPAN')
+    expect(await tooltip(found[1])).toBe('Carol, a speaker on another node')
+    expect(find(wrapper, 'thought').text()).toBe('Ask @Bob and @Carol, not @Dan.')
+  })
+})
+
+describe('ThoughtCard open forms', () => {
+  it("shows Reply or Vote in the thought's type colour while its form is open", async () => {
+    const wrapper = mountCard({ type: 'prediction' }, { active: 'reply' })
+    expect(find(wrapper, 'reply').classes()).toContain('text-prediction-ink')
+    expect(find(wrapper, 'reply').attributes('aria-expanded')).toBe('true')
+    expect(find(wrapper, 'vote').classes()).not.toContain('text-prediction-ink')
+    await wrapper.setProps({ active: 'vote' })
+    expect(find(wrapper, 'vote').classes()).toContain('text-prediction-ink')
+    expect(find(wrapper, 'reply').classes()).not.toContain('text-prediction-ink')
+    await wrapper.setProps({ active: null })
+    expect(find(wrapper, 'vote').attributes('aria-expanded')).toBe('false')
+    expect(find(wrapper, 'vote').classes()).not.toContain('text-prediction-ink')
+  })
+})
+

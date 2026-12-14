@@ -218,3 +218,32 @@ describe('SettingsPage', () => {
     expect(wrapper.find('[data-test="notice"]').text()).toBe('Logged out on this device only')
   })
 })
+
+describe('SettingsPage private content', () => {
+  const alice = () => rhizome.state.accounts.find((a) => a.account.login_name === 'alice')
+
+  it('lets an account with outside models allow them to process private content', async () => {
+    const { wrapper } = await mountSettings()
+    const toggle = wrapper.findComponent('[data-test="allow-external"]')
+    expect(toggle.props('modelValue')).toBe(false)
+    expect(wrapper.find('[data-test="privacy-card"]').text()).toContain('Private thoughts are never broadcast in either setting.')
+    toggle.vm.$emit('update:modelValue', true)
+    await vi.waitFor(() => expect(wrapper.find('[data-test="privacy-message"]').text()).toBe('Saved.'))
+    expect(alice().allowExternal).toBe(true)
+    expect(useSessionStore().privateProcessing).toEqual({ eligible: true, allow_external: true })
+  })
+
+  it('is hidden from an account without outside models', async () => {
+    Object.assign(alice().access, { use_paid_models: false, use_subscription_models: false })
+    const { wrapper } = await mountSettings()
+    expect(wrapper.find('[data-test="privacy-card"]').exists()).toBe(false)
+  })
+
+  it('shows the node\'s refusal and keeps the setting', async () => {
+    const { wrapper } = await mountSettings()
+    alice().access.use_paid_models = false
+    wrapper.findComponent('[data-test="allow-external"]').vm.$emit('update:modelValue', true)
+    await vi.waitFor(() => expect(wrapper.find('[data-test="privacy-message"]').text()).toBe('Third-party model access is not enabled for this account'))
+    expect(useSessionStore().privateProcessing.allow_external).toBe(false)
+  })
+})
