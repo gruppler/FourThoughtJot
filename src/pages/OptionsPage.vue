@@ -13,7 +13,7 @@
           autocomplete="url"
           outlined
         />
-        <div v-if="nodeError" data-test="node-error" class="text-negative" role="alert">
+        <div v-if="nodeError" data-test="node-error" class="text-negative jot-selectable" role="alert">
           {{ nodeError }}
         </div>
         <q-btn
@@ -47,7 +47,7 @@
         <template v-if="session.status === 'authenticated'">
           <div data-test="account">
             <div class="text-body1">{{ session.displayName }}</div>
-            <div class="text-caption text-grey">{{ t("Node") }}: {{ session.nodeUrl }}</div>
+            <div class="text-caption text-grey">{{ t("Node") }}: <span class="jot-selectable">{{ session.nodeUrl }}</span></div>
           </div>
           <q-btn
             data-test="logout"
@@ -69,6 +69,26 @@
         <defaults-selects />
       </q-card-section>
     </q-card>
+
+    <q-card v-if="hasPanel" flat bordered data-test="open-in-card">
+      <q-card-section class="jot-stack">
+        <div class="text-subtitle1">{{ t("Open Jot in") }}</div>
+        <q-btn-toggle
+          data-test="open-in"
+          class="jot-segmented self-start"
+          :model-value="settings.openIn"
+          :options="[
+            { label: t('Side panel'), value: 'panel' },
+            { label: t('New tab'), value: 'tab' },
+          ]"
+          toggle-color="primary"
+          toggle-text-color="on-primary"
+          unelevated
+          no-caps
+          @update:model-value="(value) => settings.setOpenIn(value)"
+        />
+      </q-card-section>
+    </q-card>
   </div>
 </template>
 
@@ -81,6 +101,8 @@ import { normalizeNodeUrl } from "src/services/rhizome/node-url.js";
 import { requestNodePermission } from "src/services/rhizome/node-permission.js";
 import LoginForm from "components/LoginForm.vue";
 import DefaultsSelects from "components/DefaultsSelects.vue";
+import { useSettingsStore } from "stores/settings";
+import { sidePanel } from "src/services/side-panel.js";
 
 const ACCESS_KINDS = new Set(["origin", "permission"]);
 
@@ -98,6 +120,10 @@ export default defineComponent({
   name: "OptionsPage",
   components: { LoginForm, DefaultsSelects },
   setup() {
+    // Where the popup's Open Jot opens the app, where the browser has a side panel.
+    const settings = useSettingsStore();
+    settings.load();
+    const hasPanel = Boolean(sidePanel(webext()));
     const { t } = useI18n();
     const session = useSessionStore();
 
@@ -189,6 +215,8 @@ export default defineComponent({
     };
 
     return {
+      settings,
+      hasPanel,
       t,
       session,
       input,

@@ -21,7 +21,10 @@
       "scripting",
       "declarativeNetRequestWithHostAccess"
     ],
-    "optional_host_permissions": ["https://*/*", "http://*/*"],
+    "optional_host_permissions": [
+      "https://*/*",
+      "http://*/*"
+    ],
     "content_security_policy": {
       "extension_pages": "script-src 'self'; object-src 'self';"
     }
@@ -29,16 +32,33 @@
   "chrome": {
     "background": {
       "service_worker": "background.js"
-    }
+    },
+    "side_panel": {
+      "default_path": "www/index.html#/"
+    },
+    "permissions": [
+      "sidePanel"
+    ]
   },
   "firefox": {
     "background": {
-      "scripts": ["background.js"]
+      "scripts": [
+        "background.js"
+      ]
     },
     "browser_specific_settings": {
       "gecko": {
         "id": "jot@fourthought.invalid"
       }
+    },
+    "sidebar_action": {
+      "default_title": "FourThought Jot",
+      "default_panel": "www/index.html#/",
+      "default_icon": {
+        "16": "icons/icon-16x16.png",
+        "48": "icons/icon-48x48.png"
+      },
+      "open_at_install": false
     }
   }
 }

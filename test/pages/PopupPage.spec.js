@@ -163,10 +163,12 @@ describe('PopupPage', () => {
     expect(find(wrapper, 'page-link').exists()).toBe(false)
   })
 
-  it('opens the composer on the home node from an icon button', async () => {
+  // The home node is a Rhizome server, not a Jot host: the extension's own
+  // app page is the Jot that is always there.
+  it("opens the extension's own feed, composing, from an icon button", async () => {
     const wrapper = await mountPopup()
     const link = find(wrapper, 'open-jot')
-    expect(link.attributes('href')).toBe(`${NODE}/compose`)
+    expect(link.attributes('href')).toBe('chrome-extension://fake-extension-id/www/index.html#/#compose')
     expect(link.attributes('target')).toBe('_blank')
     expect(link.attributes('rel')).toBe('noopener')
     expect(link.attributes('aria-label')).toBe('Open Jot')
@@ -174,6 +176,50 @@ describe('PopupPage', () => {
     expect(wrapper.findAllComponents(QBtn).find((b) => b.attributes('data-test') === 'open-jot').props('icon')).toBe('open_external')
     expect(ICONS.open_external).toBe('mdi-open-in-new')
     expect(await tooltip(link)).toBe('Open Jot')
+  })
+
+  describe('with a side panel', () => {
+    function withPanel ({ fails = false } = {}) {
+      fake.windows = { getCurrent: vi.fn(async () => ({ id: 3 })) }
+      fake.sidePanel = {
+        setOptions: vi.fn(async () => {}),
+        open: vi.fn(async () => { if (fails) throw new Error('no gesture') })
+      }
+      vi.spyOn(window, 'close').mockImplementation(() => {})
+    }
+
+    it('opens Jot, composing, in the side panel and closes the popup', async () => {
+      withPanel()
+      const wrapper = await mountPopup()
+      expect(fake.sidePanel.setOptions).toHaveBeenCalledWith({ path: 'www/index.html#/#compose', enabled: true })
+      const link = find(wrapper, 'open-jot')
+      expect(link.attributes('aria-label')).toBe('Open Jot in the side panel')
+      await link.trigger('click')
+      await flushPromises()
+      expect(fake.sidePanel.open).toHaveBeenCalledWith({ windowId: 3 })
+      expect(fake.tabs.create).not.toHaveBeenCalled()
+      expect(window.close).toHaveBeenCalled()
+    })
+
+    it('opens a tab when the panel will not open', async () => {
+      withPanel({ fails: true })
+      const wrapper = await mountPopup()
+      await find(wrapper, 'open-jot').trigger('click')
+      await flushPromises()
+      expect(fake.tabs.create).toHaveBeenCalledWith({ url: 'chrome-extension://fake-extension-id/www/index.html#/#compose' })
+      expect(window.close).toHaveBeenCalled()
+    })
+
+    it('follows the link to a tab when the user chose tabs in Options', async () => {
+      withPanel()
+      fake.state.storage[KEYS.settings] = { openIn: 'tab' }
+      const wrapper = await mountPopup()
+      const link = find(wrapper, 'open-jot')
+      expect(link.attributes('aria-label')).toBe('Open Jot')
+      await link.trigger('click')
+      await flushPromises()
+      expect(fake.sidePanel.open).not.toHaveBeenCalled()
+    })
   })
 
   // The primary colour follows the selected type (useTypeTheme).
@@ -203,8 +249,7 @@ describe('PopupPage', () => {
     expect(router.currentRoute.value.fullPath).toBe('/popup')
   })
 
-  it('has no Open Jot link without a home node', async () => {
-    delete fake.state.storage[KEYS.nodeUrl]
+  it('has no Open Jot link while logged out', async () => {
     const wrapper = await mountPopup({ login: null })
     expect(find(wrapper, 'open-jot').exists()).toBe(false)
   })

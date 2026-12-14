@@ -384,4 +384,24 @@ describe('OptionsPage', () => {
     expect(settings.defaultTier).toBe('private')
     expect(settings.defaultDomain).toBe('art')
   })
+
+  describe('Open Jot in', () => {
+    it('is not offered where the browser has no side panel', async () => {
+      const wrapper = await mountOptions()
+      expect(find(wrapper, 'open-in-card').exists()).toBe(false)
+    })
+
+    it('chooses between the side panel and a new tab, and remembers it', async () => {
+      fake.sidePanel = { open: vi.fn(), setOptions: vi.fn() }
+      const wrapper = await mountOptions()
+      const card = find(wrapper, 'open-in-card')
+      expect(card.find('.text-subtitle1').text()).toBe('Open Jot in')
+      const buttons = card.findAll('button')
+      expect(buttons.map((b) => b.text())).toEqual(['Side panel', 'New tab'])
+      await buttons[1].trigger('click')
+      await flushPromises()
+      expect(useSettingsStore().openIn).toBe('tab')
+      expect(fake.state.storage[KEYS.settings]).toMatchObject({ openIn: 'tab' })
+    })
+  })
 })

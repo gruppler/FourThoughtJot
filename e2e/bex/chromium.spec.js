@@ -99,7 +99,14 @@ test('sets the node, logs in, stakes the selected text and logs out', async ({ c
     await expect(byTest(popup, 'thought')).toHaveValue(text)
     await expect(byTest(popup, 'context')).toHaveCount(0)
     await expect(byTest(popup, 'page-link')).toBeVisible()
-    await byTest(popup, 'stake').click()
+    // Iris review is on by default and needs a model key the test node lacks:
+    // "Stake directly" from the stake menu stakes without it.
+    if (await byTest(popup, 'stake-mode').count()) {
+      await byTest(popup, 'stake-mode').click()
+      await byTest(popup, 'stake-mode-switch').click()
+    } else {
+      await byTest(popup, 'stake').click()
+    }
     await expect(byTest(popup, 'success')).toBeVisible()
 
     const api = await request.newContext({ baseURL: nodeUrl })

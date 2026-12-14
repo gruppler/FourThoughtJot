@@ -17,19 +17,20 @@
         <q-tooltip class="popup-page__url" max-width="340px">{{ pageLink }}</q-tooltip>
       </q-btn>
       <q-btn
-        v-if="session.nodeUrl"
+        v-if="session.status !== 'anonymous'"
         data-test="open-jot"
         flat
         round
         dense
         color="primary"
         icon="open_external"
-        :href="`${session.nodeUrl}/compose`"
+        :href="feedUrl"
         target="_blank"
         rel="noopener"
-        :aria-label="t('Open Jot')"
+        :aria-label="openTip"
+        @click="openJot"
       >
-        <q-tooltip>{{ t("Open Jot") }}</q-tooltip>
+        <q-tooltip>{{ openTip }}</q-tooltip>
       </q-btn>
     </q-card-section>
 
@@ -58,6 +59,8 @@ import { useSessionStore } from "stores/session";
 import { KEYS, getKV } from "src/persistence/index.js";
 import { appendWebUrl, isWebUrl } from "src/composables/compose-dialog.js";
 import ThoughtComposer from "components/ThoughtComposer.vue";
+import { useSettingsStore } from "stores/settings";
+import { sidePanel } from "src/services/side-panel.js";
 
 const CLOSE_MS = 1500;
 
@@ -123,8 +126,39 @@ export default defineComponent({
 
     const openOptions = () => webext().runtime.openOptionsPage();
     const addPageLink = () => appendWebUrl(composer, pageLink.value);
+    // The extension's own app, on the feed, composing. The home node is a
+    // Rhizome server and serves no Jot pages.
+    const COMPOSE_PATH = "www/index.html#/#compose";
+    const feedUrl = webext().runtime.getURL(COMPOSE_PATH);
+    // In the browser's side panel where it has one and the user has not chosen a tab.
+    const settings = useSettingsStore();
+    const panel = sidePanel(webext());
+    const inPanel = computed(() => Boolean(panel) && settings.openIn === "panel");
+    const openTip = computed(() => (inPanel.value ? t("Open Jot in the side panel") : t("Open Jot")));
+    onMounted(async () => {
+      await settings.load();
+      if (inPanel.value) panel.prepare(COMPOSE_PATH);
+    });
 
-    return { t, session, composer, pageLink, linked, success, staked, queued, openOptions, addPageLink };
+    /**
+     * Saves the draft for the app to read, then opens the side panel; its
+     * link opens a tab where there is no panel, or when opening one fails.
+     */
+    function openJot(event) {
+      composer.flush();
+      if (!inPanel.value) return;
+      event.preventDefault();
+      // Called at once: the browser opens a panel only during the click.
+      panel.open().then(
+        () => window.close(),
+        () => {
+          webext().tabs?.create?.({ url: feedUrl });
+          window.close();
+        }
+      );
+    }
+
+    return { t, session, composer, pageLink, linked, success, staked, queued, openOptions, addPageLink, feedUrl, openTip, openJot };
   },
 });
 </script>

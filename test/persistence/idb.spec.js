@@ -108,4 +108,22 @@ describe('idbKV', () => {
     expect(blocked).not.toHaveBeenCalled()
     await expect(kv.get('draft')).rejects.toMatchObject({ name: 'VersionError' })
   })
+
+  it("tells other tabs' watchers a key changed, until stopped", async () => {
+    const name = uniqueName()
+    const writer = idbKV(name)
+    const seen = []
+    const stop = idbKV(name).watch('draft', (value) => seen.push(value))
+    const other = idbKV(uniqueName()).watch('draft', () => seen.push('other database'))
+    await writer.set('draft', { thought: 'a' })
+    await writer.set('settings', { a: 1 })
+    await writer.remove('draft')
+    await vi.waitFor(() => expect(seen).toEqual([{ thought: 'a' }, undefined]))
+    stop()
+    other()
+    await writer.set('draft', { thought: 'b' })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(seen).toHaveLength(2)
+  })
 })
+

@@ -39,4 +39,18 @@ describe('webextKV', () => {
     await webextKV().set('outbox', [])
     expect(fake.state.storage.outbox).toEqual([])
   })
+
+  it('watches a key changed by any page, until stopped', async () => {
+    installWebExt()
+    const kv = webextKV()
+    const seen = []
+    const stop = kv.watch('draft', (value) => seen.push(value))
+    await kv.set('draft', { thought: 'a' })
+    await kv.set('settings', { a: 1 })
+    await kv.remove('draft')
+    stop()
+    await kv.set('draft', { thought: 'b' })
+    expect(seen).toEqual([{ thought: 'a' }, undefined])
+  })
 })
+

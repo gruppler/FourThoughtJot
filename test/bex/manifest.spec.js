@@ -3,13 +3,20 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 const manifest = JSON.parse(readFileSync(resolve(process.cwd(), 'src-bex/manifest.json'), 'utf-8'))
-const target = (name) => ({ ...manifest.all, ...manifest[name] })
+// As Quasar merges them (webpack-merge): a target's arrays add to the shared ones.
+const target = (name) => ({
+  ...manifest.all,
+  ...manifest[name],
+  permissions: [...manifest.all.permissions, ...(manifest[name].permissions ?? [])]
+})
+const SHARED = ['storage', 'contextMenus', 'activeTab', 'scripting', 'declarativeNetRequestWithHostAccess']
 
 describe.each(['chrome', 'firefox'])('%s manifest', (name) => {
   const m = target(name)
 
   it('asks for exactly the required permissions', () => {
-    expect(m.permissions).toEqual(['storage', 'contextMenus', 'activeTab', 'scripting', 'declarativeNetRequestWithHostAccess'])
+    // Chrome's side panel needs a permission; Firefox's sidebar does not.
+    expect(m.permissions).toEqual(name === 'chrome' ? [...SHARED, 'sidePanel'] : SHARED)
     expect(m.optional_host_permissions).toEqual(['https://*/*', 'http://*/*'])
   })
 
@@ -37,5 +44,14 @@ describe('background entry', () => {
   it('gives Firefox an add-on id', () => {
     expect(target('firefox').browser_specific_settings).toEqual({ gecko: { id: 'jot@fourthought.invalid' } })
     expect(target('chrome')).not.toHaveProperty('browser_specific_settings')
+  })
+})
+
+describe('side panel', () => {
+  it("opens the app's feed in Chrome's side panel and Firefox's sidebar", () => {
+    expect(target('chrome').side_panel).toEqual({ default_path: 'www/index.html#/' })
+    expect(target('chrome')).not.toHaveProperty('sidebar_action')
+    expect(target('firefox').sidebar_action).toMatchObject({ default_panel: 'www/index.html#/', open_at_install: false })
+    expect(target('firefox')).not.toHaveProperty('side_panel')
   })
 })

@@ -1,4 +1,13 @@
 const STORE = 'kv'
+// Tells the app's other tabs, and this one, which key changed.
+const CHANNEL = 'jot-kv'
+
+function announce (dbName, key, value) {
+  if (typeof BroadcastChannel === 'undefined') return
+  const channel = new BroadcastChannel(CHANNEL)
+  channel.postMessage({ dbName, key, value })
+  channel.close()
+}
 
 const request = (req) => new Promise((resolve, reject) => {
   req.onsuccess = () => resolve(req.result)
@@ -21,8 +30,12 @@ const settled = (tx) => new Promise((resolve, reject) => {
  * dropped when opening fails or another connection asks to change the version.
  * Each call resolves only once its transaction has committed.
  *
+ * `watch(key, fn)` calls `fn(value)` whenever a tab of the app (this one
+ * included) changes `key`, with undefined once it is removed, and returns a
+ * function that stops it.
+ *
  * @param {string} [dbName]
- * @returns {{ get(key: string): Promise<any>, set(key: string, value: any): Promise<void>, remove(key: string): Promise<void> }}
+ * @returns {{ get(key: string): Promise<any>, set(key: string, value: any): Promise<void>, remove(key: string): Promise<void>, watch(key: string, fn: (value: any) => void): () => void }}
  */
 export function idbKV (dbName = 'jot') {
   let opening
@@ -50,7 +63,23 @@ export function idbKV (dbName = 'jot') {
 
   return {
     get: (key) => run('readonly', (store) => store.get(key)),
-    set: async (key, value) => { await run('readwrite', (store) => store.put(value, key)) },
-    remove: async (key) => { await run('readwrite', (store) => store.delete(key)) }
+    set: async (key, value) => {
+      await run('readwrite', (store) => store.put(value, key))
+      announce(dbName, key, value)
+    },
+    remove: async (key) => {
+      await run('readwrite', (store) => store.delete(key))
+      announce(dbName, key, undefined)
+    },
+    watch: (key, fn) => {
+      if (typeof BroadcastChannel === 'undefined') return () => {}
+      const channel = new BroadcastChannel(CHANNEL)
+      // Node's (in tests) would otherwise keep the process alive.
+      channel.unref?.()
+      channel.addEventListener('message', ({ data }) => {
+        if (data?.dbName === dbName && data.key === key) fn(data.value)
+      })
+      return () => channel.close()
+    }
   }
 }
