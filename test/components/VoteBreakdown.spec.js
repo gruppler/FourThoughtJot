@@ -88,6 +88,16 @@ describe('VoteBreakdown', () => {
   })
 })
 
+describe('VoteBreakdown your vote colour', () => {
+  it("draws the your-vote circles in the thought's type ink, neutral for an unknown type", async () => {
+    const wrapper = await mountBreakdown({ entry: { ...ENTRY, type: 'prediction' } })
+    expect(wrapper.classes()).toContain('vote-breakdown--prediction')
+    const unknown = await mountBreakdown({ entry: { ...ENTRY, type: 'riddle' } })
+    expect(unknown.classes()).toContain('vote-breakdown--secondary')
+    expect(ruleBody(voteBreakdownSource, /\.vote-breakdown__mark--yours/)).toMatch(/border:\s*2px solid var\(--card-ink, var\(--q-secondary\)\)/)
+  })
+})
+
 describe('VoteBreakdown stacking', () => {
   it("keeps its marks' stacking, legend included, below the page's sticky bars", () => {
     expect(ruleBody(voteBreakdownSource, /\n\.vote-breakdown/)).toMatch(/isolation:\s*isolate/)

@@ -1,5 +1,5 @@
 <template>
-  <div class="vote-breakdown jot-stack">
+  <div class="vote-breakdown jot-stack" :class="`vote-breakdown--${typeName}`">
     <div class="vote-breakdown__strips" aria-hidden="true">
       <div v-for="strip in strips" :key="strip.name" class="vote-breakdown__strip row items-center no-wrap" :data-test="`strip-${strip.name}`">
         <span class="vote-breakdown__axis text-caption">{{ strip.label }}</span>
@@ -62,6 +62,7 @@ import { computed, defineComponent } from "vue";
 import { useI18n } from "vue-i18n";
 import { useSessionStore } from "stores/session";
 import { relativeTime } from "src/utils/relative-time.js";
+import { typeColor } from "src/utils/type-color.js";
 
 const isScore = (value) => typeof value === "number" && Number.isFinite(value);
 const sign = (value) => (value > 0 ? "+" : value < 0 ? "−" : "±");
@@ -87,6 +88,8 @@ export default defineComponent({
     const session = useSessionStore();
 
     const isQuestion = computed(() => props.entry?.type === "question");
+    // The thought's type colour name (`secondary` when unknown), for its "your vote" circles.
+    const typeName = computed(() => typeColor(props.entry?.type).color);
     // A peer thought whose voters the node could not list (an older node).
     const peerThought = computed(() => Boolean(props.entry?.remote) && !props.voters);
     const original = computed(() => props.summary?.original ?? { verity: props.entry?.verity, valence: props.entry?.valence });
@@ -185,7 +188,7 @@ export default defineComponent({
     };
 
     return {
-      average, t, isQuestion, peerThought, original, rows, voterRows, mineRow, strips, percent, signed, points, change };
+      average, t, isQuestion, peerThought, original, rows, voterRows, mineRow, strips, percent, signed, points, change, typeName };
   },
 });
 </script>
@@ -258,7 +261,8 @@ export default defineComponent({
   width: 13px;
   height: 13px;
   border-radius: 50%;
-  border: 2px solid var(--q-primary);
+  /* The thought's type ink (set per type in app.scss); neutral when the type is unknown. */
+  border: 2px solid var(--card-ink, var(--q-secondary));
   z-index: 3;
 }
 .vote-breakdown__legend {

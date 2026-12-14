@@ -57,11 +57,14 @@ $type-inks-dark: (
   .body--dark .text-#{$name}-ink {
     color: map.get($type-inks-dark, $name) !important;
   }
-  // A ThoughtCard's type as a readable line, for its keyboard focus ring.
-  .thought-card--#{$name} {
+  // A thought's type as a readable line: a ThoughtCard's keyboard focus ring,
+  // and the "your vote" circles of its VoteBreakdown.
+  .thought-card--#{$name},
+  .vote-breakdown--#{$name} {
     --card-ink: #{$value};
   }
-  .body--dark .thought-card--#{$name} {
+  .body--dark .thought-card--#{$name},
+  .body--dark .vote-breakdown--#{$name} {
     --card-ink: #{map.get($type-inks-dark, $name)};
   }
 }
