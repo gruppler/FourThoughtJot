@@ -7,12 +7,13 @@ import { useSettingsStore } from 'src/stores/settings.js'
 beforeEach(() => atNodeOrigin())
 afterEach(resetApp)
 
-const DEFAULTS = { dark: 'auto', defaultTier: 'local', defaultDomain: 'cognicism' }
+const DEFAULTS = { dark: 'auto', defaultTier: 'local', defaultDomain: 'cognicism', openIn: 'panel' }
 
 const state = (settings) => ({
   dark: settings.dark,
   defaultTier: settings.defaultTier,
-  defaultDomain: settings.defaultDomain
+  defaultDomain: settings.defaultDomain,
+  openIn: settings.openIn
 })
 
 /** A fresh Pinia, as after a page reload. */
@@ -37,7 +38,7 @@ describe('useSettingsStore', () => {
     await settings.load()
     await settings.setDark(true)
     await settings.setDefaults({ tier: 'global', domain: 'health' })
-    const stored = { dark: true, defaultTier: 'global', defaultDomain: 'health' }
+    const stored = { dark: true, defaultTier: 'global', defaultDomain: 'health', openIn: 'panel' }
     expect(await getKV().get(KEYS.settings)).toEqual(stored)
 
     const again = reload()
@@ -79,7 +80,7 @@ describe('useSettingsStore', () => {
     const loading = settings.load()
     await settings.setDark(false)
     await loading
-    const expected = { dark: false, defaultTier: 'global', defaultDomain: 'cognicism' }
+    const expected = { ...DEFAULTS, dark: false, defaultTier: 'global' }
     expect(state(settings)).toEqual(expected)
     expect(await getKV().get(KEYS.settings)).toEqual(expected)
   })
@@ -190,6 +191,24 @@ describe('useSettingsStore', () => {
       const settings = useSettingsStore()
       await settings.setDefaults()
       expect(await getKV().get(KEYS.settings)).toEqual(DEFAULTS)
+    })
+  })
+
+  describe('setOpenIn', () => {
+    it('stores where Open Jot opens the app, and loads it after a reload', async () => {
+      const settings = useSettingsStore()
+      await settings.load()
+      await settings.setOpenIn('tab')
+      expect(await getKV().get(KEYS.settings)).toEqual({ ...DEFAULTS, openIn: 'tab' })
+      const again = reload()
+      await again.load()
+      expect(again.openIn).toBe('tab')
+    })
+
+    it('rejects anything but panel or tab, changing nothing', () => {
+      const settings = useSettingsStore()
+      expect(() => settings.setOpenIn('window')).toThrow(RangeError)
+      expect(settings.openIn).toBe('panel')
     })
   })
 })

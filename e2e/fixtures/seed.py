@@ -15,7 +15,7 @@ def main(admin_login, admin_password, member_login, member_password):
         member_login,
         member_password,
         authority="speaker",
-        grants={"stake": True},
+        grants={"stake": True, "use_agents": True, "use_local_models": True, "use_paid_models": True},
     )
 
 

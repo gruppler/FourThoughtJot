@@ -34,12 +34,15 @@ export const useSessionStore = defineStore('session', () => {
   const nodeUrl = ref(isBex() ? null : window.location.origin)
   const account = ref(null)
   const access = ref(null)
+  /** `{ eligible, allow_external }`: whether outside models may process private thoughts. */
+  const privateProcessing = ref(null)
   const csrfToken = ref(null)
   const status = ref('unknown')
   const lastError = ref(null)
 
   const canStake = computed(() => access.value?.stake === true)
   const displayName = computed(() => account.value?.speaker?.display_name ?? '')
+  const speakerId = computed(() => speakerOf(account.value))
 
   let initializing = null
   let refreshing = null
@@ -78,16 +81,25 @@ export const useSessionStore = defineStore('session', () => {
   async function apply (payload) {
     account.value = { account: payload.account, speaker: payload.speaker }
     access.value = payload.access
+    privateProcessing.value = payload.private_processing ?? null
     csrfToken.value = payload.csrf_token
     status.value = 'authenticated'
     lastError.value = null
     await persistAccount()
   }
 
+  /** Saves whether outside models may process private thoughts; rejects with the node's refusal. */
+  async function setPrivateProcessing (allowExternal) {
+    const started = epoch
+    const data = await useRhizome().setPrivateProcessing(allowExternal)
+    if (started === epoch) privateProcessing.value = data.private_processing ?? null
+  }
+
   async function clear () {
     bump()
     account.value = null
     access.value = null
+    privateProcessing.value = null
     csrfToken.value = null
     status.value = 'anonymous'
     await persistAccount()
@@ -264,6 +276,7 @@ export const useSessionStore = defineStore('session', () => {
     bump()
     csrfToken.value = null
     access.value = null
+    privateProcessing.value = null
     status.value = 'anonymous'
     announceSessionChange()
   }
@@ -277,6 +290,7 @@ export const useSessionStore = defineStore('session', () => {
     bump()
     account.value = null
     access.value = null
+    privateProcessing.value = null
     csrfToken.value = null
     status.value = 'anonymous'
     lastError.value = null
@@ -315,11 +329,14 @@ export const useSessionStore = defineStore('session', () => {
     nodeUrl,
     account,
     access,
+    privateProcessing,
+    setPrivateProcessing,
     csrfToken,
     status,
     lastError,
     canStake,
     displayName,
+    speakerId,
     init,
     revalidate,
     generation,

@@ -37,7 +37,7 @@ function createState () {
       password: 'correct horse battery',
       account: { account_id: 'acct-alice', login_name: 'alice', authority: 'member' },
       speaker: { speaker_id: 'spk-alice', display_name: 'Alice' },
-      access: { stake: true, use_paid_models: true, use_local_models: true }
+      access: { stake: true, use_paid_models: true, use_local_models: true, use_agents: true }
     },
     {
       password: 'fictional reader password',
@@ -62,6 +62,16 @@ function createState () {
     ...fields
   })
   return {
+    // The app's /extension/extension.json, as `yarn extension` publishes it; null is none.
+    extension: null,
+    // `/api/fourthought/capabilities`' features; null is a node without that endpoint.
+    features: null,
+    // The queries `/api/fourthought/export.csv` was asked with.
+    exports: [],
+    // Stakes Iris proposed in chat (`stake_confirmation`), each with its `owner` speaker id.
+    proposals: [],
+    // Each run's `agent_kwargs`, in order.
+    runKwargs: [],
     accounts,
     /** `{ login_name, csrf_token }` for the latest login, or null. */
     session: null,
@@ -88,15 +98,62 @@ function createState () {
       iris_assessment_receipt: 'receipt-1'
     },
     /** When set, `/distill` returns these drafts instead of splitting the text by sentence. */
-    distillation: null
+    distillation: null,
+    /** Each speaker's chat: `{ revision, messages }`, keyed by speaker_id. */
+    chats: {},
+    /** Chat runs by run_id: `{ speaker_id, prompt, history, status, result?, error? }`. */
+    chatRuns: {},
+    /** The answer a new run finishes with at once, from its prompt; null leaves runs in progress. */
+    chatAnswer: (prompt) => `You said: ${prompt}`,
+    /** Prepared threads by token: `{ speaker_id, revision, prompt }`, each used once. */
+    preparations: {},
+    /** Saved speaker groups by login name: `[{ id, name, speakers }]`. */
+    speakerGroups: {},
+    /** This node's id, from its manifest. */
+    nodeId: 'rhizome:home',
+    /** Notifications by speaker_id: `{ incoming: [Record], outgoing: [Record] }`. */
+    feedback: {},
+    /** Feedback request bodies as POSTed. */
+    feedbackRequests: [],
+    /** Notification settings by speaker_id; null makes `/api/account/notifications` a 404 (an older node). */
+    notificationSettings: {},
+    /** The node's VAPID public key; null when it offers no Web Push. */
+    pushKey: 'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U',
+    /** Push subscriptions by speaker_id, as POSTed. */
+    pushSubscriptions: {},
+    /** What `/api/fourthought/accessible-speakers` returns. */
+    accessibleSpeakers: {
+      nodes: [{ node_id: 'peer-1', name: 'Peer One', available: true, feedback_supported: true }],
+      speakers: [
+        { source_node_id: 'peer-1', source_id: 'src-carol', username: 'carol', local_username: 'Carol', node_name: 'Peer One' },
+        { source_node_id: 'peer-1', username: 'old', node_name: 'Peer One' }
+      ]
+    }
   }
 }
 
 const error = (status, message) => HttpResponse.json({ error: message }, { status })
 
+function notificationSettingsOf (acct) {
+  const key = rhizome.state.pushKey
+  return {
+    replies: true,
+    votes: true,
+    mentions: true,
+    ...rhizome.state.notificationSettings[acct.speaker.speaker_id],
+    push: { available: Boolean(key), public_key: key ?? null }
+  }
+}
+
 function currentAccount () {
   const { session, accounts } = rhizome.state
   return session ? accounts.find((a) => a.account.login_name === session.login_name) || null : null
+}
+
+// As Rhizome: eligible with paid or subscription models; never allowed otherwise.
+function privateProcessing (acct) {
+  const eligible = Boolean(acct.access.use_paid_models || acct.access.use_subscription_models)
+  return { eligible, allow_external: eligible && acct.allowExternal === true }
 }
 
 function payload (acct) {
@@ -105,6 +162,7 @@ function payload (acct) {
     account: { ...acct.account },
     speaker: { ...acct.speaker },
     access: { ...acct.access },
+    private_processing: privateProcessing(acct),
     csrf_token: rhizome.state.session.csrf_token
   }
 }
@@ -122,6 +180,39 @@ async function body (request) {
 const findEntry = (id) => rhizome.state.entries.find((e) => String(e.id) === String(id))
 
 const withOrigin = (row) => ({ ...row, stake_id: row.stake_id || `fourthought:stake:node.test:${row.id}`, is_original: !row.remote })
+
+/** Speaker votes on `parent` as the reply records Rhizome stores them as. */
+const voteRows = (parent) => rhizome.state.votes
+  .map((v, i) => ({ v, i }))
+  .filter(({ v }) => !v.peer_id && String(v.id) === String(parent.id))
+  .map(({ v, i }) => ({
+    ...parent,
+    id: 100000 + i,
+    reply_to: parent.id,
+    assessment_of: parent.id,
+    verity: v.verity,
+    valence: v.valence,
+    speaker_id: v.speaker_id,
+    username: v.username ?? rhizome.state.accounts.find((a) => a.speaker.speaker_id === v.speaker_id)?.speaker.display_name ?? v.speaker_id,
+    timestamp: v.timestamp ?? new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString(),
+    references: []
+  }))
+
+const has = (feature) => Boolean(rhizome.state.features?.includes(feature))
+
+/** Each speaker's latest vote on `parent`, newest first, as `include_voters` lists them. */
+function votersOf (parent) {
+  const latest = new Map()
+  for (const v of rhizome.state.votes) if (String(v.id) === String(parent.id)) latest.set(v.speaker_id, v)
+  return [...latest.values()].reverse().map((v) => ({
+    speaker_id: v.speaker_id,
+    username: rhizome.state.accounts.find((a) => a.speaker.speaker_id === v.speaker_id)?.speaker.display_name ?? v.speaker_id,
+    verity: v.verity,
+    valence: v.valence,
+    timestamp: v.timestamp ?? null,
+    iris: false
+  }))
+}
 
 function voteSummary (parent) {
   const latest = new Map()
@@ -161,6 +252,225 @@ function guardModelInput (request, data) {
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
 
 const defaults = {
+  // Not Rhizome's: the app's own static file, served from the same origin in tests.
+  'GET /extension/extension.json': () =>
+    rhizome.state.extension ? HttpResponse.json(rhizome.state.extension) : new HttpResponse('Not Found', { status: 404 }),
+
+  'GET /api/chat/history': () => {
+    const acct = currentAccount()
+    if (!acct) return error(401, 'authentication required')
+    if (!acct.access.use_agents) return error(403, 'agent use is not enabled for this account')
+    const chat = rhizome.state.chats[acct.speaker.speaker_id] ?? { revision: 0, messages: [] }
+    return HttpResponse.json({ speaker_id: acct.speaker.speaker_id, revision: chat.revision, messages: chat.messages, completed_run_id: null, private: false })
+  },
+
+  'PUT /api/chat/history': async ({ request }) => {
+    const acct = currentAccount()
+    if (!acct) return error(401, 'authentication required')
+    if (!csrfOk(request)) return error(403, 'invalid CSRF token')
+    if (!acct.access.use_agents) return error(403, 'agent use is not enabled for this account')
+    const data = await body(request)
+    const id = acct.speaker.speaker_id
+    if (data.speaker_id !== id) return error(403, 'conversation belongs to another speaker')
+    const chat = rhizome.state.chats[id] ?? { revision: 0, messages: [] }
+    if (data.revision !== chat.revision) return error(409, 'Conversation changed in another tab; reload it before saving.')
+    if (!Array.isArray(data.messages) || data.messages.some((m) => !['user', 'assistant'].includes(m?.role) || typeof m.content !== 'string' || Object.keys(m).length !== 2)) {
+      return error(400, 'messages must be a list of {role, content}')
+    }
+    rhizome.state.chats[id] = { revision: chat.revision + 1, messages: data.messages }
+    return HttpResponse.json({ speaker_id: id, revision: chat.revision + 1 })
+  },
+
+  // Like Rhizome: prepares a thread for the conversation at `revision`.
+  'POST /api/chat/thread-context': async ({ request }) => {
+    const acct = currentAccount()
+    if (!acct) return error(401, 'authentication required')
+    if (!csrfOk(request)) return error(403, 'invalid CSRF token')
+    if (!acct.access.use_agents) return error(403, 'agent access is not enabled for this account')
+    const url = new URL(request.url)
+    const id = url.searchParams.get('id')
+    const peer = url.searchParams.get('peer_id')
+    if (!peer && !findEntry(id)) return error(404, `thought ${id} not found`)
+    const data = await body(request)
+    const chat = rhizome.state.chats[acct.speaker.speaker_id] ?? { revision: 0, messages: [] }
+    if (data.revision !== chat.revision) return error(409, 'Conversation changed in another tab. Reload before loading a thread.')
+    const params = new URLSearchParams({ thought: id, ...(peer ? { node: peer } : {}) })
+    const prompt = `Integrate [this thread](/fourthought?${params}).`
+    const token = `${Object.keys(rhizome.state.preparations).length + 1}`.padStart(32, 'a')
+    rhizome.state.preparations[token] = { speaker_id: acct.speaker.speaker_id, revision: chat.revision, prompt }
+    return HttpResponse.json({ prompt, private: false, preparation_token: token })
+  },
+
+  'POST /api/chat/run': async ({ request }) => {
+    const acct = currentAccount()
+    if (!acct) return error(401, 'authentication required')
+    if (!csrfOk(request)) return error(403, 'invalid CSRF token')
+    if (!acct.access.use_agents) return error(403, 'agent use is not enabled for this account')
+    const data = await body(request)
+    if (!data.prompt) return error(400, 'prompt is required')
+    rhizome.state.runKwargs.push(data.agent_kwargs ?? {})
+    if (data.preparation_token) {
+      const prep = rhizome.state.preparations[data.preparation_token]
+      const chat = rhizome.state.chats[acct.speaker.speaker_id] ?? { revision: 0, messages: [] }
+      const last = chat.messages.at(-1)
+      delete rhizome.state.preparations[data.preparation_token]
+      if (!prep || prep.speaker_id !== acct.speaker.speaker_id || chat.revision !== prep.revision + 1 ||
+          last?.role !== 'user' || last.content !== prep.prompt) {
+        return error(409, 'Prepared thread no longer matches this conversation. Reload and try again.')
+      }
+    }
+    const run_id = `run${Object.keys(rhizome.state.chatRuns).length + 1}`.padEnd(16, '0')
+    const answer = rhizome.state.chatAnswer
+    rhizome.state.chatRuns[run_id] = {
+      speaker_id: acct.speaker.speaker_id,
+      prompt: data.prompt,
+      history: data.agent_kwargs?.history ?? [],
+      ...(answer ? { status: 'completed', result: { response: answer(data.prompt) } } : { status: 'in_progress' })
+    }
+    return HttpResponse.json({ run_id, status: 'started' })
+  },
+
+  'PUT /api/account/private-processing': async ({ request }) => {
+    const acct = currentAccount()
+    if (!acct) return error(401, 'authentication required')
+    if (!csrfOk(request)) return error(403, 'invalid CSRF token')
+    const data = await body(request)
+    if (Object.keys(data).join() !== 'allow_external') return error(400, 'Supply only allow_external for the signed-in account')
+    if (typeof data.allow_external !== 'boolean') return error(400, 'allow_external must be a boolean')
+    if (!privateProcessing(acct).eligible) return error(403, 'Third-party model access is not enabled for this account')
+    acct.allowExternal = data.allow_external
+    return HttpResponse.json({ private_processing: privateProcessing(acct) })
+  },
+
+  'POST /api/account/change-password': async ({ request }) => {
+    const acct = currentAccount()
+    if (!acct) return error(401, 'authentication required')
+    if (!csrfOk(request)) return error(403, 'invalid CSRF token')
+    const { current_password: current, new_password: next } = await body(request)
+    if (current !== acct.password) return error(400, 'current password is incorrect')
+    if (typeof next !== 'string' || next.length < 10) return error(400, 'password must be at least 10 characters')
+    acct.password = next
+    return HttpResponse.json({ ok: true })
+  },
+
+  'GET /.well-known/rhizome': () => HttpResponse.json({ node_id: rhizome.state.nodeId, name: 'Home' }),
+
+  'GET /api/feedback': () => {
+    const acct = currentAccount()
+    if (!acct) return error(403, 'log in to manage peer stakes')
+    const box = rhizome.state.feedback[acct.speaker.speaker_id] ?? { incoming: [], outgoing: [] }
+    return HttpResponse.json({
+      unread: box.incoming.filter((item) => item.status === 'unread').length,
+      incoming: box.incoming,
+      outgoing: box.outgoing.filter((item) => !item.cleared)
+    })
+  },
+
+  'GET /api/feedback/:id': ({ params }) => {
+    const acct = currentAccount()
+    const item = acct && rhizome.state.feedback[acct.speaker.speaker_id]?.incoming.find((i) => i.id === params.id)
+    if (!item) return error(403, 'this notification is not available to this speaker')
+    return HttpResponse.json(item)
+  },
+
+  'POST /api/feedback/:id': async ({ request, params }) => {
+    const acct = currentAccount()
+    if (!acct) return error(403, 'log in to manage peer stakes')
+    if (!csrfOk(request)) return error(403, 'invalid CSRF token')
+    const { status } = await body(request)
+    if (!['read', 'dismissed', 'cleared'].includes(status)) return error(400, 'invalid notification status')
+    const box = rhizome.state.feedback[acct.speaker.speaker_id] ?? { incoming: [], outgoing: [] }
+    if (status === 'cleared') {
+      const item = box.outgoing.find((i) => i.id === params.id)
+      if (!item) return error(403, 'this sent request belongs to another speaker')
+      item.cleared = true
+      return HttpResponse.json(item)
+    }
+    const item = box.incoming.find((i) => i.id === params.id)
+    if (!item) return error(403, 'this notification is not available to this speaker')
+    if (item.status !== 'completed' && !(item.status === 'dismissed' && status === 'read')) item.status = status
+    return HttpResponse.json(item)
+  },
+
+  'GET /api/account/notifications': () => {
+    const acct = currentAccount()
+    if (!acct) return error(401, 'authentication required')
+    if (rhizome.state.notificationSettings === null) return error(404, 'not found')
+    return HttpResponse.json(notificationSettingsOf(acct))
+  },
+
+  'PUT /api/account/notifications': async ({ request }) => {
+    const acct = currentAccount()
+    if (!acct) return error(401, 'authentication required')
+    if (rhizome.state.notificationSettings === null) return error(404, 'not found')
+    if (!csrfOk(request)) return error(403, 'invalid CSRF token')
+    const data = await body(request)
+    const keys = Object.keys(data ?? {})
+    if (!keys.length || keys.some((k) => !['replies', 'votes', 'mentions'].includes(k) || typeof data[k] !== 'boolean')) {
+      return error(400, 'expected replies, votes or mentions as booleans')
+    }
+    const id = acct.speaker.speaker_id
+    rhizome.state.notificationSettings[id] = { ...rhizome.state.notificationSettings[id], ...data }
+    return HttpResponse.json(notificationSettingsOf(acct))
+  },
+
+  'POST /api/account/push-subscriptions': async ({ request }) => {
+    const acct = currentAccount()
+    if (!acct) return error(401, 'authentication required')
+    if (!csrfOk(request)) return error(403, 'invalid CSRF token')
+    const { subscription } = await body(request)
+    if (!String(subscription?.endpoint ?? '').startsWith('https://') || !subscription?.keys?.p256dh || !subscription?.keys?.auth) {
+      return error(400, 'invalid subscription')
+    }
+    const list = rhizome.state.pushSubscriptions[acct.speaker.speaker_id] ??= []
+    if (!list.some((s) => s.endpoint === subscription.endpoint)) list.push(subscription)
+    return HttpResponse.json({ ok: true }, { status: 201 })
+  },
+
+  'DELETE /api/account/push-subscriptions': async ({ request }) => {
+    const acct = currentAccount()
+    if (!acct) return error(401, 'authentication required')
+    if (!csrfOk(request)) return error(403, 'invalid CSRF token')
+    const { endpoint } = await body(request)
+    const id = acct.speaker.speaker_id
+    rhizome.state.pushSubscriptions[id] = (rhizome.state.pushSubscriptions[id] ?? []).filter((s) => s.endpoint !== endpoint)
+    return HttpResponse.json({ ok: true })
+  },
+
+  'GET /api/fourthought/accessible-speakers': () => {
+    if (!currentAccount()) return error(403, 'log in to manage peer stakes')
+    return HttpResponse.json(rhizome.state.accessibleSpeakers)
+  },
+
+  'POST /api/feedback': async ({ request }) => {
+    const acct = currentAccount()
+    if (!acct) return error(403, 'log in to manage peer stakes')
+    if (!csrfOk(request)) return error(403, 'invalid CSRF token')
+    if (!acct.access.stake) return error(403, 'staking access is required to request feedback')
+    const data = await body(request)
+    if (!Array.isArray(data.recipients) || data.recipients.length < 1 || data.recipients.length > 40) return error(400, 'select 1 to 40 speakers')
+    if (data.recipients.some((r) => Object.keys(r).sort().join() !== 'node_id,source_id')) return error(400, 'invalid recipient')
+    if (!['vote', 'reply', 'either'].includes(data.action)) return error(400, 'choose vote, reply, or either')
+    rhizome.state.feedbackRequests.push(data)
+    const box = (rhizome.state.feedback[acct.speaker.speaker_id] ??= { incoming: [], outgoing: [] })
+    const nodes = [...new Set(data.recipients.map((r) => r.node_id))]
+    const requests = nodes.map((node, i) => ({
+      id: `${data.request_id}-${i}`, direction: 'out', status: 'pending', target: data.target, action: data.action, note: data.note,
+      sender: { node_id: rhizome.state.nodeId, source_id: acct.speaker.speaker_id, name: acct.speaker.display_name },
+      created_at: Date.now() / 1000, event: 'request', recipients: data.recipients.filter((r) => r.node_id === node).map((r) => r.source_id), thought_preview: ''
+    }))
+    box.outgoing.push(...requests)
+    return HttpResponse.json({ requests }, { status: 202 })
+  },
+
+  'GET /api/chat/status/:id': ({ params }) => {
+    const acct = currentAccount()
+    if (!acct) return error(401, 'authentication required')
+    const run = rhizome.state.chatRuns[params.id]
+    if (!run || run.speaker_id !== acct.speaker.speaker_id) return error(404, 'Unknown run_id')
+    return HttpResponse.json({ run_id: params.id, status: run.status, ...(run.result ? { result: run.result } : {}), ...(run.error ? { error: run.error } : {}) })
+  },
+
   'GET /api/account': () => {
     const acct = currentAccount()
     return HttpResponse.json(acct ? payload(acct) : { authenticated: false })
@@ -182,6 +492,50 @@ const defaults = {
     return HttpResponse.json({ authenticated: false })
   },
 
+  'GET /api/account/speaker-groups': () => {
+    const acct = currentAccount()
+    if (!acct) return error(401, 'authentication required')
+    return HttpResponse.json({ groups: rhizome.state.speakerGroups[acct.account.login_name] ?? [] })
+  },
+
+  'POST /api/account/speaker-groups': async ({ request }) => {
+    const acct = currentAccount()
+    if (!acct) return error(401, 'authentication required')
+    if (!csrfOk(request)) return error(403, 'invalid CSRF token')
+    const { group } = await body(request)
+    if (!group || typeof group.id !== 'string' || !group.id.startsWith('group:') || group.id.length > 150) return error(400, 'invalid group ID')
+    const list = (rhizome.state.speakerGroups[acct.account.login_name] ??= [])
+    const at = list.findIndex((g) => g.id === group.id)
+    if (group.deleted === true) {
+      if (at >= 0) list.splice(at, 1)
+    } else {
+      const name = typeof group.name === 'string' ? group.name.trim() : ''
+      const speakers = group.speakers
+      if (!name || name.length > 80 || !Array.isArray(speakers) || speakers.length < 1 || speakers.length > 500 ||
+        speakers.some((x) => typeof x !== 'string' || !x || x.length > 300)) return error(400, 'Enter a group name and select speakers.')
+      const value = { id: group.id, name, speakers: [...new Set(speakers)] }
+      if (at >= 0) list[at] = value
+      else list.push(value)
+    }
+    return HttpResponse.json({ groups: list })
+  },
+
+  'GET /api/account/speaker-groups/choices': () => {
+    const acct = currentAccount()
+    if (!acct) return error(401, 'authentication required')
+    const local = rhizome.state.accounts.map((a) => ({
+      source_node_id: rhizome.state.nodeId, source_id: a.speaker.speaker_id, username: a.account.login_name, node_name: 'Home'
+    }))
+    return HttpResponse.json({ nodes: rhizome.state.accessibleSpeakers.nodes, speakers: [...local, ...rhizome.state.accessibleSpeakers.speakers] })
+  },
+
+  'GET /api/fourthought/range': ({ request }) => {
+    const roots = new URL(request.url).searchParams.get('roots') === '1'
+    const times = rhizome.state.entries.filter((e) => !roots || e.reply_to === null).map((e) => e.timestamp).sort()
+    const today = new Date().toISOString().slice(0, 10)
+    return HttpResponse.json({ min: times[0] ?? today, max: times.at(-1) ?? today, count: times.length })
+  },
+
   'GET /api/fourthought/list': ({ request }) => {
     const p = new URL(request.url).searchParams
     const tier = (p.get('tier') || '').toLowerCase()
@@ -190,7 +544,16 @@ const defaults = {
     const q = (p.get('q') || '').toLowerCase()
     const after = p.get('after') ? Date.parse(p.get('after')) : null
     const roots = ['1', 'true', 'yes'].includes((p.get('roots') || '').toLowerCase())
-    const matches = rhizome.state.entries
+    let speakers = null
+    if (p.has('speakers')) {
+      let selectors
+      try { selectors = JSON.parse(p.get('speakers')) } catch { selectors = null }
+      if (!Array.isArray(selectors) || selectors.length < 1 || selectors.length > 100) return error(400, 'speakers must list 1 to 100 selectors')
+      speakers = new Set(selectors.map((x) => x.speaker_id))
+    }
+    // Like Rhizome, only `/thread` leaves votes out: a reply_to listing has them.
+    const parent = p.get('reply_to') ? findEntry(p.get('reply_to')) : null
+    const matches = [...rhizome.state.entries, ...(parent ? voteRows(parent) : [])]
       .filter((e) =>
         (!tier || e.tier === tier) &&
         (!p.get('type') || e.type === p.get('type')) &&
@@ -200,6 +563,10 @@ const defaults = {
         (!roots || e.reply_to === null) &&
         // Like Rhizome, `after` compares instants, strictly.
         (after === null || Date.parse(e.timestamp) > after) &&
+        // Like Rhizome's timeline: whole days, both ends included.
+        (!p.get('date_start') || e.timestamp >= p.get('date_start')) &&
+        (!p.get('date_end') || e.timestamp <= `${p.get('date_end')}T23:59:59`) &&
+        (!speakers || speakers.has(e.speaker_id)) &&
         (!q || e.thought.toLowerCase().includes(q)))
       .sort((a, b) => b.id - a.id)
     const cursor = p.get('cursor')
@@ -207,6 +574,7 @@ const defaults = {
     if (p.get('include_reply_counts') === '1') {
       entries = entries.map((e) => ({ ...e, reply_count: rhizome.state.entries.filter((r) => r.reply_to === e.id).length }))
     }
+    if (p.get('include_votes') === '1') entries = entries.map((e) => ({ ...e, votes: voteSummary(e) }))
     if (p.get('include_origin') === '1') entries = entries.map(withOrigin)
     // Like Rhizome, any non-empty page carries a cursor; the page after the last is empty.
     const next_cursor = entries.length ? String(entries[entries.length - 1].id) : null
@@ -231,7 +599,101 @@ const defaults = {
     }
     let nodes = rhizome.state.entries.filter((e) => ids.has(e.id))
     if (p.get('include_origin') === '1') nodes = nodes.map(withOrigin)
+    if (p.get('include_votes') === '1' && has('thread_votes')) nodes = nodes.map((n) => ({ ...n, votes: voteSummary(n) }))
     return HttpResponse.json({ root: nodes.find((n) => n.id === root.id), focus_id: focus.id, nodes })
+  },
+
+  'GET /api/fourthought/capabilities': () =>
+    rhizome.state.features ? HttpResponse.json({ features: rhizome.state.features }) : error(404, 'Not Found'),
+
+  'GET /api/fourthought/references': ({ request }) => {
+    if (!has('references_batch')) return error(404, 'Not Found')
+    const ids = (new URL(request.url).searchParams.get('ids') || '').split(',').filter(Boolean)
+    if (!ids.length || ids.length > 50) return error(400, 'ids must name 1 to 50 thoughts')
+    const entries = {}
+    const unavailable = {}
+    for (const id of ids) {
+      const entry = findEntry(id)
+      if (entry) entries[id] = entry
+      else unavailable[id] = 'referenced thought unavailable'
+    }
+    return HttpResponse.json({ entries, unavailable })
+  },
+
+  'GET /api/fourthought/export.csv': ({ request }) => {
+    const acct = currentAccount()
+    if (!acct) return error(401, 'authentication required')
+    const query = Object.fromEntries(new URL(request.url).searchParams)
+    rhizome.state.exports.push(query)
+    const rows = rhizome.state.entries.filter((e) => query.scope === 'all' || e.speaker_id === acct.speaker.speaker_id)
+    const text = ['id,thought', ...rows.map((e) => `${e.id},"${e.thought.replace(/"/g, '""')}"`)].join('\r\n') + '\r\n'
+    return new HttpResponse(text, { headers: { 'Content-Type': 'text/csv; charset=utf-8' } })
+  },
+
+  'GET /api/chat/runs': () => {
+    const acct = currentAccount()
+    if (!acct) return error(401, 'authentication required')
+    const runs = Object.entries(rhizome.state.chatRuns)
+      .filter(([, run]) => run.speaker_id === acct.speaker.speaker_id)
+      .map(([run_id, run]) => ({ run_id, status: run.status }))
+    const features = ['run_cancel', 'stake_confirmation'].filter(has)
+    return HttpResponse.json({ runs, ...(features.length ? { features } : {}) })
+  },
+
+  'GET /api/chat/proposals': () => {
+    if (!has('stake_confirmation')) return error(404, 'Not Found')
+    const acct = currentAccount()
+    if (!acct) return error(401, 'authentication required')
+    const proposals = rhizome.state.proposals
+      .filter((p) => p.owner === acct.speaker.speaker_id && p.status === 'pending')
+      .map(({ owner, ...p }) => p)
+    return HttpResponse.json({ proposals })
+  },
+
+  'POST /api/chat/proposals/:id': async ({ request, params }) => {
+    if (!has('stake_confirmation')) return error(404, 'Not Found')
+    const acct = currentAccount()
+    if (!acct) return error(401, 'authentication required')
+    if (!csrfOk(request)) return error(403, 'invalid CSRF token')
+    const proposal = rhizome.state.proposals.find((p) => p.id === params.id && p.owner === acct.speaker.speaker_id)
+    if (!proposal) return error(404, 'proposal not found')
+    if (proposal.status !== 'pending') return error(409, `proposal already ${proposal.status}`)
+    const { action, edits = {} } = await body(request)
+    if (action === 'discard') {
+      proposal.status = 'discarded'
+      return HttpResponse.json({ proposal })
+    }
+    const fields = { ...proposal, ...edits }
+    if (!String(fields.thought ?? '').trim()) return error(400, 'thought is required')
+    const entry = {
+      id: rhizome.state.nextId++,
+      timestamp: new Date().toISOString(),
+      reply_to: null,
+      references: [],
+      thought: fields.thought,
+      type: fields.type,
+      domain: fields.domain,
+      tier: fields.tier,
+      verity: fields.verity,
+      valence: fields.valence,
+      speaker_id: proposal.author === 'speaker' ? acct.speaker.speaker_id : 'spk-iris',
+      username: proposal.author === 'speaker' ? acct.speaker.display_name : 'Iris'
+    }
+    rhizome.state.entries.push(entry)
+    Object.assign(proposal, { status: 'staked', staked_id: entry.id })
+    return HttpResponse.json({ proposal, entry })
+  },
+
+  'POST /api/chat/cancel/:id': ({ request, params }) => {
+    if (!has('run_cancel')) return error(404, 'Not Found')
+    const acct = currentAccount()
+    if (!acct) return error(401, 'authentication required')
+    if (!csrfOk(request)) return error(403, 'invalid CSRF token')
+    const run = rhizome.state.chatRuns[params.id]
+    if (!run || run.speaker_id !== acct.speaker.speaker_id) return error(404, 'Unknown run_id')
+    if (run.status !== 'in_progress') return HttpResponse.json({ run_id: params.id, status: run.status }, { status: 409 })
+    run.status = 'cancelled'
+    return HttpResponse.json({ run_id: params.id, status: 'cancelled' })
   },
 
   'GET /api/fourthought/reference': ({ request }) => {
@@ -242,8 +704,11 @@ const defaults = {
   },
 
   'GET /api/fourthought/votes': ({ request }) => {
-    const parent = findEntry(new URL(request.url).searchParams.get('id'))
-    return parent ? HttpResponse.json(voteSummary(parent)) : error(404, 'thought not found')
+    const p = new URL(request.url).searchParams
+    const parent = findEntry(p.get('id'))
+    if (!parent) return error(404, 'thought not found')
+    const summary = voteSummary(parent)
+    return HttpResponse.json(p.get('include_voters') === '1' && has('vote_voters') ? { ...summary, voters: votersOf(parent) } : summary)
   },
 
   'GET /api/fourthought/speakers': () => {
@@ -277,6 +742,12 @@ const defaults = {
     if (data.reply_to != null && !data.peer_id && !findEntry(data.reply_to)) {
       return error(400, `thought ${data.reply_to} not found`)
     }
+    const mentions = data.mentions ?? []
+    if (!Array.isArray(mentions) || mentions.length > 20) return error(400, 'mentions must be a list of at most 20')
+    for (const m of mentions) {
+      if (!m?.node_id || !m?.speaker_id || !m?.name) return error(400, 'each mention needs node_id, speaker_id and name')
+      if (!thought.includes(`@${m.name}`)) return error(400, `mention @${m.name} is not in the thought`)
+    }
     const entry = {
       id: rhizome.state.nextId++,
       thought,
@@ -287,6 +758,7 @@ const defaults = {
       valence: clamp(Number(data.valence ?? 0), -1, 1),
       reply_to: data.reply_to == null ? null : Number(data.reply_to),
       references: data.references || [],
+      ...(mentions.length ? { mentions } : {}),
       speaker_id: acct.speaker.speaker_id,
       username: acct.speaker.display_name,
       timestamp: new Date().toISOString(),

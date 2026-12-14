@@ -709,7 +709,7 @@ describe('session store', () => {
       expect(announced()).toBe(0)
       await session.logout()
       expect(announced()).toBe(1)
-      expect(FakeBroadcastChannel.posted.at(-1).data).toEqual({ type: 'session.changed', reason: 'logout', speakerId: 'spk-alice' })
+      expect(FakeBroadcastChannel.posted.filter((p) => p.name === 'jot-session').at(-1).data).toEqual({ type: 'session.changed', reason: 'logout', speakerId: 'spk-alice' })
       await session.login(...ALICE)
       expect(announced()).toBe(2)
       session.expire()

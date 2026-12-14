@@ -4,16 +4,20 @@ import { KEYS, getKV } from 'src/persistence/index.js'
 import { ALLOWED_DOMAINS, ALLOWED_TIERS, normalizeDomain } from 'src/constants/fourthought.js'
 
 const DARK_MODES = ['auto', true, false]
+const OPEN_IN = ['panel', 'tab']
 
 /**
  * User preferences, persisted under `KEYS.settings`: the theme (`dark`:
  * `'auto'`, `true` or `false`) and the tier and domain new thoughts start
- * with. Stored fields that are not valid values are ignored on `load()`.
+ * with, and where the extension's Open Jot opens the app (`openIn`: the
+ * browser's side panel, `'panel'`, or a new `'tab'`). Stored fields that are
+ * not valid values are ignored on `load()`.
  */
 export const useSettingsStore = defineStore('settings', () => {
   const dark = ref('auto')
   const defaultTier = ref('local')
   const defaultDomain = ref('cognicism')
+  const openIn = ref('panel')
 
   let loading = null
   // Fields set since the running `load()` started. Their values are newer than
@@ -22,7 +26,7 @@ export const useSettingsStore = defineStore('settings', () => {
 
   /** Writes the current settings. Best-effort: a storage failure is ignored. */
   function persist () {
-    const value = { dark: dark.value, defaultTier: defaultTier.value, defaultDomain: defaultDomain.value }
+    const value = { dark: dark.value, defaultTier: defaultTier.value, defaultDomain: defaultDomain.value, openIn: openIn.value }
     return getKV().set(KEYS.settings, value).then(() => {}, () => {})
   }
 
@@ -39,7 +43,8 @@ export const useSettingsStore = defineStore('settings', () => {
     const fields = [
       [dark, 'dark', DARK_MODES],
       [defaultTier, 'defaultTier', ALLOWED_TIERS],
-      [defaultDomain, 'defaultDomain', ALLOWED_DOMAINS]
+      [defaultDomain, 'defaultDomain', ALLOWED_DOMAINS],
+      [openIn, 'openIn', OPEN_IN]
     ]
     let applied = false
     for (const [field, key, allowed] of fields) {
@@ -101,5 +106,13 @@ export const useSettingsStore = defineStore('settings', () => {
     return persist()
   }
 
-  return { dark, defaultTier, defaultDomain, load, setDark, setDefaults }
+  /** Sets where Open Jot opens the app. Throws `RangeError` for anything but `'panel'` or `'tab'`. */
+  function setOpenIn (value) {
+    if (!OPEN_IN.includes(value)) throw new RangeError('openIn must be panel or tab')
+    openIn.value = value
+    dirty.add('openIn')
+    return persist()
+  }
+
+  return { dark, defaultTier, defaultDomain, openIn, load, setDark, setDefaults, setOpenIn }
 })

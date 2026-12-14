@@ -111,7 +111,7 @@ describe('createClient: endpoints', () => {
 
   it('votes() GETs /api/fourthought/votes with optional peer_id', async () => {
     const { client, requests } = setup()
-    expect(await client.votes(1)).toEqual({ original: { verity: 0.5, valence: 0 }, aggregate: null, iris: null })
+    expect(await client.votes(1)).toMatchObject({ original: { verity: 0.5, valence: 0 }, aggregate: null, iris: null })
     expect(requests[0]).toMatchObject({ method: 'GET', path: '/api/fourthought/votes', query: { id: '1' } })
     await client.votes(1, 'peer-1')
     expect(requests[1].query).toEqual({ id: '1', peer_id: 'peer-1' })

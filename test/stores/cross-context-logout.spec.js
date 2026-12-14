@@ -49,8 +49,11 @@ async function twoTabs () {
   return { one, two, session, feed, thread, composer }
 }
 
+// The session's posts only: the stores also post storage changes on their own channel.
+const sessionPosts = () => FakeBroadcastChannel.posted.splice(0).filter((post) => post.name === 'jot-session')
+
 function deliver () {
-  for (const { name, data } of FakeBroadcastChannel.posted.splice(0)) postFromAnotherTab(name, data)
+  for (const { name, data } of sessionPosts()) postFromAnotherTab(name, data)
 }
 
 function offline () {
@@ -74,10 +77,11 @@ describe('a logout in another tab', () => {
     expect(Object.keys(thread.nodes)).not.toEqual([])
     const accountCalls = offline()
     await useSessionStore(two).logout()
-    expect(FakeBroadcastChannel.posted).toEqual([
+    const posts = sessionPosts()
+    expect(posts).toEqual([
       { name: 'jot-session', data: { type: 'session.changed', reason: 'logout', speakerId: 'spk-alice' } }
     ])
-    deliver()
+    for (const { name, data } of posts) postFromAnotherTab(name, data)
     await vi.waitFor(() => expect(session.status).toBe('anonymous'))
     expect(session.account).toBeNull()
     expect(session.csrfToken).toBeNull()
@@ -109,7 +113,7 @@ describe('a logout in another tab', () => {
     const three = createPinia()
     setActivePinia(three)
     const reader = await useSessionStore(three).login('reader', 'fictional reader password')
-    const [logout, login] = FakeBroadcastChannel.posted.splice(0)
+    const [logout, login] = sessionPosts()
     expect(logout.data).toMatchObject({ reason: 'logout', speakerId: 'spk-alice' })
     postFromAnotherTab(login.name, login.data)
     await vi.waitFor(() => expect(session.displayName).toBe('Reader'))

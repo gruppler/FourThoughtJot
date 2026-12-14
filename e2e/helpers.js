@@ -13,8 +13,10 @@ export function unique (label) {
 export const byTest = (scope, name) => scope.locator(`[data-test="${name}"]`)
 
 /** Signs in through the login page as `who` (`'member'` or `'admin'`) and waits for the app shell. */
-export async function login (page, who = 'member') {
+export async function login (page, who = 'member', { irisReview = false } = {}) {
   const { appUrl, [who]: account } = node()
+  // Stake stakes at once unless a test asks for Iris review (Rhizome's default).
+  await page.addInitScript((on) => localStorage.setItem('fourthought-iris-review', on ? '1' : '0'), irisReview)
   await page.goto(`${appUrl}/login`)
   await page.locator('input[name="login_name"]').fill(account.login)
   await page.locator('input[name="password"]').fill(account.password)

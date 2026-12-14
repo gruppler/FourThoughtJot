@@ -87,7 +87,7 @@ describe('test harness', () => {
     expect(rhizome.state.entries.at(-1)).toEqual(staked)
 
     await post('/api/fourthought/vote', { id: staked.id, verity: 1, valence: 1 }, login.csrf_token)
-    expect(await (await fetch(`${NODE}/api/fourthought/votes?id=${staked.id}`)).json()).toEqual({
+    expect(await (await fetch(`${NODE}/api/fourthought/votes?id=${staked.id}`)).json()).toMatchObject({
       original: { verity: 0.5, valence: 0 },
       aggregate: { verity: 1, valence: 1, count: 1 },
       iris: null

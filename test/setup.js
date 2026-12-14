@@ -11,6 +11,8 @@ import { closeSessionChannel } from 'src/services/session-sync.js'
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
 
 beforeEach(() => {
+  // Stake stakes at once, unless a test turns Iris review on (Rhizome's default).
+  globalThis.localStorage?.setItem('fourthought-iris-review', '0')
   setActivePinia(createPinia())
   globalThis.BroadcastChannel = FakeBroadcastChannel
 })

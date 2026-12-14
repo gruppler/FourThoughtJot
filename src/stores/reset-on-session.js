@@ -3,9 +3,18 @@ import { useSessionStore } from 'src/stores/session.js'
 import { useFeedStore } from 'src/stores/feed.js'
 import { useThreadStore } from 'src/stores/thread.js'
 import { useComposerStore } from 'src/stores/composer.js'
+import { useVoteSummariesStore } from 'src/stores/vote-summaries.js'
+import { useChatStore } from 'src/stores/chat.js'
+import { useNotificationsStore } from 'src/stores/notifications.js'
+import { useSpeakerGroupsStore } from 'src/stores/speaker-groups.js'
+import { useCapabilitiesStore } from 'src/stores/capabilities.js'
+import { forgetThreadPlaces } from 'src/composables/thread-scroll.js'
+import { useMentionableStore } from 'src/stores/mentionable.js'
+import { useNotificationSettingsStore } from 'src/stores/notification-settings.js'
 
 /**
- * Resets the account-scoped stores (the feed and the open thread) whenever
+ * Resets the account-scoped stores (the feed, the open thread, the
+ * vote summaries, the chat, the notifications and the speaker groups) whenever
  * the session leaves `authenticated`, the signed-in speaker changes, or the
  * home node changes, so nothing loaded for one account is shown to the next.
  *
@@ -23,9 +32,22 @@ export function resetOnSessionChange () {
   const feed = useFeedStore()
   const thread = useThreadStore()
   const composer = useComposerStore()
+  const summaries = useVoteSummariesStore()
+  const chat = useChatStore()
+  const notifications = useNotificationsStore()
+  const groups = useSpeakerGroupsStore()
+  const capabilities = useCapabilitiesStore()
   const reset = () => {
+    capabilities.reset()
+    groups.reset()
+    chat.reset()
+    notifications.reset()
     feed.reset()
     thread.reset()
+    forgetThreadPlaces()
+    useMentionableStore().reset()
+    useNotificationSettingsStore().reset()
+    summaries.reset()
   }
   let speaker = session.account?.speaker?.speaker_id ?? null
   let node = session.nodeUrl ?? null

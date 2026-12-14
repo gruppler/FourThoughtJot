@@ -33,8 +33,12 @@ export function createClient ({ transport, getCsrf, getEpoch = () => 0, refreshC
 
   const get = (path, query) => send({ method: 'GET', path, query })
 
-  async function post (path, body) {
-    const req = { method: 'POST', path, body }
+  const post = (path, body) => write('POST', path, body)
+  const put = (path, body) => write('PUT', path, body)
+  const del = (path, body) => write('DELETE', path, body)
+
+  async function write (method, path, body) {
+    const req = { method, path, body }
     // The generation is read with the token, so the retry stays with the session that started the write.
     const epoch = getEpoch()
     let rejected
@@ -53,13 +57,35 @@ export function createClient ({ transport, getCsrf, getEpoch = () => 0, refreshC
     account: () => get('/api/account'),
     login: (login_name, password) => post('/api/account/login', { login_name, password }),
     logout: () => post('/api/account/logout', {}),
+    setPrivateProcessing: (allow_external) => put('/api/account/private-processing', { allow_external }),
+    range: (query = {}) => get('/api/fourthought/range', { roots: 1, ...query }),
+    speakerGroups: () => get('/api/account/speaker-groups'),
+    saveSpeakerGroup: (group) => post('/api/account/speaker-groups', { group }),
+    speakerGroupChoices: () => get('/api/account/speaker-groups/choices'),
+    changePassword: (current_password, new_password) =>
+      post('/api/account/change-password', { current_password, new_password }),
 
     list: (query = {}) => get('/api/fourthought/list', { ...query, include_reply_counts: 1, include_origin: 1 }),
-    thread: (id, peer_id) => get('/api/fourthought/thread', { id, peer_id, include_origin: 1 }),
+    // What this node offers beyond the base API (`{ features: [...] }`); 404 on older nodes.
+    capabilities: () => get('/api/fourthought/capabilities'),
+    // `include_votes` attaches each node's vote summary as `votes` (feature `thread_votes`).
+    thread: (id, peer_id, { include_votes } = {}) =>
+      get('/api/fourthought/thread', { id, peer_id, include_origin: 1, ...(include_votes ? { include_votes: 1 } : {}) }),
     reference: (id, peer_id) => get('/api/fourthought/reference', { id, peer_id }),
-    votes: (id, peer_id) => get('/api/fourthought/votes', { id, peer_id }),
+    // Up to 50 at once (feature `references_batch`): `{ entries: { id: entry }, unavailable: { id: reason } }`.
+    references: (ids, peer_id) => get('/api/fourthought/references', { ids: ids.join(','), peer_id }),
+    // `include_voters` adds each speaker's latest vote as `voters` (feature `vote_voters`).
+    votes: (id, peer_id, { include_voters } = {}) =>
+      get('/api/fourthought/votes', { id, peer_id, ...(include_voters ? { include_voters: 1 } : {}) }),
+    // The node's CSV of what `query` matches (`/list`'s filters); `scope: 'all'`
+    // takes every thought I can see (feature `export_scope`). Resolves the text.
+    exportCsv: async (query = {}) => {
+      const data = await get('/api/fourthought/export.csv', query)
+      return typeof data?.raw === 'string' ? data.raw : ''
+    },
     speakers: () => get('/api/fourthought/speakers'),
     peers: () => get('/api/rhizome/v1/peers'),
+    peerContext: (node_id) => get(`/api/rhizome/v1/peers/${encodeURIComponent(node_id)}/context`),
     peerSearch: (node_id, query) => get(`/api/rhizome/v1/peers/${encodeURIComponent(node_id)}/search`, query),
 
     stake: (payload) => post('/api/fourthought/stake', payload),
@@ -74,6 +100,62 @@ export function createClient ({ transport, getCsrf, getEpoch = () => 0, refreshC
       tier,
       ...(provided_type ? { provided_type } : {})
     }),
+
+    // Chat: one server-kept conversation per speaker, saved by revision. A
+    // turn is a run; its answer comes from `/ws/chat/<run_id>` or `chatStatus`.
+    chatHistory: () => get('/api/chat/history'),
+    saveChatHistory: ({ speaker_id, revision, messages, completed_run_id }) => put('/api/chat/history', {
+      speaker_id,
+      revision,
+      messages,
+      ...(completed_run_id ? { completed_run_id } : {})
+    }),
+    // `confirm_stakes` makes Iris propose stakes for the speaker to confirm
+    // instead of saving them (feature `stake_confirmation`); older nodes ignore it.
+    chatRun: ({ prompt, history, max_steps = 4, preparation_token, confirm_stakes = true }) => post('/api/chat/run', {
+      prompt,
+      max_steps,
+      ...(preparation_token ? { preparation_token } : {}),
+      agent_kwargs: { history, ...(confirm_stakes ? { confirm_stakes: true } : {}) }
+    }),
+    // Stakes Iris proposed in chat that await the speaker: `{ proposals }`.
+    chatProposals: () => get('/api/chat/proposals'),
+    // Stakes a proposal (with optional `edits`) or discards it.
+    stakeProposal: (id, edits) => post(`/api/chat/proposals/${encodeURIComponent(id)}`, { action: 'stake', ...(edits ? { edits } : {}) }),
+    discardProposal: (id) => post(`/api/chat/proposals/${encodeURIComponent(id)}`, { action: 'discard' }),
+    // Prepares the thread of `id` for the conversation at `revision`; resolves
+    // `{ prompt, private, preparation_token }`. The prompt must be saved as the
+    // next user message before the run that carries the token.
+    chatThreadContext: ({ id, peer_id, revision }) => {
+      const query = new URLSearchParams({ id: String(id) })
+      if (peer_id) query.set('peer_id', peer_id)
+      return post(`/api/chat/thread-context?${query}`, { revision, agent_kwargs: {} })
+    },
+
+    // Notifications: feedback requests to and from this speaker, and replies
+    // and votes on their thoughts. `status` is read, dismissed or cleared.
+    notifications: () => get('/api/feedback'),
+    notification: (id) => get(`/api/feedback/${encodeURIComponent(id)}`),
+    setNotificationStatus: (id, status) => post(`/api/feedback/${encodeURIComponent(id)}`, { status }),
+    accessibleSpeakers: () => get('/api/fourthought/accessible-speakers'),
+    // Which events notify the signed-in speaker, and the node's Web Push key.
+    notificationSettings: () => get('/api/account/notifications'),
+    setNotificationSettings: (patch) => put('/api/account/notifications', patch),
+    // This browser's push subscription (`PushSubscription.toJSON()`), kept per speaker.
+    addPushSubscription: (subscription) => post('/api/account/push-subscriptions', { subscription }),
+    removePushSubscription: (endpoint) => del('/api/account/push-subscriptions', { endpoint }),
+    // The node's signed manifest; `node_id` names this node to its peers.
+    manifest: () => get('/.well-known/rhizome'),
+    // Asks `recipients` (`[{ node_id, source_id }]`) to vote on or reply to
+    // `target` (`{ node_id, thought }`). `request_id` makes a retry idempotent.
+    requestFeedback: ({ request_id, target, recipients, action = 'either', note = '' }) =>
+      post('/api/feedback', { request_id, target, recipients, action, note }),
+    chatStatus: (run_id) => get(`/api/chat/status/${encodeURIComponent(run_id)}`),
+    // The speaker's active runs; a node that can cancel them lists `run_cancel` in `features`.
+    chatRuns: () => get('/api/chat/runs'),
+    // Stops a run on the node (feature `run_cancel` of `chatRuns`).
+    cancelChat: (run_id) => post(`/api/chat/cancel/${encodeURIComponent(run_id)}`, {}),
+
     distill: async ({ text, tier }) => {
       if (text.length > MAX_DISTILL) {
         throw new RhizomeError('validation', { message: 'text must be 50000 characters or fewer' })
