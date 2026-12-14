@@ -1,0 +1,378 @@
+import { defineStore } from 'pinia'
+import { ref } from 'vue'
+import { useRhizome } from 'src/services/rhizome/index.js'
+import { useSessionStore } from 'src/stores/session.js'
+
+const POLL_MS = 1000
+
+const failure = (err) => ({ kind: err?.kind ?? 'server', status: err?.status ?? 0, message: err?.message ?? String(err) })
+
+/** The run's answer text from a `completed` result. */
+const responseOf = (result) => (typeof result?.response === 'string' ? result.response : '')
+
+/**
+ * The websocket address of run `id` on this page's own origin, or null where
+ * the page is not served by the node (the extension), which polls instead:
+ * Rhizome takes `/ws/` only from its own origin.
+ */
+function socketUrl (id) {
+  if (process.env.MODE === 'bex' || typeof globalThis.WebSocket !== 'function') return null
+  const { protocol, host } = window.location
+  return `${protocol === 'https:' ? 'wss' : 'ws'}://${host}/ws/chat/${encodeURIComponent(id)}`
+}
+
+/**
+ * The speaker's conversation with the node's agent (Iris), kept by Rhizome
+ * under `/api/chat/history` and saved by revision.
+ *
+ * `send(text)` saves the message, starts a run with the earlier messages as
+ * history, follows it (the websocket where the page shares the node's origin,
+ * else `/api/chat/status` once a second; a dropped socket falls back to
+ * polling) and saves the answer. `steps` lists the run's tool calls as they
+ * arrive. A run that fails leaves the message in the conversation, and
+ * `retry()` runs it again. A save that finds the conversation changed
+ * elsewhere (409) reloads it and sets `error.kind` to `conflict`.
+ *
+ * `reset()` forgets everything and drops every answer still out.
+ */
+export const useChatStore = defineStore('chat', () => {
+  const messages = ref([])
+  const revision = ref(null)
+  const speakerId = ref(null)
+  const loaded = ref(false)
+  const loading = ref(false)
+  const running = ref(false)
+  const steps = ref([])
+  const error = ref(null)
+  // Stakes Iris proposed, awaiting the speaker (oldest first), and whether
+  // the node asks at all: null until known, false where it stakes at once.
+  const proposals = ref([])
+  const confirmsStakes = ref(null)
+  // A proposal being staked or discarded, and the last failure, by id.
+  const deciding = ref({})
+  const proposalErrors = ref({})
+
+  let epoch = 0
+  let socket = null
+
+  function fail (err) {
+    if (err?.kind === 'auth') useSessionStore().expire()
+    error.value = failure(err)
+  }
+
+  async function load () {
+    const started = epoch
+    loading.value = true
+    try {
+      const data = await useRhizome().chatHistory()
+      if (started !== epoch) return
+      messages.value = Array.isArray(data.messages) ? data.messages : []
+      revision.value = data.revision ?? 0
+      speakerId.value = data.speaker_id ?? useSessionStore().speakerId
+      loaded.value = true
+      loadProposals()
+    } catch (err) {
+      if (started === epoch) fail(err)
+    } finally {
+      if (started === epoch) loading.value = false
+    }
+  }
+
+  /** Saves `next` as the conversation. Resolves whether it was saved. */
+  async function save (next, completedRunId) {
+    const started = epoch
+    try {
+      const data = await useRhizome().saveChatHistory({
+        speaker_id: speakerId.value ?? useSessionStore().speakerId,
+        revision: revision.value ?? 0,
+        messages: next,
+        completed_run_id: completedRunId
+      })
+      if (started !== epoch) return false
+      revision.value = data.revision
+      messages.value = next
+      return true
+    } catch (err) {
+      if (started !== epoch) return false
+      if (err?.status === 409) {
+        await load()
+        error.value = { kind: 'conflict', status: 409, message: 'The conversation changed in another tab' }
+      } else {
+        fail(err)
+      }
+      return false
+    }
+  }
+
+  function step (event) {
+    if (event.type === 'tool_call') {
+      steps.value = [...steps.value, { tool: event.tool, description: event.description ?? '', result: null }]
+    } else if (event.type === 'tool_result') {
+      const list = [...steps.value]
+      for (let i = list.length - 1; i >= 0; i--) {
+        if (list[i].tool === event.tool && list[i].result === null) {
+          list[i] = { ...list[i], result: event.result ?? '' }
+          break
+        }
+      }
+      steps.value = list
+    }
+  }
+
+  // The run last started, so Stop can cancel it on the node.
+  let runId = null
+  // The node's chat features (`run_cancel`, `stake_confirmation`), from `/api/chat/runs`; asked once.
+  let features = null
+  const chatFeatures = () => {
+    features ??= useRhizome().chatRuns().then(
+      (data) => new Set(Array.isArray(data?.features) ? data.features : []),
+      () => { features = null; return new Set() })
+    return features
+  }
+
+  /** Asks the node to stop run `id`, where it can. Best effort: never rejects. */
+  async function cancel (id) {
+    if (runId === id) runId = null
+    try {
+      if ((await chatFeatures()).has('run_cancel')) await useRhizome().cancelChat(id)
+    } catch {}
+  }
+
+  /** Reads the stakes awaiting the speaker, where the node proposes them. Never rejects. */
+  async function loadProposals () {
+    const started = epoch
+    const known = await chatFeatures()
+    if (started !== epoch) return
+    confirmsStakes.value = known.has('stake_confirmation')
+    if (!confirmsStakes.value) return
+    try {
+      const data = await useRhizome().chatProposals()
+      if (started === epoch) proposals.value = Array.isArray(data?.proposals) ? data.proposals : []
+    } catch (err) {
+      if (started === epoch && err?.kind === 'auth') useSessionStore().expire()
+    }
+  }
+
+  function propose (proposal) {
+    if (!proposal?.id || proposals.value.some((p) => p.id === proposal.id)) return
+    proposals.value = [...proposals.value, proposal]
+  }
+
+  async function decide (id, act) {
+    if (deciding.value[id]) return null
+    const started = epoch
+    deciding.value = { ...deciding.value, [id]: true }
+    const { [id]: _was, ...others } = proposalErrors.value
+    proposalErrors.value = others
+    try {
+      const data = await act()
+      if (started !== epoch) return null
+      proposals.value = proposals.value.filter((p) => p.id !== id)
+      return data
+    } catch (err) {
+      if (started !== epoch) return null
+      if (err?.kind === 'auth') useSessionStore().expire()
+      // Already staked or discarded elsewhere: it no longer waits here.
+      if (err?.status === 404 || err?.status === 409) proposals.value = proposals.value.filter((p) => p.id !== id)
+      else proposalErrors.value = { ...proposalErrors.value, [id]: err?.message || 'Could not save' }
+      return null
+    } finally {
+      if (started === epoch) {
+        const { [id]: _done, ...rest } = deciding.value
+        deciding.value = rest
+      }
+    }
+  }
+
+  /** Stakes proposal `id`, with `edits` to its fields. Resolves the saved entry, or null. */
+  const stakeProposal = async (id, edits) => (await decide(id, () => useRhizome().stakeProposal(id, edits)))?.entry ?? null
+  /** Discards proposal `id`. Resolves whether it was. */
+  const discardProposal = async (id) => Boolean(await decide(id, () => useRhizome().discardProposal(id)))
+
+  /** Resolves the answer of run `id`, polling its status. */
+  async function poll (id, valid) {
+    for (;;) {
+      const data = await useRhizome().chatStatus(id)
+      if (!valid()) return null
+      if (data.status === 'completed') return responseOf(data.result)
+      if (data.status === 'failed') throw { kind: 'server', message: data.error || 'The run failed' }
+      if (data.status === 'cancelled') return null
+      await new Promise((resolve) => setTimeout(resolve, POLL_MS))
+      if (!valid()) return null
+    }
+  }
+
+  /** Resolves the answer of run `id`, over the websocket while it lasts. */
+  function follow (id, valid) {
+    const url = socketUrl(id)
+    if (!url) return poll(id, valid)
+    return new Promise((resolve, reject) => {
+      let settled = false
+      const ws = new globalThis.WebSocket(url)
+      socket = ws
+      const settle = (fn, value) => {
+        if (settled) return
+        settled = true
+        if (socket === ws) socket = null
+        try { ws.close() } catch {}
+        fn(value)
+      }
+      ws.onmessage = (message) => {
+        if (!valid()) return settle(resolve, null)
+        let event
+        try { event = JSON.parse(message.data) } catch { return }
+        if (event.type === 'completed') settle(resolve, responseOf(event.result))
+        else if (event.type === 'failed') settle(reject, { kind: 'server', message: event.error || 'The run failed' })
+        else if (event.type === 'cancelled') settle(resolve, null)
+        else if (event.type === 'stake_proposed') propose(event.proposal)
+        else step(event)
+      }
+      // A refused or dropped socket leaves the run going on the server.
+      const fallback = () => {
+        if (settled) return
+        settled = true
+        if (socket === ws) socket = null
+        poll(id, valid).then(resolve, reject)
+      }
+      ws.onerror = fallback
+      ws.onclose = fallback
+    })
+  }
+
+  async function run (prompt, history, preparationToken) {
+    const started = epoch
+    const valid = () => started === epoch
+    running.value = true
+    steps.value = []
+    error.value = null
+    runId = null
+    try {
+      const { run_id: id } = await useRhizome().chatRun({ prompt, history, preparation_token: preparationToken })
+      runId = id
+      if (!valid()) return cancel(id)
+      const answer = await follow(id, valid)
+      // The run's proposals, also where its events did not arrive (polling).
+      if (valid()) loadProposals()
+      if (!valid() || answer === null) return
+      await save([...history, { role: 'user', content: prompt }, { role: 'assistant', content: answer }], id)
+    } catch (err) {
+      if (valid()) fail(err)
+    } finally {
+      if (valid()) running.value = false
+    }
+  }
+
+  /** Sends `text` and waits for the answer. Resolves whether it was sent. */
+  async function send (text) {
+    const prompt = String(text ?? '').trim()
+    if (!prompt || running.value) return false
+    const history = messages.value
+    running.value = true
+    const saved = await save([...history, { role: 'user', content: prompt }])
+    if (!saved) {
+      running.value = false
+      return false
+    }
+    await run(prompt, history)
+    return true
+  }
+
+  /**
+   * Brings the thread of thought `id` (from `peerId` when set) into the
+   * conversation, as Rhizome's "Discuss in chat" does: the node prepares the
+   * thread for this revision, the prompt it returns is saved as the next
+   * message, and the run carries the one-use preparation token. Resolves
+   * whether the run started; a failure is left in `error`.
+   */
+  async function discuss (id, peerId = null) {
+    if (running.value) return false
+    if (!loaded.value) await load()
+    if (!loaded.value) return false
+    const started = epoch
+    running.value = true
+    error.value = null
+    steps.value = []
+    let prepared
+    try {
+      prepared = await useRhizome().chatThreadContext({ id, peer_id: peerId, revision: revision.value ?? 0 })
+    } catch (err) {
+      if (started === epoch) {
+        running.value = false
+        if (err?.status === 409) await load()
+        fail(err)
+      }
+      return false
+    }
+    if (started !== epoch) return false
+    const history = messages.value
+    const saved = await save([...history, { role: 'user', content: prepared.prompt }])
+    if (!saved) {
+      running.value = false
+      return false
+    }
+    run(prepared.prompt, history, prepared.preparation_token)
+    return true
+  }
+
+  /** Runs the conversation's last message again, when it has no answer. */
+  async function retry () {
+    const last = messages.value.at(-1)
+    if (running.value || last?.role !== 'user') return
+    await run(last.content, messages.value.slice(0, -1))
+  }
+
+  /**
+   * Stops waiting for the answer and takes the unanswered message back, for
+   * a send made by mistake. A node with `run_cancel` stops the run; an older
+   * one may still finish it, and its answer is dropped. Reads the conversation again
+   * first, in case the stop came while the message was being saved.
+   * Resolves the text taken back, or null.
+   */
+  async function stop () {
+    if (!running.value) return null
+    epoch++
+    if (runId) cancel(runId)
+    try { socket?.close() } catch {}
+    socket = null
+    running.value = false
+    steps.value = []
+    await load()
+    const last = messages.value.at(-1)
+    if (last?.role !== 'user') return null
+    return (await save(messages.value.slice(0, -1))) ? last.content : null
+  }
+
+  /** Clears the conversation on the node. */
+  async function clear () {
+    if (running.value) return false
+    error.value = null
+    steps.value = []
+    return save([])
+  }
+
+  function reset () {
+    epoch++
+    features = null
+    proposals.value = []
+    confirmsStakes.value = null
+    deciding.value = {}
+    proposalErrors.value = {}
+    runId = null
+    try { socket?.close() } catch {}
+    socket = null
+    messages.value = []
+    revision.value = null
+    speakerId.value = null
+    loaded.value = false
+    loading.value = false
+    running.value = false
+    steps.value = []
+    error.value = null
+  }
+
+  return {
+    messages, revision, loaded, loading, running, steps, error,
+    proposals, confirmsStakes, deciding, proposalErrors,
+    load, send, discuss, retry, stop, clear, reset, loadProposals, stakeProposal, discardProposal
+  }
+})

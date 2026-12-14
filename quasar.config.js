@@ -17,12 +17,17 @@ try {
  * this proxy the browser sends `same-origin`, which passes.
  * An invalid `target` throws when the config loads.
  */
-function rhizomeProxy (target) {
+function rhizomeProxy (target, { ws = false } = {}) {
   const origin = new URL(target).origin
   return {
     target,
     changeOrigin: true,
-    configure: (proxy) => proxy.on('proxyReq', (req) => req.setHeader('origin', origin))
+    ws,
+    configure: (proxy) => {
+      proxy.on('proxyReq', (req) => req.setHeader('origin', origin))
+      // A websocket upgrade is a different request event, with the same check.
+      proxy.on('proxyReqWs', (req) => req.setHeader('origin', origin))
+    }
   }
 }
 
@@ -64,6 +69,7 @@ export default configure(function (ctx) {
       open: true,
       proxy: {
         '/api': rhizomeProxy(rhizomeUrl),
+        '/ws': rhizomeProxy(rhizomeUrl, { ws: true }),
         '/.well-known/rhizome': rhizomeProxy(rhizomeUrl)
       }
     },

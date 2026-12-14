@@ -1,0 +1,282 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { HttpResponse } from 'msw'
+import { server } from '../msw/server.js'
+import { rhizome } from '../msw/handlers.js'
+import { atNodeOrigin, resetApp } from '../helpers/app.js'
+import { useSessionStore } from 'src/stores/session.js'
+import { useChatStore } from 'src/stores/chat.js'
+
+beforeEach(() => {
+  atNodeOrigin()
+  vi.stubGlobal('WebSocket', undefined)
+})
+afterEach(async () => {
+  vi.unstubAllGlobals()
+  await resetApp()
+})
+
+async function signedIn (login = 'alice') {
+  rhizome.signIn(login)
+  await useSessionStore().init()
+  const chat = useChatStore()
+  await chat.load()
+  return chat
+}
+
+function requestsTo (method, path) {
+  const seen = []
+  server.events.on('request:start', async ({ request }) => {
+    const url = new URL(request.url)
+    if (request.method === method && url.pathname.startsWith(path)) {
+      seen.push(method === 'GET' ? url.pathname : await request.clone().json())
+    }
+  })
+  return seen
+}
+
+/** A WebSocket stand-in: `sockets` holds each one opened, `emit` sends it a frame. */
+function fakeSockets () {
+  const sockets = []
+  class FakeSocket {
+    constructor (url) {
+      this.url = url
+      this.closed = false
+      sockets.push(this)
+    }
+
+    emit (event) { this.onmessage?.({ data: JSON.stringify(event) }) }
+    close () { this.closed = true }
+  }
+  vi.stubGlobal('WebSocket', FakeSocket)
+  return sockets
+}
+
+describe('useChatStore', () => {
+  it('loads the speaker\'s conversation', async () => {
+    rhizome.state.chats['spk-alice'] = { revision: 3, messages: [{ role: 'user', content: 'Hi' }, { role: 'assistant', content: 'Hello' }] }
+    const chat = await signedIn()
+    expect(chat.loaded).toBe(true)
+    expect(chat.revision).toBe(3)
+    expect(chat.messages).toEqual([{ role: 'user', content: 'Hi' }, { role: 'assistant', content: 'Hello' }])
+  })
+
+  it('saves the message, runs it with the earlier history, then saves the answer', async () => {
+    rhizome.state.chats['spk-alice'] = { revision: 1, messages: [{ role: 'user', content: 'Before' }, { role: 'assistant', content: 'Reply' }] }
+    const chat = await signedIn()
+    const puts = requestsTo('PUT', '/api/chat/history')
+    const runs = requestsTo('POST', '/api/chat/run')
+    expect(await chat.send('  Now?  ')).toBe(true)
+    expect(runs).toEqual([{ prompt: 'Now?', max_steps: 4, agent_kwargs: { history: [{ role: 'user', content: 'Before' }, { role: 'assistant', content: 'Reply' }], confirm_stakes: true } }])
+    expect(puts.map((p) => [p.revision, p.messages.length, p.completed_run_id])).toEqual([[1, 3, undefined], [2, 4, expect.any(String)]])
+    expect(chat.messages.at(-1)).toEqual({ role: 'assistant', content: 'You said: Now?' })
+    expect(rhizome.state.chats['spk-alice'].revision).toBe(3)
+    expect(chat.running).toBe(false)
+    expect(chat.error).toBeNull()
+  })
+
+  it('ignores an empty message, and a second one while running', async () => {
+    rhizome.state.chatAnswer = null
+    const chat = await signedIn()
+    expect(await chat.send('   ')).toBe(false)
+    chat.send('First')
+    await vi.waitFor(() => expect(Object.keys(rhizome.state.chatRuns)).toHaveLength(1))
+    expect(await chat.send('Second')).toBe(false)
+    chat.reset()
+  })
+
+  it('polls the run status until it completes', async () => {
+    rhizome.state.chatAnswer = null
+    const chat = await signedIn()
+    const polls = requestsTo('GET', '/api/chat/status/')
+    const sent = chat.send('Slow one')
+    await vi.waitFor(() => expect(polls.length).toBeGreaterThan(0))
+    expect(chat.running).toBe(true)
+    const [run] = Object.values(rhizome.state.chatRuns)
+    Object.assign(run, { status: 'completed', result: { response: 'Done' } })
+    await sent
+    expect(chat.messages.at(-1)).toEqual({ role: 'assistant', content: 'Done' })
+  })
+
+  it('follows the run over the websocket, listing its tool steps', async () => {
+    rhizome.state.chatAnswer = null
+    const sockets = fakeSockets()
+    const chat = await signedIn()
+    const sent = chat.send('Look it up')
+    await vi.waitFor(() => expect(sockets).toHaveLength(1))
+    expect(sockets[0].url).toMatch(/^ws:\/\/node\.test\/ws\/chat\/run1/)
+    sockets[0].emit({ type: 'tool_call', tool: 'fourthought_read', description: 'Reading thoughts' })
+    sockets[0].emit({ type: 'tool_result', tool: 'fourthought_read', result: '3 thoughts' })
+    expect(chat.steps).toEqual([{ tool: 'fourthought_read', description: 'Reading thoughts', result: '3 thoughts' }])
+    sockets[0].emit({ type: 'completed', result: { response: '**Found** them' } })
+    await sent
+    expect(sockets[0].closed).toBe(true)
+    expect(chat.messages.at(-1)).toEqual({ role: 'assistant', content: '**Found** them' })
+  })
+
+  it('falls back to polling when the socket drops', async () => {
+    const sockets = fakeSockets()
+    const chat = await signedIn()
+    const sent = chat.send('Hello')
+    await vi.waitFor(() => expect(sockets).toHaveLength(1))
+    sockets[0].onclose()
+    await sent
+    expect(chat.messages.at(-1)).toEqual({ role: 'assistant', content: 'You said: Hello' })
+  })
+
+  it('keeps the message after a failed run, and retries it', async () => {
+    rhizome.state.chatAnswer = null
+    const chat = await signedIn()
+    const sent = chat.send('Fail me')
+    await vi.waitFor(() => expect(Object.keys(rhizome.state.chatRuns)).toHaveLength(1))
+    Object.assign(Object.values(rhizome.state.chatRuns)[0], { status: 'failed', error: 'model unavailable' })
+    await sent
+    expect(chat.error).toMatchObject({ kind: 'server', message: 'model unavailable' })
+    expect(chat.messages).toEqual([{ role: 'user', content: 'Fail me' }])
+    rhizome.state.chatAnswer = (prompt) => `Second try: ${prompt}`
+    await chat.retry()
+    expect(chat.error).toBeNull()
+    expect(chat.messages).toEqual([{ role: 'user', content: 'Fail me' }, { role: 'assistant', content: 'Second try: Fail me' }])
+    expect(Object.values(rhizome.state.chatRuns)[1].history).toEqual([])
+  })
+
+  it('reloads and reports a conversation changed in another tab', async () => {
+    const chat = await signedIn()
+    rhizome.state.chats['spk-alice'] = { revision: 5, messages: [{ role: 'user', content: 'Elsewhere' }] }
+    expect(await chat.send('Here')).toBe(false)
+    expect(chat.error).toMatchObject({ kind: 'conflict' })
+    expect(chat.messages).toEqual([{ role: 'user', content: 'Elsewhere' }])
+    expect(chat.revision).toBe(5)
+    expect(Object.keys(rhizome.state.chatRuns)).toHaveLength(0)
+  })
+
+  it('reports a forbidden run', async () => {
+    server.use(...rhizome({ 'POST /api/chat/run': () => HttpResponse.json({ error: 'use_paid_models is not enabled for this account' }, { status: 403 }) }))
+    const chat = await signedIn()
+    await chat.send('Hi')
+    expect(chat.error).toMatchObject({ kind: 'forbidden' })
+  })
+
+  it('clears the conversation on the node', async () => {
+    rhizome.state.chats['spk-alice'] = { revision: 2, messages: [{ role: 'user', content: 'Old' }] }
+    const chat = await signedIn()
+    expect(await chat.clear()).toBe(true)
+    expect(chat.messages).toEqual([])
+    expect(rhizome.state.chats['spk-alice']).toEqual({ revision: 3, messages: [] })
+  })
+
+  it('drops an answer that arrives after a reset', async () => {
+    rhizome.state.chatAnswer = null
+    const chat = await signedIn()
+    const sent = chat.send('Hi')
+    await vi.waitFor(() => expect(Object.keys(rhizome.state.chatRuns)).toHaveLength(1))
+    chat.reset()
+    Object.assign(Object.values(rhizome.state.chatRuns)[0], { status: 'completed', result: { response: 'Late' } })
+    await sent
+    expect(chat.messages).toEqual([])
+    expect(chat.loaded).toBe(false)
+  })
+})
+
+describe('discuss', () => {
+  it('prepares the thread, saves its prompt, then runs with the preparation token', async () => {
+    const chat = await signedIn()
+    const runs = requestsTo('POST', '/api/chat/run')
+    expect(await chat.discuss(1)).toBe(true)
+    await vi.waitFor(() => expect(chat.running).toBe(false))
+    expect(runs).toHaveLength(1)
+    expect(runs[0]).toMatchObject({ prompt: 'Integrate [this thread](/fourthought?thought=1).', agent_kwargs: { history: [] } })
+    expect(runs[0].preparation_token).toMatch(/^a+1$/)
+    expect(chat.messages).toEqual([
+      { role: 'user', content: 'Integrate [this thread](/fourthought?thought=1).' },
+      { role: 'assistant', content: 'You said: Integrate [this thread](/fourthought?thought=1).' }
+    ])
+    expect(chat.error).toBeNull()
+  })
+
+  it('names the peer of a peer\'s thread', async () => {
+    const chat = await signedIn()
+    await chat.discuss('fourthought:stake:x', 'peer-1')
+    await vi.waitFor(() => expect(chat.running).toBe(false))
+    expect(chat.messages[0].content).toBe('Integrate [this thread](/fourthought?thought=fourthought%3Astake%3Ax&node=peer-1).')
+  })
+
+  it('keeps the conversation and reports why when the node refuses the thread', async () => {
+    const chat = await signedIn()
+    expect(await chat.discuss(404)).toBe(false)
+    expect(chat.running).toBe(false)
+    expect(chat.messages).toEqual([])
+    expect(chat.error).toMatchObject({ status: 404 })
+  })
+
+  it('reloads after another tab changed the conversation', async () => {
+    const chat = await signedIn()
+    rhizome.state.chats['spk-alice'] = { revision: 3, messages: [{ role: 'user', content: 'elsewhere' }] }
+    expect(await chat.discuss(1)).toBe(false)
+    expect(chat.error).toMatchObject({ status: 409 })
+    expect(chat.revision).toBe(3)
+    expect(chat.messages).toEqual([{ role: 'user', content: 'elsewhere' }])
+  })
+})
+
+describe('stopping a run', () => {
+  it('cancels it on a node with run_cancel, and drops its answer', async () => {
+    rhizome.state.chatAnswer = null
+    rhizome.state.features = ['run_cancel']
+    const chat = await signedIn()
+    fakeSockets()
+    chat.send('Oops')
+    await vi.waitFor(() => expect(Object.keys(rhizome.state.chatRuns)).toHaveLength(1))
+    expect(await chat.stop()).toBe('Oops')
+    const [run] = Object.values(rhizome.state.chatRuns)
+    await vi.waitFor(() => expect(run.status).toBe('cancelled'))
+    expect(chat.messages).toEqual([])
+  })
+
+  it('only stops waiting on a node without it', async () => {
+    rhizome.state.chatAnswer = null
+    const chat = await signedIn()
+    fakeSockets()
+    const cancels = requestsTo('POST', '/api/chat/cancel')
+    chat.send('Oops')
+    await vi.waitFor(() => expect(Object.keys(rhizome.state.chatRuns)).toHaveLength(1))
+    expect(await chat.stop()).toBe('Oops')
+    expect(cancels).toEqual([])
+    expect(Object.values(rhizome.state.chatRuns)[0].status).toBe('in_progress')
+  })
+})
+
+describe('stake proposals', () => {
+  it("shows each one as the run proposes it, then the node's list once it ends", async () => {
+    rhizome.state.chatAnswer = null
+    rhizome.state.features = ['stake_confirmation']
+    const sockets = fakeSockets()
+    const chat = await signedIn()
+    await vi.waitFor(() => expect(chat.confirmsStakes).toBe(true))
+    const sent = chat.send('Stake that')
+    await vi.waitFor(() => expect(sockets).toHaveLength(1))
+    const proposed = { id: 'p1', author: 'agent', thought: 'A thought.', type: 'statement', verity: 0.6, valence: 0 }
+    sockets[0].emit({ type: 'stake_proposed', proposal: proposed })
+    sockets[0].emit({ type: 'stake_proposed', proposal: proposed })
+    expect(chat.proposals).toEqual([proposed])
+    rhizome.state.proposals.push({ ...proposed, owner: 'spk-alice', status: 'pending' })
+    sockets[0].emit({ type: 'completed', result: { response: 'Proposed one stake.', proposals: [proposed] } })
+    await sent
+    await vi.waitFor(() => expect(chat.proposals).toEqual([{ ...proposed, status: 'pending' }]))
+  })
+
+  it("drops one staked or discarded elsewhere, and knows a node that doesn't ask", async () => {
+    rhizome.state.features = ['stake_confirmation']
+    rhizome.state.proposals.push({ id: 'p1', owner: 'spk-alice', status: 'pending', author: 'agent', thought: 'A.', type: 'statement' })
+    const chat = await signedIn()
+    await vi.waitFor(() => expect(chat.proposals).toHaveLength(1))
+    rhizome.state.proposals[0].status = 'staked'
+    expect(await chat.stakeProposal('p1')).toBeNull()
+    expect(chat.proposals).toEqual([])
+    expect(chat.proposalErrors).toEqual({})
+    chat.reset()
+    rhizome.state.features = null
+    await chat.load()
+    await vi.waitFor(() => expect(chat.confirmsStakes).toBe(false))
+  })
+})
+

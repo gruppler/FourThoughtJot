@@ -32,10 +32,11 @@ describe('quasar.config.js', () => {
     expect(pwa.manifestFilename).toBe('manifest.json')
   })
 
-  it('proxies /api and the node discovery document to a local node by default', () => {
+  it('proxies /api, /ws and the node discovery document to a local node by default', () => {
     vi.stubEnv('RHIZOME_URL', '')
     const { proxy } = createConfig({ modeName: 'pwa', prod: false }).devServer
-    expect(Object.keys(proxy)).toEqual(['/api', '/.well-known/rhizome'])
+    expect(Object.keys(proxy)).toEqual(['/api', '/ws', '/.well-known/rhizome'])
+    expect(Object.entries(proxy).filter(([, rule]) => rule.ws).map(([path]) => path)).toEqual(['/ws'])
     for (const rule of Object.values(proxy)) {
       expect(rule.target).toBe('http://127.0.0.1:4444')
       expect(rule.changeOrigin).toBe(true)
@@ -55,6 +56,17 @@ describe('quasar.config.js', () => {
     expect(proxy['/api'].changeOrigin).toBe(true)
     expect(rewrittenOrigin(proxy['/api'])).toEqual(['origin', 'https://node.example:8443'])
     expect(rewrittenOrigin(proxy['/.well-known/rhizome'])).toEqual(['origin', 'https://node.example:8443'])
+  })
+
+  // Rhizome checks Origin on the chat websocket too, and an upgrade fires proxyReqWs.
+  it('sets Origin on the /ws upgrade as well', () => {
+    vi.stubEnv('RHIZOME_URL', 'https://node.example:8443')
+    const rule = createConfig({ modeName: 'pwa', prod: false }).devServer.proxy['/ws']
+    const proxy = fakeProxy()
+    rule.configure(proxy, rule)
+    const upgrade = { setHeader: vi.fn() }
+    proxy.handlers.proxyReqWs(upgrade)
+    expect(upgrade.setHeader).toHaveBeenCalledWith('origin', 'https://node.example:8443')
   })
 })
 

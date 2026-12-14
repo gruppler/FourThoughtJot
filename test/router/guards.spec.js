@@ -65,6 +65,7 @@ describe('routes', () => {
   it('nests the app pages in the main layout', () => {
     expect(find('/').children.map((r) => [r.path, Boolean(r.meta?.auth)])).toEqual([
       ['', true],
+      ['chat', true],
       ['t/:id', true],
       ['compose', true],
       ['settings', true],
@@ -96,7 +97,7 @@ describe('app router', () => {
     vi.stubEnv('MODE', 'spa')
     const router = createAppRouter()
     expect(router.options.history.base).toBe('')
-    expect(router.options.scrollBehavior()).toEqual({ left: 0, top: 0 })
+    expect(router.options.scrollBehavior({ path: '/t/1', query: {} }, { path: '/', query: {} })).toEqual({ left: 0, top: 0 })
   })
 
   it('uses hash history in bex', () => {

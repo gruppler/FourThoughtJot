@@ -59,4 +59,23 @@ test.describe('Iris', () => {
     await expect(byTest(dialog, 'row').first()).toBeVisible({ timeout: 60_000 })
     await expect(byTest(dialog, 'form-error')).toHaveCount(0)
   })
+
+  test('Review asks Iris, then Commit stake posts the labels shown', async ({ page }) => {
+    await login(page, 'admin', { irisReview: true })
+    const dialog = await openCompose(page)
+    const text = unique('Regular walking improves long-term health')
+    await byTest(dialog, 'thought').fill(text)
+    await expect(byTest(dialog, 'stake')).toHaveText('Review')
+    await byTest(dialog, 'stake').click()
+    const review = byTest(page, 'review')
+    await expect(review).toBeVisible({ timeout: 60_000 })
+    await expect(review).toContainText(text)
+    await expect(page).toHaveURL(/#review$/)
+    const staked = page.waitForResponse((r) => r.url().includes('/api/fourthought/stake') && r.request().method() === 'POST')
+    await byTest(review, 'review-commit').click()
+    const response = await staked
+    expect(response.status(), await response.text()).toBeLessThan(400)
+    expect(response.request().postDataJSON().iris_assessment_receipt).toBeTruthy()
+  })
 })
+

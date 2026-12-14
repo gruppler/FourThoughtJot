@@ -1,0 +1,368 @@
+<template>
+  <q-page class="chat-page column no-wrap" :style-fn="fill">
+    <div class="chat-page__header row items-center no-wrap q-px-md">
+      <div class="col text-h6">{{ t("Chat") }}</div>
+      <q-btn
+        v-if="allowed && chat.messages.length"
+        data-test="clear"
+        flat
+        dense
+        no-caps
+        :icon="icons.reset"
+        :label="t('New conversation')"
+        :disable="chat.running"
+        @click="setConfirming(true)"
+      />
+    </div>
+
+    <q-dialog :model-value="confirming" data-test="clear-dialog" @update:model-value="setConfirming">
+      <q-card>
+        <q-card-section class="text-h6">{{ t("New conversation") }}</q-card-section>
+        <q-card-section class="q-pt-none">{{ t("chatClearConfirm") }}</q-card-section>
+        <q-card-actions align="right">
+          <q-btn v-close-popup flat :label="t('Cancel')" />
+          <q-btn v-close-popup data-test="clear-confirm" flat color="negative" :label="t('Clear')" @click="chat.clear()" />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
+
+    <div v-if="!allowed" data-test="not-allowed" class="q-pa-md text-grey">
+      {{ t("Chat is not enabled for this account") }}
+    </div>
+
+    <template v-else>
+      <div ref="scroller" class="chat-page__messages col q-px-md" data-test="messages" aria-live="polite">
+        <div v-if="chat.loading && !chat.loaded" class="row justify-center q-pa-lg">
+          <q-spinner size="28px" color="primary" />
+        </div>
+        <div v-else-if="chat.loaded && !chat.messages.length && !chat.running" data-test="empty" class="chat-page__empty text-grey">
+          {{ t("chatEmpty") }}
+        </div>
+
+        <div
+          v-for="(message, index) in chat.messages"
+          :key="index"
+          class="chat-page__message"
+          :class="`chat-page__message--${message.role}`"
+          :data-test="`message-${message.role}`"
+        >
+          <div class="chat-page__who text-caption text-grey">{{ message.role === "user" ? t("You") : "Iris" }}</div>
+          <!-- eslint-disable-next-line vue/no-v-html -- sanitised by safeMarkdown -->
+          <div v-if="message.role === 'assistant'" class="chat-page__markdown jot-selectable" v-html="render(message.content)" @click="follow" />
+          <div v-else-if="threadPrompt(message.content)" data-test="thread-prompt" class="chat-page__text jot-selectable">
+            {{ t("Integrate") }}
+            <router-link :to="threadPrompt(message.content)">{{ t("this thread") }}</router-link>.
+          </div>
+          <div v-else class="chat-page__text jot-selectable">{{ message.content }}</div>
+        </div>
+
+        <div v-if="chat.proposals.length" data-test="proposals" class="chat-page__proposals column q-gutter-y-sm">
+          <div class="text-caption text-grey">{{ t("proposalsWaiting", chat.proposals.length) }}</div>
+          <stake-proposal v-for="proposal in chat.proposals" :key="proposal.id" :proposal="proposal" />
+        </div>
+
+        <div v-if="chat.running" data-test="running" class="chat-page__message chat-page__message--assistant">
+          <div class="chat-page__who text-caption text-grey">Iris</div>
+          <div class="row items-center no-wrap q-gutter-sm">
+            <q-spinner-dots size="24px" color="primary" />
+            <span data-test="step" class="text-caption text-grey ellipsis">{{ currentStep }}</span>
+          </div>
+          <q-expansion-item
+            v-if="chat.steps.length"
+            data-test="steps"
+            dense
+            dense-toggle
+            class="chat-page__steps text-caption"
+            :label="t('stepCount', chat.steps.length)"
+          >
+            <ol class="q-my-xs">
+              <li v-for="(item, i) in chat.steps" :key="i">
+                {{ item.description || item.tool }}
+                <div v-if="item.result" class="chat-page__result jot-selectable text-grey">{{ item.result }}</div>
+              </li>
+            </ol>
+          </q-expansion-item>
+        </div>
+
+        <div v-if="unanswered" data-test="unanswered" class="row items-center no-wrap q-gutter-sm text-caption text-grey">
+          <span>{{ t("Iris hasn't answered this yet") }}</span>
+          <q-btn data-test="retry" flat dense no-caps color="primary" :label="t('Retry')" @click="chat.retry()" />
+        </div>
+
+        <q-banner v-if="chat.error" data-test="error" rounded dense class="bg-negative text-white q-my-sm jot-selectable" role="alert">
+          {{ errorText }}
+        </q-banner>
+      </div>
+
+      <q-banner
+        v-if="chat.confirmsStakes === false"
+        data-test="unconfirmed"
+        dense
+        class="bg-warning text-dark q-mx-md"
+        role="status"
+      >
+        <template #avatar><q-icon :name="icons.info" /></template>
+        {{ t("irisStakesUnconfirmed") }}
+      </q-banner>
+
+      <form class="chat-page__composer row items-end no-wrap q-pa-md" data-test="composer" @submit.prevent="send">
+        <q-input
+          ref="input"
+          v-model="draft"
+          data-test="input"
+          class="col"
+          type="textarea"
+          autogrow
+          outlined
+          dense
+          :placeholder="t('Message Iris')"
+          :disable="!chat.loaded"
+          @keydown.enter.exact="enter"
+        />
+        <q-btn
+          v-if="chat.running"
+          data-test="stop"
+          round
+          color="negative"
+          text-color="white"
+          :icon="icons.stop"
+          :aria-label="t('Stop')"
+          @click="stop"
+        >
+          <q-tooltip>{{ t("Stop and take the message back") }}</q-tooltip>
+        </q-btn>
+        <q-btn
+          v-else
+          data-test="send"
+          type="submit"
+          round
+          color="primary"
+          text-color="on-primary"
+          :icon="icons.send"
+          :aria-label="t('Send')"
+          :disable="!draft.trim() || !chat.loaded"
+        >
+          <q-tooltip>{{ t("Send") }}</q-tooltip>
+        </q-btn>
+      </form>
+    </template>
+  </q-page>
+</template>
+
+<script>
+import { computed, defineComponent, nextTick, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
+import { useRouter } from "vue-router";
+import { useChatStore } from "stores/chat";
+import { useSessionStore } from "stores/session";
+import { safeMarkdown, thoughtRoute } from "src/utils/safe-markdown.js";
+
+// Rhizome's "Discuss in chat" prompt, which its chat shows as a link to the thread.
+const THREAD_PROMPT = /^Integrate \[this thread\]\((\/fourthought\?thought=[A-Za-z0-9%_.~-]+(?:&node=[A-Za-z0-9%_.~-]+)?)\)\.$/;
+/** The Jot route of the thread a "Discuss in chat" prompt brings in, or null for any other message. */
+export const threadPrompt = (content) => {
+  const match = THREAD_PROMPT.exec(content ?? "");
+  return match ? thoughtRoute(match[1]) : null;
+};
+import ICONS from "src/icons.js";
+import { useRouteDialog } from "src/composables/route-dialog.js";
+import StakeProposal from "components/StakeProposal.vue";
+
+/**
+ * Chat with the node's agent, Iris, in the conversation Rhizome keeps for the
+ * speaker. Enter sends and Shift+Enter starts a new line. While Iris works,
+ * the tool steps so far show under the reply. Links to thoughts open their
+ * thread here; other links open in a new tab. Stakes Iris proposes wait
+ * below the conversation until the speaker stakes or discards each; a node
+ * that stakes without asking says so above the input. Needs `access.use_agents`.
+ */
+export default defineComponent({
+  name: "ChatPage",
+  components: { StakeProposal },
+  setup() {
+    const { t } = useI18n();
+    const router = useRouter();
+    const chat = useChatStore();
+    const session = useSessionStore();
+    const draft = ref("");
+    const scroller = ref(null);
+
+    const allowed = computed(() => session.access?.use_agents === true);
+
+    const currentStep = computed(() => {
+      const last = chat.steps.at(-1);
+      return last ? last.description || last.tool : t("Thinking");
+    });
+    // A last message without an answer: its run failed, or the page was left
+    // before the answer came.
+    const unanswered = computed(() => chat.loaded && !chat.running && chat.error?.kind !== "conflict" && chat.messages.at(-1)?.role === "user");
+    const errorText = computed(() => {
+      const error = chat.error;
+      if (!error) return "";
+      if (error.kind === "conflict") return t("chatConflict");
+      if (error.kind === "forbidden") return error.message || t("Chat is not enabled for this account");
+      if (error.kind === "network") return t("chatOffline");
+      return error.message || t("chatFailed");
+    });
+
+    const render = (text) => safeMarkdown(text);
+
+    function follow(event) {
+      const link = event.target.closest?.("a[data-route]");
+      if (!link) return;
+      event.preventDefault();
+      router.push(link.getAttribute("data-route"));
+    }
+
+    async function scrollDown() {
+      await nextTick();
+      const el = scroller.value;
+      if (el) el.scrollTop = el.scrollHeight;
+    }
+
+    // A touch keyboard's Enter adds a line; Send sends. A hardware keyboard's
+    // Enter sends and Shift+Enter adds a line.
+    const touch = globalThis.matchMedia?.("(pointer: coarse)").matches ?? false;
+    function enter(event) {
+      if (touch) return;
+      event.preventDefault();
+      send();
+    }
+
+    async function stop() {
+      const text = await chat.stop();
+      if (text && !draft.value && !threadPrompt(text)) draft.value = text;
+    }
+
+    async function send() {
+      const text = draft.value.trim();
+      if (!text || chat.running || !chat.loaded) return;
+      draft.value = "";
+      const sent = chat.send(text);
+      scrollDown();
+      if (!(await sent) && !draft.value) draft.value = text;
+    }
+
+    const { open: confirming, setOpen: setConfirming } = useRouteDialog("clear-chat");
+    // The page is exactly the viewport's height, so only the messages scroll
+    // and the composer stays at the bottom.
+    const fill = (offset, height) => ({ height: `${height - offset}px` });
+
+    watch(() => [chat.messages.length, chat.steps.length, chat.running, Boolean(chat.error), chat.proposals.length], scrollDown);
+
+    onMounted(() => {
+      if (allowed.value && !chat.loaded && !chat.loading) chat.load().then(scrollDown);
+      else scrollDown();
+    });
+    watch(allowed, (now) => {
+      if (now && !chat.loaded && !chat.loading) chat.load();
+    });
+
+    return {
+      t,
+      icons: ICONS,
+      chat,
+      draft,
+      scroller,
+      allowed,
+      currentStep,
+      unanswered,
+      errorText,
+      threadPrompt,
+      render,
+      follow,
+      send,
+      enter,
+      stop,
+      confirming,
+      setConfirming,
+      fill,
+    };
+  },
+});
+</script>
+
+<style scoped>
+.chat-page {
+  max-width: 760px;
+  margin: 0 auto;
+  width: 100%;
+}
+.chat-page__messages {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+.chat-page__empty {
+  margin: auto;
+  text-align: center;
+  max-width: 28em;
+}
+.chat-page__header {
+  position: relative;
+  z-index: 1;
+  min-height: 56px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  gap: 8px;
+  box-shadow: 0 4px 6px -2px rgba(0, 0, 0, 0.35);
+}
+.body--dark .chat-page__header {
+  box-shadow: 0 4px 6px -2px rgba(0, 0, 0, 0.6);
+}
+.chat-page__message {
+  max-width: 88%;
+  font-size: 1.05rem;
+}
+.chat-page__message--user {
+  align-self: flex-end;
+  background: var(--q-primary);
+  color: var(--jot-on-primary);
+  border-radius: 14px 14px 4px 14px;
+  padding: 8px 12px;
+}
+.chat-page__message--user .chat-page__who {
+  color: inherit !important;
+  opacity: 0.75;
+}
+.chat-page__message--assistant {
+  align-self: flex-start;
+  width: 88%;
+}
+.chat-page__text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.chat-page__markdown {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.chat-page__markdown :deep(p) {
+  margin: 0 0 0.6em;
+}
+.chat-page__markdown :deep(p:last-child) {
+  margin-bottom: 0;
+}
+.chat-page__markdown :deep(pre) {
+  overflow-x: auto;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(127, 127, 127, 0.14);
+}
+.chat-page__markdown :deep(code) {
+  font-size: 0.9em;
+}
+.chat-page__markdown :deep(a) {
+  color: var(--jot-primary-ink, var(--q-primary));
+}
+.chat-page__result {
+  white-space: pre-wrap;
+}
+.chat-page__composer {
+  gap: 8px;
+  border-top: 1px solid rgba(127, 127, 127, 0.25);
+}
+</style>

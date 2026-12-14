@@ -1,0 +1,245 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { h } from 'vue'
+import { RouterView } from 'vue-router'
+import { mount, flushPromises } from '@vue/test-utils'
+import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
+import { rhizome } from '../msw/handlers.js'
+import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../helpers/app.js'
+import { useSessionStore } from 'src/stores/session.js'
+import ChatPage from 'src/pages/ChatPage.vue'
+
+installQuasarPlugin()
+
+// DOMPurify does not work under happy-dom; safe-markdown has its own spec in
+// jsdom. Here it is a stand-in that knows bold and FourThought links.
+vi.mock('src/utils/safe-markdown.js', async (importOriginal) => ({
+  thoughtRoute: (await importOriginal()).thoughtRoute,
+  safeMarkdown: (text) => text
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\[(.+?)\]\(\/fourthought\?thought=(\w+)\)/g, '<a href="/fourthought?thought=$2" data-route="/t/$2">$1</a>')
+}))
+
+beforeEach(() => {
+  atNodeOrigin()
+  vi.stubGlobal('WebSocket', undefined)
+})
+afterEach(async () => {
+  vi.unstubAllGlobals()
+  await resetApp()
+})
+
+async function mountChat (login = 'alice') {
+  rhizome.signIn(login)
+  await useSessionStore().init()
+  const router = memoryRouter([
+    { path: '/chat', component: ChatPage },
+    { path: '/t/:id', component: { render: () => h('div', 'thread') } }
+  ])
+  await router.push('/chat')
+  const wrapper = mount({ render: () => h(RouterView) }, { attachTo: document.body, global: { plugins: plugins(router) } })
+  await flushPromises()
+  return { router, wrapper }
+}
+
+const find = (wrapper, name) => wrapper.find(`[data-test="${name}"]`)
+const findAll = (wrapper, name) => wrapper.findAll(`[data-test="${name}"]`)
+
+describe('ChatPage', () => {
+  it('explains when chat is not enabled for the account', async () => {
+    const { wrapper } = await mountChat('reader')
+    expect(find(wrapper, 'not-allowed').text()).toBe('Chat is not enabled for this account')
+    expect(find(wrapper, 'composer').exists()).toBe(false)
+  })
+
+  it('invites a first message in an empty conversation', async () => {
+    const { wrapper } = await mountChat()
+    expect(find(wrapper, 'empty').text()).toContain('Ask Iris')
+    expect(find(wrapper, 'clear').exists()).toBe(false)
+  })
+
+  it('shows the conversation, rendering Iris\'s Markdown and my text as written', async () => {
+    rhizome.state.chats['spk-alice'] = { revision: 1, messages: [{ role: 'user', content: '**not bold**' }, { role: 'assistant', content: '**bold**' }] }
+    const { wrapper } = await mountChat()
+    expect(find(wrapper, 'message-user').text()).toContain('**not bold**')
+    expect(find(wrapper, 'message-assistant').find('strong').text()).toBe('bold')
+  })
+
+  it('sends on Enter and shows the answer', async () => {
+    const { wrapper } = await mountChat()
+    const input = wrapper.find('textarea')
+    await input.setValue('Hello Iris')
+    await input.trigger('keydown', { key: 'Enter' })
+    await vi.waitFor(() => expect(findAll(wrapper, 'message-assistant')).toHaveLength(1))
+    expect(find(wrapper, 'message-user').text()).toContain('Hello Iris')
+    expect(find(wrapper, 'message-assistant').text()).toContain('You said: Hello Iris')
+    expect(input.element.value).toBe('')
+  })
+
+  it('keeps Shift+Enter for a new line', async () => {
+    const { wrapper } = await mountChat()
+    const input = wrapper.find('textarea')
+    await input.setValue('Line one')
+    await input.trigger('keydown', { key: 'Enter', shiftKey: true })
+    await flushPromises()
+    expect(Object.keys(rhizome.state.chatRuns)).toHaveLength(0)
+  })
+
+  it('adds a line on a touch keyboard\'s Enter, sending only from the button', async () => {
+    vi.stubGlobal('matchMedia', (query) => ({ matches: query === '(pointer: coarse)' }))
+    const { wrapper } = await mountChat()
+    const input = wrapper.find('textarea')
+    await input.setValue('Line one')
+    await input.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(Object.keys(rhizome.state.chatRuns)).toHaveLength(0)
+    vi.unstubAllGlobals()
+  })
+
+  it('stops a send, taking the message back into the box', async () => {
+    rhizome.state.chatAnswer = null
+    const { wrapper } = await mountChat()
+    await wrapper.find('textarea').setValue('Oops, not yet')
+    await find(wrapper, 'composer').trigger('submit')
+    await vi.waitFor(() => expect(Object.keys(rhizome.state.chatRuns)).toHaveLength(1))
+    expect(find(wrapper, 'send').exists()).toBe(false)
+    await find(wrapper, 'stop').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('textarea').element.value).toBe('Oops, not yet'))
+    expect(find(wrapper, 'running').exists()).toBe(false)
+    expect(findAll(wrapper, 'message-user')).toHaveLength(0)
+    expect(rhizome.state.chats['spk-alice'].messages).toEqual([])
+    expect(find(wrapper, 'send').exists()).toBe(true)
+  })
+
+  it('shows progress while Iris works, and a retry after a failure', async () => {
+    rhizome.state.chatAnswer = null
+    const { wrapper } = await mountChat()
+    await wrapper.find('textarea').setValue('Hard question')
+    await find(wrapper, 'composer').trigger('submit')
+    await vi.waitFor(() => expect(find(wrapper, 'running').exists()).toBe(true))
+    expect(find(wrapper, 'step').text()).toBe('Thinking…')
+    await vi.waitFor(() => expect(Object.keys(rhizome.state.chatRuns)).toHaveLength(1))
+    Object.assign(Object.values(rhizome.state.chatRuns)[0], { status: 'failed', error: 'model unavailable' })
+    await vi.waitFor(() => expect(find(wrapper, 'error').exists()).toBe(true), { timeout: 3000 })
+    expect(find(wrapper, 'error').text()).toContain('model unavailable')
+    rhizome.state.chatAnswer = () => 'Got it'
+    await find(wrapper, 'retry').trigger('click')
+    await vi.waitFor(() => expect(find(wrapper, 'message-assistant').text()).toContain('Got it'))
+  })
+
+  it('offers a retry for a message left without an answer', async () => {
+    rhizome.state.chats['spk-alice'] = { revision: 1, messages: [{ role: 'user', content: 'Still there?' }] }
+    const { wrapper } = await mountChat()
+    expect(find(wrapper, 'unanswered').text()).toContain("Iris hasn't answered this yet")
+    await find(wrapper, 'retry').trigger('click')
+    await vi.waitFor(() => expect(find(wrapper, 'message-assistant').text()).toContain('You said: Still there?'))
+    expect(find(wrapper, 'unanswered').exists()).toBe(false)
+  })
+
+  it('opens a linked thought in its thread', async () => {
+    rhizome.state.chats['spk-alice'] = { revision: 1, messages: [{ role: 'assistant', content: 'See [this](/fourthought?thought=2).' }] }
+    const { router, wrapper } = await mountChat()
+    await find(wrapper, 'message-assistant').find('a').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/t/2')
+  })
+
+  it('shows a Discuss in chat prompt as a link to its thread, as Rhizome does', async () => {
+    rhizome.state.chats['spk-alice'] = {
+      revision: 1,
+      messages: [
+        { role: 'user', content: 'Integrate [this thread](/fourthought?thought=a79e9d01-c699-5c66-b1bf-d8cfa75eff7e%3A4&node=peer-1).' },
+        { role: 'user', content: 'Integrate [this thread](https://elsewhere.example/).' }
+      ]
+    }
+    const { router, wrapper } = await mountChat()
+    const prompt = find(wrapper, 'thread-prompt')
+    expect(prompt.text()).toBe('Integrate this thread.')
+    await prompt.find('a').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/t/fourthought%3Astake%3Aa79e9d01-c699-5c66-b1bf-d8cfa75eff7e%3A4?peer=peer-1')
+    expect(findAll(wrapper, 'thread-prompt')).toHaveLength(0)
+  })
+
+  it('clears the conversation after confirming', async () => {
+    rhizome.state.chats['spk-alice'] = { revision: 1, messages: [{ role: 'user', content: 'Old' }] }
+    const { wrapper } = await mountChat()
+    await find(wrapper, 'clear').trigger('click')
+    await vi.waitFor(() => expect(document.body.querySelector('[data-test="clear-confirm"]')).not.toBeNull())
+    document.body.querySelector('[data-test="clear-confirm"]').click()
+    await vi.waitFor(() => expect(rhizome.state.chats['spk-alice'].messages).toEqual([]))
+    await vi.waitFor(() => expect(find(wrapper, 'empty').exists()).toBe(true))
+  })
+})
+
+describe('ChatPage stake proposals', () => {
+  const proposal = (fields = {}) => ({
+    id: 'p1', owner: 'spk-alice', status: 'pending', author: 'agent', run_id: 'run1',
+    thought: 'The river will crest on Friday.', type: 'prediction', domain: 'research', tier: 'local',
+    verity: 0.7, valence: -0.2, reply_to: null, references: [], ...fields
+  })
+
+  beforeEach(() => { rhizome.state.features = ['stake_confirmation', 'run_cancel'] })
+
+  it('lists what Iris proposed and saves nothing until Stake', async () => {
+    rhizome.state.proposals.push(proposal(), proposal({ id: 'p2', author: 'speaker', type: 'question', thought: 'Why now?' }))
+    const before = rhizome.state.entries.length
+    const { wrapper } = await mountChat()
+    expect(find(wrapper, 'proposals').text()).toContain('Waiting for you: 2 stakes Iris proposed')
+    const cards = findAll(wrapper, 'proposal')
+    expect(cards.map((c) => c.find('[data-test="proposal-heading"]').text())).toEqual([
+      'Iris proposes · Prediction · Research · Local',
+      'Iris proposes, as you · Question · Research · Local'
+    ])
+    expect(cards[1].find('[data-test="proposal-verity"] .score-meter__track--striped').exists()).toBe(true)
+    expect(rhizome.state.entries).toHaveLength(before)
+    expect(find(wrapper, 'unconfirmed').exists()).toBe(false)
+
+    await cards[0].find('[data-test="proposal-stake"]').trigger('click')
+    await flushPromises()
+    expect(rhizome.state.entries).toHaveLength(before + 1)
+    expect(rhizome.state.entries.at(-1)).toMatchObject({ thought: 'The river will crest on Friday.', speaker_id: 'spk-iris', type: 'prediction' })
+    expect(findAll(wrapper, 'proposal')).toHaveLength(1)
+
+    await find(wrapper, 'proposal-discard').trigger('click')
+    await flushPromises()
+    expect(find(wrapper, 'proposals').exists()).toBe(false)
+    expect(rhizome.state.proposals[1].status).toBe('discarded')
+    expect(rhizome.state.entries).toHaveLength(before + 1)
+  })
+
+  it('stakes the edited text and type', async () => {
+    rhizome.state.proposals.push(proposal())
+    const { wrapper } = await mountChat()
+    await find(wrapper, 'proposal-edit').trigger('click')
+    await find(wrapper, 'proposal-input').setValue('  The river may crest on Friday.  ')
+    const statement = find(wrapper, 'proposal-type').findAll('button').find((b) => b.text() === 'Statement')
+    await statement.trigger('click')
+    await find(wrapper, 'proposal-stake').trigger('click')
+    await flushPromises()
+    expect(rhizome.state.entries.at(-1)).toMatchObject({ thought: 'The river may crest on Friday.', type: 'statement', verity: 0.7 })
+  })
+
+  it('keeps a proposal the node refused, with its reason', async () => {
+    rhizome.state.proposals.push(proposal())
+    const { wrapper } = await mountChat()
+    await find(wrapper, 'proposal-edit').trigger('click')
+    await find(wrapper, 'proposal-input').setValue('   ')
+    // The button is disabled for empty text, so ask the store as a stale click would.
+    const { useChatStore } = await import('src/stores/chat.js')
+    await useChatStore().stakeProposal('p1', { thought: ' ' })
+    await flushPromises()
+    expect(find(wrapper, 'proposal-error').text()).toBe('thought is required')
+    expect(findAll(wrapper, 'proposal')).toHaveLength(1)
+  })
+
+  it('asks the node to propose, and warns where it stakes without asking', async () => {
+    rhizome.state.features = []
+    const { wrapper } = await mountChat()
+    expect(find(wrapper, 'unconfirmed').text()).toContain("This node saves Iris's stakes without asking you first.")
+    const input = wrapper.find('textarea')
+    await input.setValue('Stake something')
+    await input.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(rhizome.state.runKwargs.at(-1)).toMatchObject({ confirm_stakes: true })
+  })
+})

@@ -1,0 +1,211 @@
+<template>
+  <div
+    class="stake-proposal"
+    data-test="proposal"
+    :style="{ borderLeftColor: edge }"
+    role="group"
+    :aria-label="heading"
+  >
+    <div class="row items-center no-wrap q-gutter-x-sm">
+      <q-icon :name="icons[current.type] || icons.category" :class="`text-${colors.ink}`" size="18px" />
+      <div class="col text-caption text-grey-7 ellipsis" data-test="proposal-heading">{{ heading }}</div>
+    </div>
+
+    <template v-if="!editing">
+      <div class="stake-proposal__text jot-selectable" data-test="proposal-thought">{{ current.thought }}</div>
+      <div class="row items-center no-wrap q-gutter-x-md stake-proposal__meters">
+        <score-meter
+          v-for="score in scores"
+          :key="score.name"
+          :data-test="`proposal-${score.name}`"
+          :icon="score.icon"
+          :tip="score.tip"
+          :fill="score.fill"
+          :striped="score.striped"
+          :color="colors.color"
+        />
+      </div>
+    </template>
+
+    <div v-else class="column q-gutter-sm q-mt-xs" data-test="proposal-editor">
+      <q-btn-toggle
+        data-test="proposal-type"
+        class="jot-segmented"
+        :model-value="current.type"
+        :options="typeOptions"
+        :toggle-color="colors.color"
+        :toggle-text-color="colors.textColor"
+        unelevated
+        no-caps
+        spread
+        dense
+        @update:model-value="(type) => set({ type })"
+      />
+      <q-input
+        data-test="proposal-input"
+        :model-value="current.thought"
+        type="textarea"
+        autogrow
+        outlined
+        dense
+        :color="colors.ink"
+        :aria-label="t('Thought')"
+        @update:model-value="(thought) => set({ thought })"
+      />
+      <thought-sliders
+        :verity="current.verity"
+        :valence="current.valence"
+        :disable-verity="current.type === 'question'"
+        :type="current.type"
+        @update:verity="(verity) => set({ verity })"
+        @update:valence="(valence) => set({ valence })"
+      />
+    </div>
+
+    <div v-if="failure" data-test="proposal-error" class="text-negative text-caption q-mt-xs jot-selectable" role="alert">
+      {{ failure }}
+    </div>
+
+    <div class="row items-center justify-end no-wrap q-gutter-x-sm q-mt-sm">
+      <q-btn
+        data-test="proposal-discard"
+        flat
+        no-caps
+        :label="t('Discard')"
+        :disable="busy"
+        @click="chat.discardProposal(proposal.id)"
+      />
+      <q-btn
+        data-test="proposal-edit"
+        flat
+        no-caps
+        :label="editing ? t('Done') : t('Edit')"
+        :disable="busy"
+        @click="editing = !editing"
+      />
+      <q-btn
+        data-test="proposal-stake"
+        class="jot-action"
+        unelevated
+        no-caps
+        :color="colors.color"
+        :text-color="colors.textColor"
+        :label="t('Stake')"
+        :loading="busy"
+        :disable="!current.thought.trim()"
+        @click="stake"
+      />
+    </div>
+  </div>
+</template>
+
+<script>
+import { computed, defineComponent, ref } from "vue";
+import { useI18n } from "vue-i18n";
+import { useChatStore } from "stores/chat";
+import { ALLOWED_TYPES } from "src/constants/fourthought.js";
+import { TYPE_HEX, typeColor } from "src/utils/type-color.js";
+import ICONS from "src/icons.js";
+import ScoreMeter from "components/ScoreMeter.vue";
+import ThoughtSliders from "components/ThoughtSliders.vue";
+
+const capitalize = (word) => word[0].toUpperCase() + word.slice(1);
+const EDITABLE = ["thought", "type", "verity", "valence"];
+const percent = (fraction) => `${Math.round(fraction * 1000) / 10}%`;
+const number = (value, fallback) => (typeof value === "number" && Number.isFinite(value) ? value : fallback);
+
+/**
+ * A stake Iris proposed in chat, waiting for the speaker: who it would be
+ * staked as, its type, text and scores. Edit changes the type, text and
+ * scores before staking; Stake saves it through the node, Discard drops it.
+ * Nothing is saved until Stake.
+ */
+export default defineComponent({
+  name: "StakeProposal",
+  components: { ScoreMeter, ThoughtSliders },
+  props: {
+    proposal: { type: Object, required: true },
+  },
+  setup(props) {
+    const { t } = useI18n();
+    const chat = useChatStore();
+    const editing = ref(false);
+    const edits = ref({});
+
+    const current = computed(() => ({
+      thought: props.proposal.thought ?? "",
+      type: props.proposal.type,
+      verity: number(props.proposal.verity, 0.5),
+      valence: number(props.proposal.valence, 0),
+      ...edits.value,
+    }));
+    const set = (patch) => {
+      edits.value = { ...edits.value, ...patch };
+    };
+    const colors = computed(() => typeColor(current.value.type));
+    const edge = computed(() => TYPE_HEX[current.value.type] ?? "rgba(127, 127, 127, 0.5)");
+    const busy = computed(() => Boolean(chat.deciding[props.proposal.id]));
+    const failure = computed(() => chat.proposalErrors[props.proposal.id] ?? "");
+
+    const label = (value) => (value ? t(capitalize(String(value))) : "");
+    const heading = computed(() =>
+      [
+        props.proposal.author === "speaker" ? t("Iris proposes, as you") : t("Iris proposes"),
+        label(current.value.type),
+        label(props.proposal.domain),
+        label(props.proposal.tier),
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    );
+    const typeOptions = computed(() => ALLOWED_TYPES.map((value) => ({ value, label: t(capitalize(value)) })));
+
+    const scores = computed(() => {
+      const { type, verity, valence } = current.value;
+      const signed = `${valence > 0 ? "+" : ""}${valence.toFixed(2)}`;
+      return [
+        {
+          name: "verity",
+          icon: ICONS.verity,
+          tip: type === "question" ? t("Questions have no verity") : t("verityTip", { value: `${Math.round(verity * 100)}%` }),
+          fill: percent(type === "question" ? 0 : verity),
+          striped: type === "question",
+        },
+        { name: "valence", icon: ICONS.valence, tip: t("valenceTip", { value: signed }), fill: percent((valence + 1) / 2) },
+      ];
+    });
+
+    // Only the fields changed here go to the node.
+    async function stake() {
+      const changed = Object.fromEntries(
+        EDITABLE.filter((field) => field in edits.value && edits.value[field] !== props.proposal[field]).map((field) => [
+          field,
+          field === "thought" ? edits.value.thought.trim() : edits.value[field],
+        ])
+      );
+      await chat.stakeProposal(props.proposal.id, Object.keys(changed).length ? changed : undefined);
+    }
+
+    return { t, icons: ICONS, chat, editing, current, set, colors, edge, busy, failure, heading, typeOptions, scores, stake };
+  },
+});
+</script>
+
+<style scoped>
+.stake-proposal {
+  padding: 10px 12px;
+  border: 1px solid rgba(127, 127, 127, 0.3);
+  border-left: 4px solid;
+  border-radius: 8px;
+  background: rgba(127, 127, 127, 0.06);
+}
+.stake-proposal__text {
+  margin-top: 4px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.stake-proposal__meters {
+  margin-top: 8px;
+  max-width: 360px;
+}
+</style>
