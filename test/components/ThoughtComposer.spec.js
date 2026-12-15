@@ -11,7 +11,6 @@ import { useComposerStore } from 'src/stores/composer.js'
 import { useOutboxStore } from 'src/stores/outbox.js'
 import { KEYS, getKV } from 'src/persistence/index.js'
 import ThoughtComposer from 'src/components/ThoughtComposer.vue'
-import MultiStakeEditor from 'src/components/MultiStakeEditor.vue'
 import ReferencePicker from 'src/components/ReferencePicker.vue'
 import ComposerReset from 'src/components/ComposerReset.vue'
 import ICONS from 'src/icons.js'
@@ -33,6 +32,13 @@ const find = (wrapper, name) => wrapper.find(`[data-test="${name}"]`)
 const toggle = (wrapper, name) => wrapper.findAllComponents(QBtnToggle).find((c) => c.attributes('data-test') === name)
 const slider = (wrapper, name) => wrapper.findAllComponents(QSlider)[name === 'verity' ? 0 : 1]
 const disabled = (el) => el.attributes('disabled') !== undefined
+
+/** Writes `text` and splits it into thoughts at its sentence ends. */
+function writeThoughts (text) {
+  const composer = useComposerStore()
+  composer.update({ thought: text })
+  composer.splitDraft()
+}
 
 async function type (wrapper, text) {
   await find(wrapper, 'thought').setValue(text)
@@ -123,7 +129,7 @@ describe('ThoughtComposer', () => {
     const wrapper = await mountComposer()
     useComposerStore().update({ type })
     await flushPromises()
-    for (const name of ['type', 'tier', 'mode']) {
+    for (const name of ['type', 'tier']) {
       expect(toggle(wrapper, name).props('toggleColor'), name).toBe(type)
       expect(toggle(wrapper, name).props('toggleTextColor'), name).toBe(textColor)
     }
@@ -173,23 +179,13 @@ describe('ThoughtComposer', () => {
     expect(domain.text()).toContain('General')
   })
 
-  it('applies a domain chosen in multi mode to every row', async () => {
+  it('puts the domain and the tier side by side, above the thoughts', async () => {
     const wrapper = await mountComposer()
-    const composer = useComposerStore()
-    await composer.distill('One. Two.')
-    await flushPromises()
-    expect(composer.multi).toHaveLength(2)
-    wrapper.findComponent(QSelect).vm.$emit('update:modelValue', 'health')
-    await flushPromises()
-    expect(composer.draft.domain).toBe('health')
-    expect(composer.multi.map((r) => r.domain)).toEqual(['health', 'health'])
-  })
-
-  it('puts the domain and the mode switch side by side', async () => {
-    const wrapper = await mountComposer()
-    const row = find(wrapper, 'domain-mode')
+    const row = find(wrapper, 'shared')
     expect(row.find('[data-test="domain"]').exists()).toBe(true)
-    expect(row.find('[data-test="mode"]').exists()).toBe(true)
+    expect(row.find('[data-test="tier"]').exists()).toBe(true)
+    const html = wrapper.html()
+    expect(html.indexOf('data-test="shared"')).toBeLessThan(html.indexOf('data-test="type"'))
   })
 
   it('disables the verity slider for a question', async () => {
@@ -266,11 +262,11 @@ describe('ThoughtComposer', () => {
     expect(stakeOne).not.toHaveBeenCalled()
   })
 
-  it('explains why staking is disabled in multi mode too', async () => {
+  it('explains why staking is disabled with several thoughts too', async () => {
     const wrapper = await mountComposer({}, 'reader')
-    useComposerStore().mode = 'multi'
+    writeThoughts('One. Two.')
     await flushPromises()
-    expect(wrapper.findComponent(MultiStakeEditor).exists()).toBe(true)
+    expect(disabled(find(wrapper, 'stake-all'))).toBe(true)
     expect(find(wrapper, 'cannot-stake').text()).toBe('Staking is not enabled for this account')
   })
 
@@ -315,11 +311,12 @@ describe('ThoughtComposer', () => {
     expect(find(wrapper, 'queued').exists()).toBe(false)
   })
 
-  it('shows the queued notice after a multi run queued rows', async () => {
+  it('shows the queued notice after staking several queued some', async () => {
     const wrapper = await mountComposer()
-    toggle(wrapper, 'mode').vm.$emit('update:modelValue', 'multi')
+    vi.spyOn(useComposerStore(), 'stakeAll').mockResolvedValue({ staked: [{ id: 4 }], queued: 2, failed: null })
+    writeThoughts('One. Two. Three.')
     await flushPromises()
-    wrapper.findComponent(MultiStakeEditor).vm.$emit('done', { staked: [{ id: 4 }], queued: 2, failed: null })
+    await find(wrapper, 'stake-all').trigger('click')
     await flushPromises()
     expect(wrapper.emitted('staked')).toEqual([[{ id: 4 }]])
     expect(wrapper.emitted('queued')).toHaveLength(1)
@@ -368,43 +365,110 @@ describe('ThoughtComposer', () => {
     expect(find(wrapper, 'reply-target').exists()).toBe(false)
   })
 
-  it('switches to the multi editor and emits each entry of a complete run', async () => {
-    const wrapper = await mountComposer()
-    toggle(wrapper, 'mode').vm.$emit('update:modelValue', 'multi')
-    await flushPromises()
-    const editor = wrapper.findComponent(MultiStakeEditor)
-    expect(editor.exists()).toBe(true)
-    expect(find(wrapper, 'thought').exists()).toBe(false)
-    editor.vm.$emit('done', { staked: [{ id: 6 }], failed: { key: 1 } })
-    expect(wrapper.emitted('staked')).toBeUndefined()
-    expect(useComposerStore().mode).toBe('multi')
-    editor.vm.$emit('done', { staked: [{ id: 4 }, { id: 5 }], failed: null })
-    expect(wrapper.emitted('staked')).toEqual([[{ id: 4 }], [{ id: 5 }]])
-    expect(useComposerStore().mode).toBe('single')
+  describe('several thoughts', () => {
+    const others = (wrapper) => wrapper.findAll('[data-test="other-thought"]')
+
+    it('offers to Split text of several sentences, and Distill where Iris may read it', async () => {
+      const wrapper = await mountComposer()
+      await type(wrapper, 'One sentence, with a clause.')
+      expect(find(wrapper, 'split-hint').exists()).toBe(false)
+      await type(wrapper, 'The river rose. Will it flood?')
+      expect(find(wrapper, 'split-hint').text()).toContain('2 sentences')
+      expect(find(wrapper, 'distill').exists()).toBe(true)
+      await find(wrapper, 'split').trigger('click')
+      await flushPromises()
+      expect(find(wrapper, 'thought').element.value).toBe('The river rose.')
+      expect(others(wrapper).map((o) => o.text())).toEqual([expect.stringContaining('Will it flood?')])
+      expect(find(wrapper, 'split-hint').exists()).toBe(false)
+    })
+
+    it('distills through Iris in place of the draft', async () => {
+      const wrapper = await mountComposer()
+      await type(wrapper, 'The river rose. Will it flood?')
+      await find(wrapper, 'distill').trigger('click')
+      await flushPromises()
+      expect(find(wrapper, 'thought').element.value).toBe('The river rose.')
+      expect(others(wrapper)).toHaveLength(1)
+    })
+
+    it('has no Distill without a model the account may use', async () => {
+      const wrapper = await mountComposer({}, 'reader')
+      useComposerStore().update({ thought: 'One. Two.' })
+      await flushPromises()
+      expect(find(wrapper, 'split').exists()).toBe(true)
+      expect(find(wrapper, 'distill').exists()).toBe(false)
+    })
+
+    it('adds a thought, frames the one being edited and opens another on a click', async () => {
+      const wrapper = await mountComposer()
+      await type(wrapper, 'First.')
+      expect(wrapper.find('.thought-composer__thought--framed').exists()).toBe(false)
+      await find(wrapper, 'add-thought').trigger('click')
+      await flushPromises()
+      expect(find(wrapper, 'thought').element.value).toBe('')
+      expect(wrapper.find('[data-active] .text-caption').text()).toBe('Thought 2 of 2')
+      expect(wrapper.find('.thought-composer__thought--framed').exists()).toBe(true)
+      expect(others(wrapper).map((o) => o.text())).toEqual([expect.stringContaining('First.')])
+      await others(wrapper)[0].trigger('click')
+      await flushPromises()
+      expect(find(wrapper, 'thought').element.value).toBe('First.')
+      expect(others(wrapper)[0].text()).toContain('Empty thought')
+    })
+
+    it('stakes them all with Stake all and Ctrl+Enter, and reports each', async () => {
+      const wrapper = await mountComposer()
+      writeThoughts('One. Two.')
+      await flushPromises()
+      expect(find(wrapper, 'stake').exists()).toBe(false)
+      expect(find(wrapper, 'stake-all').text()).toBe('Stake all (2)')
+      await find(wrapper, 'stake-all').trigger('click')
+      await vi.waitFor(() => expect(wrapper.emitted('staked')).toHaveLength(2))
+      expect(wrapper.emitted('staked').map(([e]) => e.thought)).toEqual(['One.', 'Two.'])
+      writeThoughts('Three. Four.')
+      await flushPromises()
+      await find(wrapper, 'thought').trigger('keydown', { key: 'Enter', ctrlKey: true })
+      await vi.waitFor(() => expect(wrapper.emitted('staked')).toHaveLength(4))
+    })
+
+    it('keeps Stake all off while a thought is empty', async () => {
+      const wrapper = await mountComposer()
+      await type(wrapper, 'One.')
+      await find(wrapper, 'add-thought').trigger('click')
+      await flushPromises()
+      expect(disabled(find(wrapper, 'stake-all'))).toBe(true)
+    })
+
+    it('asks before removing a thought with text; an empty one goes at once', async () => {
+      const wrapper = await mountComposer()
+      const composer = useComposerStore()
+      writeThoughts('One. Two.')
+      composer.addThought()
+      await flushPromises()
+      // The new, empty draft goes without asking.
+      await wrapper.find('[data-active] [data-test="remove-thought"]').trigger('click')
+      await flushPromises()
+      expect(composer.thoughtCount).toBe(2)
+      const removeOther = () => others(wrapper)[0].find('[data-test="remove-thought"]').trigger('click')
+      await removeOther()
+      expect(find(wrapper, 'confirm-remove').exists()).toBe(true)
+      await find(wrapper, 'confirm-remove-no').trigger('click')
+      expect(composer.thoughtCount).toBe(2)
+      await removeOther()
+      await find(wrapper, 'confirm-remove-yes').trigger('click')
+      await flushPromises()
+      expect(composer.thoughtCount).toBe(1)
+      expect(find(wrapper, 'remove-thought').exists()).toBe(false)
+    })
   })
 
-  it('reports a real multi run before returning to single mode', async () => {
-    const wrapper = await mountComposer()
-    const composer = useComposerStore()
-    toggle(wrapper, 'mode').vm.$emit('update:modelValue', 'multi')
-    composer.addRow()
-    composer.updateRow(composer.multi[0].key, { thought: 'One.' })
-    await flushPromises()
-    await find(wrapper, 'stake-all').trigger('click')
-    await vi.waitFor(() => expect(wrapper.emitted('staked')).toHaveLength(1))
-    expect(wrapper.emitted('staked')[0][0]).toMatchObject({ thought: 'One.' })
-    expect(composer.mode).toBe('single')
-  })
-
-  it('hides the domain and the mode switch when compact', async () => {
+  it('shows the shared domain and the tiers as icons when compact', async () => {
     const wrapper = await mountComposer({ compact: true })
-    useComposerStore().mode = 'multi'
-    await flushPromises()
-    expect(find(wrapper, 'domain-mode').exists()).toBe(false)
-    expect(find(wrapper, 'domain').exists()).toBe(false)
-    expect(toggle(wrapper, 'mode')).toBeUndefined()
-    expect(wrapper.findComponent(MultiStakeEditor).exists()).toBe(false)
+    expect(find(wrapper, 'domain').exists()).toBe(true)
+    expect(toggle(wrapper, 'tier').props('options').map((o) => [o.label, o.icon, o.attrs['aria-label']])).toEqual([
+      [undefined, 'private', 'Private'], [undefined, 'local', 'Local'], [undefined, 'global', 'Global']
+    ])
     expect(wrapper.findComponent(ReferencePicker).exists()).toBe(true)
+    expect(find(wrapper, 'add-thought').exists()).toBe(true)
   })
 
   describe('reset', () => {
@@ -449,7 +513,7 @@ describe('ThoughtComposer', () => {
       ['thought text', (c) => c.update({ thought: 'Draft.' })],
       ['a reference', (c) => c.addReference({ id: 1 })],
       ['a reply target', (c) => c.setReplyTarget({ id: 1, thought: 'Parent.' })],
-      ['multi rows', (c) => c.addRow()],
+      ['another thought', (c) => c.addThought()],
       ['a moved verity', (c) => c.update({ verity: 0.6 })],
       ['a moved valence', (c) => c.update({ valence: -0.1 })]
     ])('asks first when the draft has %s; Cancel keeps it', async (_, change) => {
@@ -457,14 +521,14 @@ describe('ThoughtComposer', () => {
       const composer = useComposerStore()
       change(composer)
       await flushPromises()
-      const before = JSON.parse(JSON.stringify({ draft: composer.draft, multi: composer.multi }))
+      const before = JSON.parse(JSON.stringify({ draft: composer.draft, others: composer.others }))
       await find(wrapper, 'reset').trigger('click')
       await flushPromises()
       expect(confirmOpen(wrapper)).toBe(true)
       await btn(wrapper, 'reset-cancel').trigger('click')
       await flushPromises()
       expect(confirmOpen(wrapper)).toBe(false)
-      expect(JSON.parse(JSON.stringify({ draft: composer.draft, multi: composer.multi }))).toEqual(before)
+      expect(JSON.parse(JSON.stringify({ draft: composer.draft, others: composer.others }))).toEqual(before)
     })
 
     it('keeps the draft when the confirmation is dismissed', async () => {
@@ -517,42 +581,27 @@ describe('ThoughtComposer', () => {
       await staking
     })
 
-    it('sits left of Stake all in the multi editor', async () => {
+    it('sits left of Stake all with several thoughts', async () => {
       const wrapper = await mountComposer()
-      useComposerStore().mode = 'multi'
+      writeThoughts('One. Two.')
       await flushPromises()
-      const names = wrapper.findAll('.multi-stake-editor__actions > .q-btn').map((b) => b.attributes('data-test'))
-      expect(names).toEqual(['reset', 'stake-all'])
+      const names = wrapper.findAll('.thought-composer__actions > .q-btn').map((b) => b.attributes('data-test'))
+      expect(names).toEqual(['reset', 'suggest', 'stake-all'])
     })
 
-    it('Discard in multi mode empties the rows and returns to single mode', async () => {
+    it('Discard empties every thought', async () => {
       const wrapper = await mountComposer()
       const composer = useComposerStore()
-      await composer.distill('One. Two.')
+      writeThoughts('One. Two.')
       await flushPromises()
-      expect(composer.multi).toHaveLength(2)
       await find(wrapper, 'reset').trigger('click')
       await flushPromises()
       expect(confirmOpen(wrapper)).toBe(true)
       await btn(wrapper, 'reset-discard').trigger('click')
       await flushPromises()
-      expect(composer.multi).toEqual([])
-      expect(composer.mode).toBe('single')
-      expect(wrapper.findComponent(MultiStakeEditor).exists()).toBe(false)
-    })
-
-    it('leaves the distill text empty', async () => {
-      const wrapper = await mountComposer()
-      const composer = useComposerStore()
-      composer.mode = 'multi'
-      await flushPromises()
-      await find(wrapper, 'distill-input').setValue('Pasted text.')
-      await find(wrapper, 'reset').trigger('click')
-      await flushPromises()
-      expect(composer.mode).toBe('single')
-      composer.mode = 'multi'
-      await flushPromises()
-      expect(find(wrapper, 'distill-input').element.value).toBe('')
+      expect(composer.others).toEqual([])
+      expect(composer.draft.thought).toBe('')
+      expect(wrapper.findAll('[data-test="composer-thought"]')).toHaveLength(1)
     })
 
     it('is disabled while staking', async () => {

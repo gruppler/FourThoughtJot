@@ -48,15 +48,14 @@ test.describe('Iris', () => {
     }
   })
 
-  test('distill splits text into rows', async ({ page }) => {
+  test('distill splits the draft into thoughts', async ({ page }) => {
     await login(page, 'admin')
     const dialog = await openCompose(page)
-    await pick(dialog, 'mode', 'Multi')
-    await byTest(dialog, 'distill-input').fill(
+    await byTest(dialog, 'thought').fill(
       'Regular walking improves long-term health. Markets reward patience over time.'
     )
     await byTest(dialog, 'distill').click()
-    await expect(byTest(dialog, 'row').first()).toBeVisible({ timeout: 60_000 })
+    await expect(byTest(dialog, 'other-thought').first()).toBeVisible({ timeout: 60_000 })
     await expect(byTest(dialog, 'form-error')).toHaveCount(0)
   })
 

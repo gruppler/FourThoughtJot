@@ -112,15 +112,15 @@ describe('resetOnSessionChange', () => {
 
     it('is emptied when another account signs in after a logout, also after a reload', async () => {
       const { session, composer } = await aliceDrafting()
-      await composer.distill('One. Two.')
+      composer.update({ thought: 'One. Two.' })
+      composer.splitDraft()
       await session.logout()
       await session.login(...READER)
       expect(composer.draft.thought).toBe('')
       expect(composer.draft.reply_to).toBeNull()
       expect(composer.draft.references).toEqual([])
       expect(composer.replyTarget).toBeNull()
-      expect(composer.multi).toEqual([])
-      expect(composer.mode).toBe('single')
+      expect(composer.others).toEqual([])
       const fresh = await reloaded()
       expect(fresh.draft.thought).toBe('')
       expect(fresh.replyTarget).toBeNull()

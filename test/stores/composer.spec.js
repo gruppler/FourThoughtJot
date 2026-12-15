@@ -44,6 +44,19 @@ async function signedIn () {
   return composer
 }
 
+/** Every thought's text in order, the draft at its place. */
+const texts = (composer) => {
+  const list = composer.others.map((t) => t.thought)
+  list.splice(composer.activeIndex, 0, composer.draft.thought)
+  return list
+}
+
+/** Writes `text` as the draft and splits it into thoughts at its sentence ends. */
+function writeThoughts (composer, text) {
+  composer.update({ thought: text })
+  composer.splitDraft()
+}
+
 /** Records the JSON body of every request to `path`. */
 function bodiesOf (path) {
   const bodies = []
@@ -66,8 +79,7 @@ describe('useComposerStore', () => {
       const composer = useComposerStore()
       await composer.load()
       expect(composer.draft).toEqual({ ...DEFAULTS, tier: 'global', domain: 'art' })
-      expect(composer.mode).toBe('single')
-      expect(composer.multi).toEqual([])
+      expect(composer.others).toEqual([])
       expect(composer.fieldErrors).toEqual({})
     })
 
@@ -390,8 +402,7 @@ describe('useComposerStore', () => {
     it('returns to a fresh single draft with the settings defaults and removes the stored draft', async () => {
       const composer = await signedIn()
       useSettingsStore().setDefaults({ tier: 'global', domain: 'health' })
-      composer.addRow()
-      composer.mode = 'multi'
+      composer.addThought()
       composer.setReplyTarget({ id: 1, thought: 'Parent.' })
       composer.addReference({ id: 2 })
       persistTimers()
@@ -402,8 +413,8 @@ describe('useComposerStore', () => {
       vi.useRealTimers()
       expect(composer.draft).toEqual({ ...DEFAULTS, tier: 'global', domain: 'health' })
       expect(composer.replyTarget).toBeNull()
-      expect(composer.mode).toBe('single')
-      expect(composer.multi).toEqual([])
+      expect(composer.others).toEqual([])
+      expect(composer.activeIndex).toBe(0)
       expect(composer.fieldErrors).toEqual({})
       expect(await getKV().get(KEYS.draft)).toBeUndefined()
       expect(useSessionStore().account.speaker.speaker_id).toBe('spk-alice')
@@ -434,12 +445,12 @@ describe('useComposerStore', () => {
       const composer = await signedIn()
       let release
       vi.spyOn(useRhizome(), 'distill').mockReturnValue(new Promise((resolve) => { release = resolve }))
-      const pending = composer.distill('A. B.')
+      composer.update({ thought: 'A. B.' })
+      const pending = composer.distill()
       await composer.clear()
       release({ thoughts: [{ thought: 'A.' }, { thought: 'B.' }] })
       await pending
-      expect(composer.multi).toEqual([])
-      expect(composer.mode).toBe('single')
+      expect(texts(composer)).toEqual([''])
     })
 
     it('does nothing while staking', async () => {
@@ -448,19 +459,17 @@ describe('useComposerStore', () => {
       vi.spyOn(useRhizome(), 'stake').mockReturnValue(new Promise((resolve) => { release = resolve }))
       await getKV().set(KEYS.draft, own({ thought: 'Kept.' }))
       composer.update({ thought: 'Staking.', verity: 0.9 })
-      composer.addRow()
       const staking = composer.stakeOne()
       expect(composer.staking).toBe(true)
       await composer.clear()
       expect(composer.draft).toMatchObject({ thought: 'Staking.', verity: 0.9 })
-      expect(composer.multi).toHaveLength(1)
       expect(await getKV().get(KEYS.draft)).toMatchObject({ thought: 'Kept.' })
       release({ id: 7, thought: 'Staking.' })
       expect(await staking).toEqual({ id: 7, thought: 'Staking.' })
     })
 
     it.each([
-      ['distill', 'distilling', (c) => c.distill('A. B.')],
+      ['distill', 'distilling', (c) => c.distill()],
       ['suggest', 'suggesting', (c) => c.suggest()]
     ])('frees %s for a new request at once', async (method, flag, call) => {
       const composer = await signedIn()
@@ -481,7 +490,7 @@ describe('useComposerStore', () => {
       releases[1](method === 'distill' ? { thoughts: [{ thought: 'New.' }] } : { type: 'prediction' })
       await second
       expect(composer[flag]).toBe(false)
-      if (method === 'distill') expect(composer.multi.map((r) => r.thought)).toEqual(['New.'])
+      if (method === 'distill') expect(texts(composer)).toEqual(['New.'])
       else expect(composer.draft.type).toBe('prediction')
     })
 
@@ -507,7 +516,7 @@ describe('useComposerStore', () => {
       vi.spyOn(useRhizome(), 'distill').mockImplementation(hold)
       vi.spyOn(useRhizome(), 'suggest').mockImplementation(hold)
       composer.update({ thought: 'X.' })
-      const pending = [composer.distill('A.'), composer.suggest()]
+      const pending = [composer.distill(), composer.suggest()]
       composer.forgetAccount()
       expect(composer.distilling).toBe(false)
       expect(composer.suggesting).toBe(false)
@@ -531,8 +540,7 @@ describe('useComposerStore', () => {
       await vi.advanceTimersByTimeAsync(1000)
       expect(composer.draft).toEqual(DEFAULTS)
       expect(composer.replyTarget).toBeNull()
-      expect(composer.multi).toEqual([])
-      expect(composer.mode).toBe('single')
+      expect(composer.others).toEqual([])
       expect(composer.fieldErrors).toEqual({})
       expect(await getKV().get(KEYS.draft)).toEqual(own({ thought: 'Stored.' }))
     })
@@ -593,12 +601,12 @@ describe('useComposerStore', () => {
       const composer = await signedIn()
       let answer
       vi.spyOn(useRhizome(), 'distill').mockImplementation(() => new Promise((resolve) => { answer = resolve }))
-      const pending = composer.distill('Private text.')
+      composer.update({ thought: 'Private text. More.' })
+      const pending = composer.distill()
       composer.forgetAccount()
-      answer({ thoughts: [{ thought: 'Private text.' }] })
+      answer({ thoughts: [{ thought: 'Private text.' }, { thought: 'More.' }] })
       await pending
-      expect(composer.multi).toEqual([])
-      expect(composer.mode).toBe('single')
+      expect(texts(composer)).toEqual([''])
     })
 
     it('never queues a stake that failed after it, nor shows its error', async () => {
@@ -614,9 +622,9 @@ describe('useComposerStore', () => {
       expect(useOutboxStore().items).toEqual([])
     })
 
-    it('stops a multi stake: no later row is staked or queued', async () => {
+    it('stops staking several: no later thought is staked or queued', async () => {
       const composer = await signedIn()
-      await composer.distill('One. Two. Three.')
+      writeThoughts(composer, 'One. Two. Three.')
       const stake = vi.spyOn(useRhizome(), 'stake').mockImplementation(async (payload) => {
         if (payload.thought === 'Two.') {
           composer.forgetAccount()
@@ -624,22 +632,22 @@ describe('useComposerStore', () => {
         }
         return { id: 9, thought: payload.thought }
       })
-      const result = await composer.stakeMulti()
+      const result = await composer.stakeAll()
       expect(result).toEqual({ staked: [{ id: 9, thought: 'One.' }], queued: 0, failed: null })
       expect(stake).toHaveBeenCalledTimes(2)
-      expect(composer.multi).toEqual([])
+      expect(texts(composer)).toEqual([''])
       expect(composer.staking).toBe(false)
       expect(useOutboxStore().items).toEqual([])
     })
 
-    it('stops a multi stake after a row that landed', async () => {
+    it('stops staking several after a thought that landed', async () => {
       const composer = await signedIn()
-      await composer.distill('One. Two.')
+      writeThoughts(composer, 'One. Two.')
       const stake = vi.spyOn(useRhizome(), 'stake').mockImplementation(async (payload) => {
         composer.forgetAccount()
         return { id: 9, thought: payload.thought }
       })
-      const result = await composer.stakeMulti()
+      const result = await composer.stakeAll()
       expect(result).toEqual({ staked: [{ id: 9, thought: 'One.' }], queued: 0, failed: null })
       expect(stake).toHaveBeenCalledTimes(1)
     })
@@ -966,40 +974,65 @@ describe('useComposerStore', () => {
   })
 
   describe('distill', () => {
-    it('fills multi with keyed rows', async () => {
+    it("puts Iris's thoughts in the draft's place, the draft first with its references", async () => {
       const composer = await signedIn()
       const bodies = bodiesOf('/api/fourthought/distill')
-      composer.update({ tier: 'private' })
-      await composer.distill('The river rose. Will it flood?')
+      composer.update({ tier: 'private', thought: 'The river rose. Will it flood?' })
+      composer.addReference({ id: 2 })
+      await composer.distill()
       expect(bodies).toEqual([{ text: 'The river rose. Will it flood?', tier: 'private' }])
-      expect(composer.mode).toBe('multi')
-      expect(composer.multi.map(({ key, ...row }) => row)).toEqual([
-        { thought: 'The river rose.', type: 'statement', domain: 'cognicism', verity: 0.5, valence: 0, tier: 'private', iris_assessment_receipt: null, error: null },
-        { thought: 'Will it flood?', type: 'question', domain: 'cognicism', verity: 0.5, valence: 0, tier: 'private', iris_assessment_receipt: null, error: null }
-      ])
-      const keys = composer.multi.map((r) => r.key)
-      expect(new Set(keys).size).toBe(2)
+      expect(texts(composer)).toEqual(['The river rose.', 'Will it flood?'])
+      expect(composer.activeIndex).toBe(0)
+      expect(composer.draft).toMatchObject({ type: 'statement', tier: 'private', references: [{ id: 2 }] })
+      expect(composer.others[0]).toMatchObject({ type: 'question', references: [], error: null })
       expect(composer.distilling).toBe(false)
     })
 
-    it('keeps the returned tier and receipt and repairs invalid fields', async () => {
+    it("repairs invalid fields and keeps the composer's domain and tier", async () => {
       const composer = await signedIn()
       rhizome.state.distillation = [
-        { thought: 'A.', type: 'oracle', domain: 'General', verity: 0.9, valence: -0.4, tier: 'global', iris_assessment_receipt: 'r' },
-        { thought: 'B.', tier: 'secret' }
+        { thought: 'A.', type: 'oracle', domain: 'art', verity: 0.9, valence: -0.4, tier: 'global', iris_assessment_receipt: 'r' },
+        { thought: 'B.', verity: 7 }
       ]
-      await composer.distill('A. B.')
-      expect(composer.multi.map(({ key, ...row }) => row)).toEqual([
-        { thought: 'A.', type: 'statement', domain: 'cognicism', verity: 0.9, valence: -0.4, tier: 'global', iris_assessment_receipt: 'r', error: null },
-        { thought: 'B.', type: 'statement', domain: 'cognicism', verity: 0.5, valence: 0, tier: 'local', iris_assessment_receipt: null, error: null }
-      ])
+      composer.update({ thought: 'A. B.' })
+      await composer.distill()
+      expect(composer.draft).toMatchObject({ thought: 'A.', type: 'statement', domain: DEFAULTS.domain, tier: DEFAULTS.tier, verity: 0.9, valence: -0.4, iris_assessment_receipt: 'r' })
+      expect(composer.others[0]).toMatchObject({ thought: 'B.', type: 'statement', verity: 1, valence: 0 })
     })
 
-    it('is single-flight', async () => {
+    it('keeps the thoughts around the draft', async () => {
+      const composer = await signedIn()
+      composer.update({ thought: 'First.' })
+      composer.addThought()
+      composer.update({ thought: 'Two. Three.' })
+      composer.addThought()
+      composer.update({ thought: 'Last.' })
+      composer.focusThought(composer.others[1].key)
+      await composer.distill()
+      expect(texts(composer)).toEqual(['First.', 'Two.', 'Three.', 'Last.'])
+      expect(composer.activeIndex).toBe(1)
+    })
+
+    it('drops an answer once the text has changed', async () => {
+      const composer = await signedIn()
+      let release
+      vi.spyOn(useRhizome(), 'distill').mockReturnValue(new Promise((resolve) => { release = resolve }))
+      composer.update({ thought: 'A. B.' })
+      const pending = composer.distill()
+      composer.update({ thought: 'Rewritten.' })
+      release({ thoughts: [{ thought: 'A.' }, { thought: 'B.' }] })
+      await pending
+      expect(texts(composer)).toEqual(['Rewritten.'])
+    })
+
+    it('is single-flight, and asks nothing for an empty draft', async () => {
       const composer = await signedIn()
       const distill = vi.spyOn(useRhizome(), 'distill')
-      const first = composer.distill('A.')
-      await composer.distill('A.')
+      await composer.distill()
+      expect(distill).not.toHaveBeenCalled()
+      composer.update({ thought: 'A.' })
+      const first = composer.distill()
+      await composer.distill()
       await first
       expect(distill).toHaveBeenCalledTimes(1)
     })
@@ -1007,196 +1040,206 @@ describe('useComposerStore', () => {
     it('expires the session on auth', async () => {
       const composer = await signedIn()
       fail('POST /api/fourthought/distill', 401, 'log in')
-      await composer.distill('A.')
+      composer.update({ thought: 'A.' })
+      await composer.distill()
       expect(composer.fieldErrors).toEqual({ form: 'log in' })
       expect(useSessionStore().status).toBe('anonymous')
     })
 
     it('shows the local length limit on the form', async () => {
       const composer = await signedIn()
-      await composer.distill('x'.repeat(50001))
+      composer.update({ thought: 'x'.repeat(50001) })
+      await composer.distill()
       expect(composer.fieldErrors).toEqual({ form: 'text must be 50000 characters or fewer' })
-      expect(composer.mode).toBe('single')
+      expect(composer.others).toEqual([])
       expect(composer.distilling).toBe(false)
     })
   })
 
-  describe('multi rows', () => {
-    it('adds, edits and removes rows', async () => {
+  describe('the thoughts', () => {
+    it('adds an empty thought after the draft, of its type, and edits it', async () => {
       const composer = await signedIn()
-      composer.update({ tier: 'global', domain: 'art' })
-      const row = composer.addRow()
-      expect(row).toMatchObject({ thought: '', type: 'statement', domain: 'art', tier: 'global', error: null })
-      composer.updateRow(row.key, { iris_assessment_receipt: 'r' })
-      composer.multi[0].error = 'old'
-      composer.updateRow(row.key, { type: 'question' })
-      expect(composer.multi[0]).toMatchObject({ type: 'question', iris_assessment_receipt: 'r', error: 'old' })
-      composer.updateRow(row.key, { thought: 'Edited.' })
-      expect(composer.multi[0]).toMatchObject({ thought: 'Edited.', iris_assessment_receipt: null, error: null })
-      composer.updateRow(-1, { thought: 'nobody' })
-      composer.removeRow(row.key)
-      expect(composer.multi).toEqual([])
+      composer.update({ thought: 'One.', type: 'prediction', verity: 0.8, domain: 'art' })
+      composer.addThought()
+      expect(texts(composer)).toEqual(['One.', ''])
+      expect(composer.activeIndex).toBe(1)
+      expect(composer.draft).toMatchObject({ thought: '', type: 'prediction', verity: 0.5, valence: 0, domain: 'art' })
+      expect(composer.others[0]).toMatchObject({ thought: 'One.', type: 'prediction', verity: 0.8 })
+      expect(composer.thoughtCount).toBe(2)
+    })
+
+    it('swaps another thought into the draft with its own fields and key', async () => {
+      const composer = await signedIn()
+      composer.update({ thought: 'One.', verity: 0.9 })
+      composer.addReference({ id: 2 })
+      const firstKey = composer.draftKey
+      composer.addThought()
+      composer.update({ thought: 'Two.', type: 'question', tier: 'global' })
+      composer.focusThought(firstKey)
+      expect(composer.draftKey).toBe(firstKey)
+      expect(composer.activeIndex).toBe(0)
+      expect(composer.draft).toMatchObject({ thought: 'One.', type: 'statement', verity: 0.9, references: [{ id: 2 }], tier: 'global' })
+      expect(composer.others[0]).toMatchObject({ thought: 'Two.', type: 'question', references: [] })
+      expect(texts(composer)).toEqual(['One.', 'Two.'])
+    })
+
+    it('removes another thought, the draft (editing its neighbour), or empties the last one', async () => {
+      const composer = await signedIn()
+      writeThoughts(composer, 'One. Two. Three.')
+      composer.removeThought(composer.others[0].key)
+      expect(texts(composer)).toEqual(['One.', 'Three.'])
+      composer.removeThought(composer.draftKey)
+      expect(texts(composer)).toEqual(['Three.'])
+      expect(composer.draft.thought).toBe('Three.')
+      composer.removeThought(composer.draftKey)
+      expect(texts(composer)).toEqual([''])
+    })
+
+    it('splits the draft at its sentence ends, keeping its fields on each part', async () => {
+      const composer = await signedIn()
+      composer.update({ thought: 'One. Two? Three!', type: 'reflection', verity: 0.7, valence: 0.2 })
+      composer.addReference({ id: 2 })
+      composer.splitDraft()
+      expect(texts(composer)).toEqual(['One.', 'Two?', 'Three!'])
+      expect(composer.draft).toMatchObject({ references: [{ id: 2 }], type: 'reflection' })
+      expect(composer.others.map((t) => [t.type, t.verity, t.valence, t.references])).toEqual([
+        ['reflection', 0.7, 0.2, []],
+        ['reflection', 0.7, 0.2, []]
+      ])
+      composer.update({ thought: 'Just one, really.' })
+      composer.splitDraft()
+      expect(composer.others).toHaveLength(2)
+    })
+
+    it('changes nothing while staking', async () => {
+      const composer = await signedIn()
+      writeThoughts(composer, 'One. Two.')
+      composer.staking = true
+      composer.addThought()
+      composer.removeThought(composer.others[0].key)
+      composer.focusThought(composer.others[0].key)
+      expect(texts(composer)).toEqual(['One.', 'Two.'])
+      expect(composer.activeIndex).toBe(0)
+    })
+
+    it('stores every thought with the draft and reads them back', async () => {
+      const composer = await signedIn()
+      composer.update({ thought: 'A.' })
+      composer.addThought()
+      composer.update({ thought: 'B.', type: 'question' })
+      composer.flush()
+      expect(await getKV().get(KEYS.draft)).toMatchObject({
+        thought: 'B.',
+        type: 'question',
+        activeIndex: 1,
+        others: [{ thought: 'A.', type: 'statement', verity: 0.5, valence: 0, references: [], mentions: [] }]
+      })
+      composer.forgetAccount()
+      await composer.load()
+      expect(texts(composer)).toEqual(['A.', 'B.'])
+      expect(composer.activeIndex).toBe(1)
+      expect(composer.draft.type).toBe('question')
     })
   })
 
-  describe('stakeMulti', () => {
-    it('stakes rows in order, removes each, and stops at the first error', async () => {
+  describe('stakeAll', () => {
+    it('stakes every thought in order with the shared fields, then starts over', async () => {
       const composer = await signedIn()
-      await composer.distill('One. Two and three. Four.')
-      composer.updateRow(composer.multi[1].key, { thought: 'Two. Three.' })
-      const { staked, failed } = await composer.stakeMulti()
-      expect(staked.map((e) => e.thought)).toEqual(['One.'])
-      expect(failed).toMatchObject({ thought: 'Two. Three.', error: SINGLE_CLAIM_MESSAGE })
-      expect(composer.multi.map((r) => r.thought)).toEqual(['Two. Three.', 'Four.'])
-      expect(composer.multi[0].error).toBe(SINGLE_CLAIM_MESSAGE)
-      expect(composer.mode).toBe('multi')
+      const bodies = bodiesOf('/api/fourthought/stake')
+      writeThoughts(composer, 'One. Two. Three.')
+      composer.update({ domain: 'art', tier: 'global' })
+      composer.focusThought(composer.others[0].key)
+      const { staked, queued, failed } = await composer.stakeAll()
+      expect(staked.map((e) => e.thought)).toEqual(['One.', 'Two.', 'Three.'])
+      expect(bodies.map((b) => [b.thought, b.domain, b.tier])).toEqual([
+        ['One.', 'art', 'global'], ['Two.', 'art', 'global'], ['Three.', 'art', 'global']
+      ])
+      expect([queued, failed]).toEqual([0, null])
+      expect(texts(composer)).toEqual([''])
       expect(composer.staking).toBe(false)
     })
 
-    it('drops a failing row receipt after a validation rejection', async () => {
+    it('stops at the first error, editing that thought with the rest after it', async () => {
       const composer = await signedIn()
-      rhizome.state.distillation = [{ thought: 'The river rose. The town flooded.', iris_assessment_receipt: 'r' }]
-      await composer.distill('x')
-      await composer.stakeMulti()
-      expect(composer.multi[0]).toMatchObject({ error: SINGLE_CLAIM_MESSAGE, iris_assessment_receipt: null })
+      composer.update({ thought: 'One.' })
+      composer.addThought()
+      composer.update({ thought: 'Two. Three.' })
+      composer.addThought()
+      composer.update({ thought: 'Four.' })
+      const { staked, failed } = await composer.stakeAll()
+      expect(staked.map((e) => e.thought)).toEqual(['One.'])
+      expect(failed).toMatchObject({ thought: 'Two. Three.' })
+      expect(texts(composer)).toEqual(['Two. Three.', 'Four.'])
+      expect(composer.activeIndex).toBe(0)
+      expect(composer.fieldErrors).toEqual({ thought: SINGLE_CLAIM_MESSAGE })
     })
 
-    it('empties the rows and stays in multi mode when every row is staked', async () => {
+    it("drops a failing thought's receipt after a validation rejection", async () => {
       const composer = await signedIn()
-      await composer.distill('One. Two.')
-      const { staked, failed } = await composer.stakeMulti()
-      expect(staked).toHaveLength(2)
-      expect(failed).toBeNull()
-      expect(composer.multi).toEqual([])
-      expect(composer.mode).toBe('multi')
+      rhizome.state.distillation = [{ thought: 'The river rose. The town flooded.', iris_assessment_receipt: 'r' }, { thought: 'Fine.' }]
+      composer.update({ thought: 'x. y.' })
+      await composer.distill()
+      expect(composer.draft.iris_assessment_receipt).toBe('r')
+      await composer.stakeAll()
+      expect(composer.draft).toMatchObject({ thought: 'The river rose. The town flooded.', iris_assessment_receipt: null })
     })
 
     it('stakes once while a stake is out', async () => {
       const composer = await signedIn()
-      await composer.distill('One.')
-      const first = composer.stakeMulti()
-      expect(await composer.stakeMulti()).toEqual({ staked: [], queued: 0, failed: null })
+      writeThoughts(composer, 'One. Two.')
+      const first = composer.stakeAll()
+      expect(await composer.stakeAll()).toEqual({ staked: [], queued: 0, failed: null })
       await first
     })
 
-    it('expires the session on auth and marks the row', async () => {
+    it('expires the session on auth and keeps the thought', async () => {
       const composer = await signedIn()
-      await composer.distill('One.')
+      writeThoughts(composer, 'One. Two.')
       fail('POST /api/fourthought/stake', 401, 'log in to stake')
-      const { failed } = await composer.stakeMulti()
-      expect(failed.error).toBe('log in to stake')
+      const { failed } = await composer.stakeAll()
+      expect(failed).toMatchObject({ thought: 'One.' })
+      expect(composer.fieldErrors).toEqual({ form: 'log in to stake' })
       expect(useSessionStore().status).toBe('anonymous')
     })
 
-    it('queues a row that fails offline, removes it and goes on', async () => {
+    it('queues a thought that fails offline and goes on', async () => {
       const composer = await signedIn()
-      await composer.distill('One. Two. Three.')
+      writeThoughts(composer, 'One. Two. Three.')
       const stake = useRhizome().stake
       vi.spyOn(useRhizome(), 'stake').mockImplementation((payload) =>
         payload.thought === 'Two.' ? Promise.reject(new RhizomeError('network', { message: 'offline' })) : stake(payload))
-      const result = await composer.stakeMulti()
+      const result = await composer.stakeAll()
       expect(result.staked.map((e) => e.thought)).toEqual(['One.', 'Three.'])
       expect(result.queued).toBe(1)
       expect(result.failed).toBeNull()
-      expect(composer.multi).toEqual([])
-      expect(composer.staking).toBe(false)
+      expect(texts(composer)).toEqual([''])
       expect(useOutboxStore().items.map((i) => i.payload.thought)).toEqual(['Two.'])
     })
 
-    it('keeps a row that could not be queued, marks it and stops', async () => {
+    it('keeps a thought that could not be queued and stops', async () => {
       const composer = await signedIn()
-      await composer.distill('One. Two. Three.')
+      writeThoughts(composer, 'One. Two. Three.')
       const stake = useRhizome().stake
       vi.spyOn(useRhizome(), 'stake').mockImplementation((payload) =>
         payload.thought === 'Two.' ? Promise.reject(new RhizomeError('network', { message: 'Failed to fetch' })) : stake(payload))
       vi.spyOn(getKV(), 'get').mockRejectedValue(new Error('storage gone'))
-      const result = await composer.stakeMulti()
+      const result = await composer.stakeAll()
       expect(result.staked.map((e) => e.thought)).toEqual(['One.'])
       expect(result.queued).toBe(0)
-      expect(result.failed).toMatchObject({ thought: 'Two.', error: 'Failed to fetch' })
-      expect(composer.multi.map((r) => r.thought)).toEqual(['Two.', 'Three.'])
-      expect(composer.mode).toBe('multi')
+      expect(result.failed).toMatchObject({ thought: 'Two.' })
+      expect(composer.fieldErrors).toEqual({ form: 'Failed to fetch' })
+      expect(texts(composer)).toEqual(['Two.', 'Three.'])
       expect(useOutboxStore().items).toEqual([])
     })
 
-    it('Review Focus 2: never queues a failing row rejected as more than one claim', async () => {
+    it('Review Focus 2: never queues a thought rejected as more than one claim', async () => {
       const composer = await signedIn()
-      await composer.distill('One.')
-      composer.updateRow(composer.multi[0].key, { thought: 'Two. Three.' })
-      const result = await composer.stakeMulti()
+      composer.update({ thought: 'Two. Three.' })
+      composer.addThought()
+      composer.update({ thought: 'Four.' })
+      const result = await composer.stakeAll()
       expect(result).toMatchObject({ queued: 0, failed: { thought: 'Two. Three.' } })
       expect(useOutboxStore().items).toEqual([])
-    })
-  })
-
-  describe('switching modes', () => {
-    it('moves the draft into the first row and back, keeping the other rows', async () => {
-      const composer = await signedIn()
-      composer.addRow()
-      composer.updateRow(composer.multi[0].key, { thought: 'Already a row.' })
-      composer.update({ thought: 'My draft.', type: 'prediction', verity: 0.8, valence: -0.4 })
-
-      composer.setMode('multi')
-      expect(composer.mode).toBe('multi')
-      expect(composer.multi.map((r) => [r.thought, r.type, r.verity, r.valence])).toEqual([
-        ['My draft.', 'prediction', 0.8, -0.4],
-        ['Already a row.', 'statement', 0.5, 0]
-      ])
-      expect(composer.draft.thought).toBe('')
-
-      composer.setMode('single')
-      expect(composer.draft).toMatchObject({ thought: 'My draft.', type: 'prediction', verity: 0.8, valence: -0.4 })
-      expect(composer.multi.map((r) => r.thought)).toEqual(['Already a row.'])
-    })
-
-    it('moves nothing when there is nothing to carry or the target already has text', async () => {
-      const composer = await signedIn()
-      composer.setMode('multi')
-      expect(composer.multi).toEqual([])
-      composer.addRow()
-      composer.addRow()
-      composer.updateRow(composer.multi[1].key, { thought: 'Second row.' })
-      composer.setMode('single')
-      // The first row with text comes across; the empty one stays.
-      expect(composer.draft.thought).toBe('Second row.')
-      expect(composer.multi).toHaveLength(1)
-
-      composer.addRow()
-      composer.updateRow(composer.multi[1].key, { thought: 'Waiting.' })
-      composer.update({ thought: 'Typed in single.' })
-      composer.mode = 'multi'
-      composer.setMode('single')
-      expect(composer.draft.thought).toBe('Typed in single.')
-      expect(composer.multi.map((r) => r.thought)).toEqual(['', 'Waiting.'])
-    })
-
-    it('does not switch while staking', async () => {
-      const composer = await signedIn()
-      composer.update({ thought: 'Going out.' })
-      composer.staking = true
-      composer.setMode('multi')
-      expect(composer.mode).toBe('single')
-      expect(composer.draft.thought).toBe('Going out.')
-    })
-
-    it('adds distilled rows after the rows already there', async () => {
-      const composer = await signedIn()
-      composer.setMode('multi')
-      composer.addRow()
-      composer.updateRow(composer.multi[0].key, { thought: 'Mine.' })
-      vi.spyOn(useRhizome(), 'distill').mockResolvedValue({ thoughts: [{ thought: 'Distilled.' }] })
-      await composer.distill('Distilled.')
-      expect(composer.multi.map((r) => r.thought)).toEqual(['Mine.', 'Distilled.'])
-    })
-
-    it('keeps the pasted text until the composer is cleared', async () => {
-      const composer = await signedIn()
-      composer.distillText = 'Pasted.'
-      composer.setMode('multi')
-      composer.setMode('single')
-      expect(composer.distillText).toBe('Pasted.')
-      await composer.clear()
-      expect(composer.distillText).toBe('')
     })
   })
 })

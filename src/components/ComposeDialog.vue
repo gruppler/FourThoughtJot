@@ -4,7 +4,6 @@
     :maximized="$q.screen.lt.sm"
     no-route-dismiss
     @update:model-value="toggled"
-    @hide="hidden"
   >
     <q-card
       data-test="compose-dialog"
@@ -34,17 +33,15 @@
 <script>
 import { defineComponent, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { useComposerStore } from "stores/composer";
 import ThoughtComposer from "components/ThoughtComposer.vue";
 import ICONS from "src/icons.js";
 
 /**
  * The composer in a dialog, about 480px wide and full-screen on phones. The
- * first stake or queue of a run closes it and emits `done` once; a multi run
- * can report several. Closing it any other way (Close, Esc, the backdrop)
- * emits `dismissed`.
- * The composer store outlives the dialog, so closing it, or unmounting it,
- * restores single mode.
+ * first stake or queue of a run closes it and emits `done` once; staking
+ * several thoughts can report several. Closing it any other way (Close, Esc,
+ * the backdrop) emits `dismissed`. The thoughts stay in the composer store,
+ * which outlives the dialog.
  */
 export default defineComponent({
   name: "ComposeDialog",
@@ -55,7 +52,6 @@ export default defineComponent({
   emits: ["update:modelValue", "done", "dismissed"],
   setup(props, { emit }) {
     const { t } = useI18n();
-    const composer = useComposerStore();
 
     let leaving = false;
     watch(
@@ -100,12 +96,7 @@ export default defineComponent({
 
     const toggled = (value) => (value ? emit("update:modelValue", true) : dismiss());
 
-    const single = () => {
-      composer.mode = "single";
-    };
-    onBeforeUnmount(single);
-
-    return { t, icons: ICONS, done, dismiss, toggled, hidden: single, keyboardFit };
+    return { t, icons: ICONS, done, dismiss, toggled, keyboardFit };
   },
 });
 </script>
@@ -131,13 +122,8 @@ export default defineComponent({
 .compose-dialog__body > :deep(.thought-composer) {
   flex: 1 0 auto;
 }
-/* So does the multi editor inside it, keeping Reset and Stake all at the bottom too. */
-.compose-dialog__body :deep(.multi-stake-editor) {
-  flex: 1 0 auto;
-}
 /* Reset, Suggest and Stake stay in a footer while the form scrolls under it. */
-.compose-dialog__body :deep(.thought-composer__actions),
-.compose-dialog__body :deep(.multi-stake-editor__actions) {
+.compose-dialog__body :deep(.thought-composer__actions) {
   position: sticky;
   bottom: 0;
   z-index: 1;
@@ -146,8 +132,7 @@ export default defineComponent({
   background: #fff;
   border-top: 1px solid rgba(0, 0, 0, 0.12);
 }
-.body--dark .compose-dialog__body :deep(.thought-composer__actions),
-.body--dark .compose-dialog__body :deep(.multi-stake-editor__actions) {
+.body--dark .compose-dialog__body :deep(.thought-composer__actions) {
   background: var(--q-dark);
   border-top-color: rgba(255, 255, 255, 0.28);
 }

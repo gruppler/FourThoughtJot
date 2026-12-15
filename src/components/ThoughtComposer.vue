@@ -14,178 +14,270 @@
       {{ t("Staking is not enabled for this account") }}
     </div>
 
-    <multi-stake-editor
-      v-if="composer.mode === 'multi' && !compact"
-      :disable="!session.canStake"
-      @done="multiDone"
-    />
-
-    <template v-else>
-      <thought-strip
-        v-if="composer.replyTarget"
-        data-test="reply-target"
-        :type="composer.replyTarget.type"
-        :icon="icons.reply"
-        :caption="replyCaption"
-      >
-        {{ plain(composer.replyTarget.thought) || `#${composer.replyTarget.id}` }}
-        <template #actions>
-          <q-btn
-            data-test="clear-reply"
-            flat
-            round
-            dense
-            size="sm"
-            :icon="icons.close"
-            :aria-label="t('Cancel reply')"
-            @click="composer.setReplyTarget(null)"
-          />
-        </template>
-      </thought-strip>
-
-      <reference-picker />
-
-      <div class="thought-composer__field">
-      <q-input
-        ref="thoughtInput"
-        data-test="thought"
-        :model-value="draft.thought"
-        :placeholder="t('Speak the truth...')"
-        :hint="t('Write one concise, independently evaluable thought.')"
-        :error="Boolean(composer.fieldErrors.thought)"
-        :error-message="composer.fieldErrors.thought"
-        :color="colors.ink"
-        :readonly="composer.staking"
-        outlined
-        autogrow
-        autofocus
-        @update:model-value="onThought"
-        @keydown="onKeydown"
-        @keyup="onCaret"
-        @click="mention.update"
-        @blur="mention.close"
-      />
-      <q-menu
-        :model-value="mention.open.value"
-        no-focus
-        no-refocus
-        no-parent-event
-        fit
-        anchor="bottom left"
-        self="top left"
-        @update:model-value="(shown) => shown || mention.close()"
-      >
-        <q-list dense data-test="mention-options" role="listbox" :aria-label="t('Mention a speaker')">
-          <q-item v-if="mention.loading.value" data-test="mention-loading">
-            <q-item-section class="text-grey-7">{{ t("Loading speakers…") }}</q-item-section>
-          </q-item>
-          <q-item v-else-if="mention.failed.value" data-test="mention-failed">
-            <q-item-section class="text-grey-7">{{ t("Couldn't load speakers") }}</q-item-section>
-          </q-item>
-          <q-item
-            v-for="(speaker, i) in mention.options.value"
-            :key="speaker.key"
-            data-test="mention-option"
-            role="option"
-            clickable
-            :active="i === mention.active.value"
-            :aria-selected="i === mention.active.value"
-            @mousedown.prevent
-            @click="mention.choose(speaker)"
-          >
-            <q-item-section>
-              <q-item-label>@{{ speaker.name }}</q-item-label>
-              <q-item-label v-if="!speaker.local" caption>{{ speaker.nodeName }}</q-item-label>
-            </q-item-section>
-          </q-item>
-        </q-list>
-      </q-menu>
-      </div>
-
-      <thought-sliders
-        :verity="draft.verity"
-        :valence="draft.valence"
-        :disable-verity="draft.type === 'question'"
-        :type="draft.type"
-        @update:verity="(verity) => composer.update({ verity })"
-        @update:valence="(valence) => composer.update({ valence })"
-      />
-
-
-      <q-btn-toggle
-        data-test="tier"
-        class="jot-segmented jot-h44"
-        :model-value="draft.tier"
-        :options="tierOptions"
-        :toggle-color="colors.color"
-        :toggle-text-color="colors.textColor"
-        unelevated
-        no-caps
-        spread
-        @update:model-value="(tier) => composer.update({ tier })"
-      />
-      <div v-if="composer.tierLimit && composer.tierLimit !== 'global'" data-test="tier-limit" class="text-caption text-grey">
-        {{ t("replyTierLimit", { tier: tierLimitLabel }) }}
-      </div>
-
-      <div class="thought-composer__actions row items-center no-wrap">
-        <composer-reset />
-        <q-space />
+    <thought-strip
+      v-if="composer.replyTarget"
+      data-test="reply-target"
+      :type="composer.replyTarget.type"
+      :icon="icons.reply"
+      :caption="replyCaption"
+    >
+      {{ plain(composer.replyTarget.thought) || `#${composer.replyTarget.id}` }}
+      <template #actions>
         <q-btn
-          data-test="suggest"
-          class="jot-action"
-          no-wrap
-          outline
-          no-caps
-          :color="colors.ink"
-          :label="t('Suggest')"
-          :loading="composer.suggesting"
-          :disable="!hasThought"
-          @click="composer.suggest()"
+          data-test="clear-reply"
+          flat
+          round
+          dense
+          size="sm"
+          :icon="icons.close"
+          :aria-label="t('Cancel reply')"
+          @click="composer.setReplyTarget(null)"
         />
-        <q-btn-group unelevated class="thought-composer__stake">
-          <q-btn
-            data-test="stake"
-            class="jot-action"
-            no-wrap
-            unelevated
-            no-caps
-            :color="colors.color"
-            :text-color="colors.textColor"
-            :label="reviewMode ? t('Review') : t('Stake')"
-            :loading="composer.staking || composer.reviewing"
-            :disable="!canSubmit"
-            @click="stake"
-          >
-            <q-tooltip>{{ reviewMode ? t("reviewTip", { name: irisName }) : t("Post this thought immediately") }}</q-tooltip>
-          </q-btn>
-          <q-btn
-            v-if="reviewOffered"
-            data-test="stake-mode"
-            class="thought-composer__caret"
-            unelevated
-            :color="colors.color"
-            :text-color="colors.textColor"
-            :icon="icons.arrow_drop_down"
-            :aria-label="t('Choose stake action')"
-            :disable="!canSubmit || composer.staking || composer.reviewing"
-          >
-            <q-menu anchor="bottom right" self="top right">
-              <q-list>
+      </template>
+    </thought-strip>
+
+    <transition-group
+      tag="div"
+      class="thought-composer__thoughts column no-wrap"
+      :css="false"
+      @enter="growIn"
+      @leave="foldAway"
+    >
+      <div
+        v-for="(item, index) in items"
+        :key="item.key"
+        data-test="composer-thought"
+        class="thought-composer__thought column no-wrap"
+        :class="{ 'thought-composer__thought--framed': several && item.active }"
+        :data-active="item.active || undefined"
+      >
+        <template v-if="item.active">
+          <div v-if="several" class="row items-center no-wrap">
+            <div class="col text-caption text-grey-7">{{ t("thoughtOf", { n: index + 1, count: items.length }) }}</div>
+            <q-btn
+              data-test="remove-thought"
+              flat
+              round
+              dense
+              size="sm"
+              :icon="icons.delete"
+              :aria-label="t('Remove this thought')"
+              :disable="composer.staking"
+              @click="remove(item)"
+            />
+          </div>
+          <type-picker :model-value="draft.type" @update:model-value="(type) => composer.update({ type })" />
+
+          <reference-picker />
+
+          <div class="thought-composer__field">
+            <q-input
+              :ref="setThoughtInput"
+              data-test="thought"
+              :model-value="draft.thought"
+              :placeholder="t('Speak the truth...')"
+              :hint="t('Write one concise, independently evaluable thought.')"
+              :error="Boolean(composer.fieldErrors.thought)"
+              :error-message="composer.fieldErrors.thought"
+              :color="colors.ink"
+              :readonly="composer.staking"
+              outlined
+              autogrow
+              autofocus
+              @update:model-value="onThought"
+              @keydown="onKeydown"
+              @keyup="onCaret"
+              @click="mention.update"
+              @blur="mention.close"
+            />
+            <q-menu
+              :model-value="mention.open.value"
+              no-focus
+              no-refocus
+              no-parent-event
+              fit
+              anchor="bottom left"
+              self="top left"
+              @update:model-value="(shown) => shown || mention.close()"
+            >
+              <q-list dense data-test="mention-options" role="listbox" :aria-label="t('Mention a speaker')">
+                <q-item v-if="mention.loading.value" data-test="mention-loading">
+                  <q-item-section class="text-grey-7">{{ t("Loading speakers…") }}</q-item-section>
+                </q-item>
+                <q-item v-else-if="mention.failed.value" data-test="mention-failed">
+                  <q-item-section class="text-grey-7">{{ t("Couldn't load speakers") }}</q-item-section>
+                </q-item>
                 <q-item
-                  v-close-popup
+                  v-for="(speaker, i) in mention.options.value"
+                  :key="speaker.key"
+                  data-test="mention-option"
+                  role="option"
                   clickable
-                  data-test="stake-mode-switch"
-                  @click="switchMode"
+                  :active="i === mention.active.value"
+                  :aria-selected="i === mention.active.value"
+                  @mousedown.prevent
+                  @click="mention.choose(speaker)"
                 >
-                  <q-item-section>{{ composer.irisReview ? t("Stake directly") : t("Review") }}</q-item-section>
+                  <q-item-section>
+                    <q-item-label>@{{ speaker.name }}</q-item-label>
+                    <q-item-label v-if="!speaker.local" caption>{{ speaker.nodeName }}</q-item-label>
+                  </q-item-section>
                 </q-item>
               </q-list>
             </q-menu>
-          </q-btn>
-        </q-btn-group>
+          </div>
+
+          <div v-if="splittable" data-test="split-hint" class="thought-composer__split row items-center no-wrap" role="status">
+            <q-icon :name="icons.info" size="18px" class="q-mr-sm" />
+            <div class="col text-body2">{{ t("splitHint", { count: sentenceCount }) }}</div>
+            <q-btn data-test="split" flat dense no-caps :color="colors.ink" :label="t('Split')" :disable="composer.staking" @click="composer.splitDraft()" />
+            <q-btn
+              v-if="reviewOffered"
+              data-test="distill"
+              flat
+              dense
+              no-caps
+              :color="colors.ink"
+              :label="t('Distill')"
+              :loading="composer.distilling"
+              :disable="composer.staking"
+              @click="composer.distill()"
+            >
+              <q-tooltip>{{ t("distillTip", { name: irisName }) }}</q-tooltip>
+            </q-btn>
+          </div>
+
+          <thought-sliders
+            :verity="draft.verity"
+            :valence="draft.valence"
+            :disable-verity="draft.type === 'question'"
+            :type="draft.type"
+            @update:verity="(verity) => composer.update({ verity })"
+            @update:valence="(valence) => composer.update({ valence })"
+          />
+        </template>
+        <thought-strip
+          v-else
+          data-test="other-thought"
+          class="thought-composer__other"
+          :type="item.thought.type"
+          :icon="item.thought.type"
+          :caption="t('thoughtOf', { n: index + 1, count: items.length })"
+          role="button"
+          tabindex="0"
+          :aria-label="t('Edit this thought')"
+          @click="composer.focusThought(item.key)"
+          @keydown.enter.self.prevent="composer.focusThought(item.key)"
+          @keydown.space.self.prevent="composer.focusThought(item.key)"
+        >
+          <span :class="{ 'text-grey-6': !item.thought.thought.trim() }">{{ plain(item.thought.thought) || t("Empty thought") }}</span>
+          <template #actions>
+            <q-btn
+              data-test="remove-thought"
+              flat
+              round
+              dense
+              size="sm"
+              :icon="icons.delete"
+              :aria-label="t('Remove this thought')"
+              :disable="composer.staking"
+              @click.stop="remove(item)"
+            />
+          </template>
+        </thought-strip>
+        <div v-if="confirming === item.key" data-test="confirm-remove" class="thought-composer__confirm row items-center no-wrap" role="alert">
+          <span class="col text-body2">{{ t("Remove this thought?") }}</span>
+          <q-btn data-test="confirm-remove-yes" flat dense no-caps color="negative" :label="t('Remove')" @click="removeNow(item.key)" />
+          <q-btn data-test="confirm-remove-no" flat dense no-caps :label="t('Keep')" @click="confirming = null" />
+        </div>
       </div>
-    </template>
+    </transition-group>
+
+    <div class="row">
+      <q-btn
+        data-test="add-thought"
+        flat
+        no-caps
+        dense
+        padding="4px 8px"
+        :icon="icons.add"
+        :label="t('Add thought')"
+        :disable="composer.staking"
+        @click="add"
+      />
+    </div>
+
+    <div class="thought-composer__actions row items-center no-wrap">
+      <composer-reset />
+      <q-space />
+      <q-btn
+        data-test="suggest"
+        class="jot-action"
+        no-wrap
+        outline
+        no-caps
+        :color="colors.ink"
+        :label="t('Suggest')"
+        :loading="composer.suggesting"
+        :disable="!hasThought"
+        @click="composer.suggest()"
+      />
+      <q-btn
+        v-if="several"
+        data-test="stake-all"
+        class="jot-action"
+        no-wrap
+        unelevated
+        no-caps
+        :color="colors.color"
+        :text-color="colors.textColor"
+        :label="t('stakeAll', { count: items.length })"
+        :loading="composer.staking"
+        :disable="!canStakeAll"
+        @click="stakeAll"
+      />
+      <q-btn-group v-else unelevated class="thought-composer__stake">
+        <q-btn
+          data-test="stake"
+          class="jot-action"
+          no-wrap
+          unelevated
+          no-caps
+          :color="colors.color"
+          :text-color="colors.textColor"
+          :label="reviewMode ? t('Review') : t('Stake')"
+          :loading="composer.staking || composer.reviewing"
+          :disable="!canSubmit"
+          @click="stake"
+        >
+          <q-tooltip>{{ reviewMode ? t("reviewTip", { name: irisName }) : t("Post this thought immediately") }}</q-tooltip>
+        </q-btn>
+        <q-btn
+          v-if="reviewOffered"
+          data-test="stake-mode"
+          class="thought-composer__caret"
+          unelevated
+          :color="colors.color"
+          :text-color="colors.textColor"
+          :icon="icons.arrow_drop_down"
+          :aria-label="t('Choose stake action')"
+          :disable="!canSubmit || composer.staking || composer.reviewing"
+        >
+          <q-menu anchor="bottom right" self="top right">
+            <q-list>
+              <q-item
+                v-close-popup
+                clickable
+                data-test="stake-mode-switch"
+                @click="switchMode"
+              >
+                <q-item-section>{{ composer.irisReview ? t("Stake directly") : t("Review") }}</q-item-section>
+              </q-item>
+            </q-list>
+          </q-menu>
+        </q-btn>
+      </q-btn-group>
+    </div>
 
     <review-dialog
       v-if="pendingReview"
@@ -207,10 +299,9 @@ import { computed, defineComponent, nextTick, onMounted, ref, watch } from "vue"
 import { useI18n } from "vue-i18n";
 import { useComposerStore } from "stores/composer";
 import { useSessionStore } from "stores/session";
-import { ALLOWED_TIERS } from "src/constants/fourthought.js";
 import ThoughtSliders from "components/ThoughtSliders.vue";
 import ReferencePicker from "components/ReferencePicker.vue";
-import MultiStakeEditor from "components/MultiStakeEditor.vue";
+import TypePicker from "components/TypePicker.vue";
 import ComposerHeader from "components/ComposerHeader.vue";
 import ComposerReset from "components/ComposerReset.vue";
 import ThoughtStrip from "components/ThoughtStrip.vue";
@@ -222,20 +313,25 @@ import { useMentionNames } from "src/composables/mention-names.js";
 import { useMentionPicker } from "src/composables/mention-picker.js";
 import { useCapabilitiesStore } from "src/stores/capabilities.js";
 import ICONS from "src/icons.js";
-
-const capitalize = (word) => word[0].toUpperCase() + word.slice(1);
+import { sentences } from "src/utils/sentences.js";
+import { foldAway, growIn } from "src/utils/height-transition.js";
 
 /**
- * The composer shared by the app and the extension popup. Ctrl or Cmd+Enter
- * in the thought stakes. Every control takes the colour of the selected
- * type. `compact` drops the domain select and the single/multi switch.
- * Emits `staked(entry)` for each thought staked, and `queued()` after a
- * stake run that put thoughts in the outbox, which a notice confirms until
+ * The composer shared by the app and the extension popup: one or more
+ * thoughts that share a domain, a tier and a reply target. The thought being
+ * edited shows the whole form; the others show as strips that open on a
+ * click. Text of more than one sentence offers to Split it (at Rhizome's
+ * sentence ends) or, where Iris is available, to Distill it. One thought
+ * stakes (or goes to review) as before; several stake together with Stake
+ * all. Ctrl or Cmd+Enter in the thought stakes. Every control takes the
+ * colour of the type being edited. `compact` (the popup) shows the tiers as
+ * icons. Emits `staked(entry)` for each thought staked, and `queued()` after
+ * a stake run that put thoughts in the outbox, which a notice confirms until
  * the thought changes.
  */
 export default defineComponent({
   name: "ThoughtComposer",
-  components: { ComposerHeader, ComposerReset, ThoughtSliders, ReferencePicker, MultiStakeEditor, ThoughtStrip, ReviewDialog },
+  components: { ComposerHeader, ComposerReset, ThoughtSliders, ReferencePicker, TypePicker, ThoughtStrip, ReviewDialog },
   props: {
     compact: { type: Boolean, default: false },
   },
@@ -262,17 +358,35 @@ export default defineComponent({
     const hasThought = computed(() => Boolean(draft.value.thought.trim()));
     const canSubmit = computed(() => session.canStake && hasThought.value);
 
-    const tierLimitLabel = computed(() => (composer.tierLimit ? t(capitalize(composer.tierLimit)) : ""));
-    // A reply cannot be more visible than its parent, so wider tiers are off.
-    const tierOptions = computed(() =>
-      ALLOWED_TIERS.map((value) => ({
-        value,
-        icon: value,
-        label: t(capitalize(value)),
-        disable: !composer.allowsTier(value),
-        attrs: { "data-tier": value },
-      }))
+    // Every thought in order; the one being edited is the draft.
+    const items = computed(() => {
+      const list = composer.others.map((thought) => ({ key: thought.key, thought, active: false }));
+      list.splice(composer.activeIndex, 0, { key: composer.draftKey, thought: draft.value, active: true });
+      return list;
+    });
+    const several = computed(() => items.value.length > 1);
+    const canStakeAll = computed(
+      () => session.canStake && items.value.every((item) => item.thought.thought.trim())
     );
+    const sentenceCount = computed(() => sentences(draft.value.thought).length);
+    const splittable = computed(() => sentenceCount.value > 1);
+
+    // A thought with text asks before it goes; an empty one goes at once.
+    const confirming = ref(null);
+    function removeNow(key) {
+      confirming.value = null;
+      composer.removeThought(key);
+    }
+    function remove(item) {
+      if (item.thought.thought.trim()) confirming.value = item.key;
+      else removeNow(item.key);
+    }
+
+    async function add() {
+      composer.addThought();
+      await nextTick();
+      thoughtInput.value?.focus?.();
+    }
 
     // As in Rhizome: review needs a model this account may use, and for a
     // private thought, leave for outside models unless local ones are allowed.
@@ -333,7 +447,12 @@ export default defineComponent({
     // Typing `@` offers the speakers of this node and its peers, where the node takes mentions.
     const capabilities = useCapabilitiesStore();
     capabilities.load();
+    // A ref inside v-for collects an array; only the active thought has the
+    // field, so a function ref keeps the one that is mounted.
     const thoughtInput = ref(null);
+    const setThoughtInput = (el) => {
+      if (el) thoughtInput.value = el;
+    };
     const mention = useMentionPicker({
       field: () => thoughtInput.value?.getNativeElement?.() ?? null,
       text: () => draft.value.thought,
@@ -356,16 +475,17 @@ export default defineComponent({
       if (mention.keydown(event)) return;
       if (event.key !== "Enter" || (!event.ctrlKey && !event.metaKey)) return;
       event.preventDefault();
-      stake();
+      if (several.value) stakeAll();
+      else stake();
     }
 
-    // A run that stopped at a failing row leaves that row on screen, so only a
-    // complete run reports its entries and returns to single mode.
-    function multiDone({ staked, queued: count, failed }) {
-      if (failed) return;
+    // Each thought staked is reported, even when a later one fails; that one
+    // stays open with its error, followed by the rest.
+    async function stakeAll() {
+      if (!canStakeAll.value) return;
+      const { staked, queued: count } = await composer.stakeAll();
       for (const entry of staked) emit("staked", entry);
       if (count) confirmQueued();
-      composer.mode = "single";
     }
 
     const replyCaption = computed(() => {
@@ -375,6 +495,7 @@ export default defineComponent({
 
     return {
       thoughtInput,
+      setThoughtInput,
       mention,
       onThought,
       onCaret,
@@ -398,10 +519,19 @@ export default defineComponent({
       queued,
       hasThought,
       canSubmit,
-      tierOptions,
-      tierLimitLabel,
       stake,
-      multiDone,
+      stakeAll,
+      items,
+      several,
+      canStakeAll,
+      sentenceCount,
+      splittable,
+      confirming,
+      remove,
+      removeNow,
+      add,
+      growIn,
+      foldAway,
     };
   },
 });
@@ -414,5 +544,36 @@ export default defineComponent({
 }
 .thought-composer__actions {
   gap: 8px;
+}
+/* Each thought carries its own space below, so a folding one takes it along;
+   the list gives back the last one's, which the column's gap provides. */
+.thought-composer__thoughts {
+  margin-bottom: -12px;
+}
+.thought-composer__thought {
+  gap: 12px;
+  padding-bottom: 12px;
+}
+/* With several thoughts, the one being edited is framed. */
+.thought-composer__thought--framed {
+  padding: 8px 12px 12px;
+  margin-bottom: 12px;
+  border: 1px solid rgba(127, 127, 127, 0.35);
+  border-radius: 8px;
+}
+.thought-composer__other {
+  cursor: pointer;
+}
+.thought-composer__split,
+.thought-composer__confirm {
+  gap: 4px;
+  padding: 4px 8px 4px 12px;
+  border-radius: 4px;
+}
+.thought-composer__split {
+  background: rgba(127, 127, 127, 0.12);
+}
+.thought-composer__confirm {
+  background: rgba(193, 0, 21, 0.08);
 }
 </style>

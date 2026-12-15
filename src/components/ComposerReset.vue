@@ -38,7 +38,7 @@ import { useRouteDialog } from "src/composables/route-dialog.js";
 /**
  * The composer's Reset button. It returns the composer to a fresh draft
  * (`composer.clear()`), asking first unless nothing would be lost: no
- * thought, references, reply target or multi rows, and verity and valence
+ * thought, references, reply target or other thoughts, and verity and valence
  * at their defaults. Type, tier and domain do not count. Both Reset and
  * Discard are disabled while staking.
  */
@@ -55,7 +55,7 @@ export default defineComponent({
         !thought.trim() &&
         !references.length &&
         reply_to === null &&
-        !composer.multi.length &&
+        !composer.others.length &&
         verity === 0.5 &&
         valence === 0
       );

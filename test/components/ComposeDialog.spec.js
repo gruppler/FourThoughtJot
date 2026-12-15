@@ -287,19 +287,5 @@ describe('ComposeDialog', () => {
       expect(isOpen(wrapper)).toBe(false)
     })
 
-    it('returns the composer to single mode when the dialog closes', async () => {
-      const { wrapper } = await mountCompose('/compose')
-      useComposerStore().mode = 'multi'
-      dialog(wrapper).findComponent(QDialog).vm.$emit('hide')
-      expect(useComposerStore().mode).toBe('single')
-    })
-
-    it('returns the composer to single mode when the page is left', async () => {
-      const { router } = await mountCompose('/compose')
-      useComposerStore().mode = 'multi'
-      await router.push('/t/1')
-      await flushPromises()
-      expect(useComposerStore().mode).toBe('single')
-    })
   })
 })

@@ -8,12 +8,16 @@ import { isQueueable, useOutboxStore } from 'src/stores/outbox.js'
 import { ALLOWED_TIERS, ALLOWED_TYPES, normalizeDomain } from 'src/constants/fourthought.js'
 import { DRAFT_FIELDS, clamp, isThoughtId, nonEmpty, stakePayload } from 'src/services/rhizome/stake.js'
 import { mentionsIn } from 'src/utils/mentions.js'
+import { sentences } from 'src/utils/sentences.js'
 
 const PERSIST_MS = 500
 
 /**
- * The thought being written, persisted (debounced) under `KEYS.draft`, plus
- * the rows of a multi-thought stake. The IRIS receipt stays in memory only.
+ * The thoughts being written, persisted (debounced) under `KEYS.draft`.
+ * `draft` is the one being edited, with the fields every thought shares
+ * (domain, tier, the reply target); `others` are the rest, in order, with
+ * the draft at `activeIndex` among them. Editing another thought swaps it
+ * into the draft. The IRIS receipt stays in memory only.
  *
  * The stored draft carries its owner (`speakerId`, `nodeUrl`): it is written
  * only while the session that edited it is current, and read only for that
@@ -45,10 +49,14 @@ export const useComposerStore = defineStore('composer', () => {
 
   const draft = ref(defaults())
   const replyTarget = ref(null)
-  const mode = ref('single')
-  const multi = ref([])
-  // Text pasted for distilling, kept here so switching modes doesn't lose it.
-  const distillText = ref('')
+  // The thoughts not being edited, and the draft's place among them.
+  const others = ref([])
+  const activeIndex = ref(0)
+  // The draft's key among the thoughts, kept as it moves in and out of `others`.
+  let nextKey = 1
+  const draftKey = ref(nextKey++)
+  // Set when `others` changes before a read of the stored thoughts finishes.
+  let othersEdited = false
   const suggesting = ref(false)
   // Rhizome's "Review" or "Stake directly", kept under its key: on unless turned off.
   const REVIEW_KEY = 'fourthought-iris-review'
@@ -65,7 +73,6 @@ export const useComposerStore = defineStore('composer', () => {
   // Reads of the stored draft still out; `clear()` guards against them.
   let reading = 0
   let timer = null
-  let nextKey = 1
   // Bumped by `forgetAccount()` and `clear()`; a request started before the bump is dropped.
   let generation = 0
   // Fields set before the stored draft is applied; the stored values are older.
@@ -85,6 +92,10 @@ export const useComposerStore = defineStore('composer', () => {
   function write (edited) {
     const { iris_assessment_receipt: _receipt, ...stored } = JSON.parse(JSON.stringify(draft.value))
     const value = { ...edited, ...stored }
+    if (others.value.length) {
+      value.others = others.value.map(({ key: _key, error: _error, iris_assessment_receipt: _r, ...fields }) => JSON.parse(JSON.stringify(fields)))
+      value.activeIndex = activeIndex.value
+    }
     lastWritten = JSON.stringify(value)
     getKV().set(KEYS.draft, value).catch(() => {})
   }
@@ -119,6 +130,8 @@ export const useComposerStore = defineStore('composer', () => {
     if (saved === undefined) {
       if (!owner().speakerId) return
       draft.value = defaults()
+      others.value = []
+      activeIndex.value = 0
       replyTarget.value = null
       fieldErrors.value = {}
       return
@@ -131,8 +144,37 @@ export const useComposerStore = defineStore('composer', () => {
     next.references = next.references.filter((r) => r && isThoughtId(r.id))
     next.mentions = mentionsIn(next.thought, next.mentions)
     draft.value = next
+    restoreOthers(saved)
     if (next.reply_to === null) replyTarget.value = null
     else if (replyTarget.value?.id !== next.reply_to) replyTarget.value = { id: next.reply_to, thought: '', speaker: '' }
+  }
+
+  /** A thought other than the draft: its own fields, defaulted where invalid. */
+  function row (fields = {}) {
+    const thought = String(fields.thought ?? '')
+    return {
+      key: nextKey++,
+      thought,
+      type: ALLOWED_TYPES.includes(fields.type) ? fields.type : 'statement',
+      verity: clamp(fields.verity, 0, 1, 0.5),
+      valence: clamp(fields.valence, -1, 1, 0),
+      references: Array.isArray(fields.references) ? fields.references.filter((r) => r && isThoughtId(r.id)) : [],
+      mentions: mentionsIn(thought, Array.isArray(fields.mentions) ? fields.mentions : []),
+      iris_assessment_receipt: nonEmpty(fields.iris_assessment_receipt) ? fields.iris_assessment_receipt : null,
+      error: null
+    }
+  }
+
+  function restoreOthers (saved) {
+    const list = Array.isArray(saved?.others) ? saved.others.filter((r) => r && typeof r === 'object') : []
+    others.value = list.map(row)
+    const index = saved?.activeIndex
+    activeIndex.value = Number.isInteger(index) && index >= 0 && index <= list.length ? index : list.length
+  }
+
+  function changedOthers () {
+    othersEdited = true
+    persist()
   }
 
   // A read without a known speaker applies the defaults only and is not kept.
@@ -155,10 +197,12 @@ export const useComposerStore = defineStore('composer', () => {
       }
       next.references = next.references.filter((r) => r && isThoughtId(r.id))
       next.mentions = mentionsIn(next.thought, next.mentions)
+      if (!othersEdited) restoreOthers(saved)
     }
     draft.value = next
     if (!owner().speakerId) return false
     dirty.clear()
+    othersEdited = false
     if (next.reply_to !== null && !replyTarget.value) replyTarget.value = { id: next.reply_to, thought: '', speaker: '' }
     return true
   }
@@ -218,13 +262,15 @@ export const useComposerStore = defineStore('composer', () => {
     cancelPersist()
     lastWritten = undefined
     draft.value = defaults()
+    others.value = []
+    activeIndex.value = 0
     replyTarget.value = null
     fieldErrors.value = {}
     await getKV().remove(KEYS.draft).catch(() => {})
   }
 
   /**
-   * `reset()`, and back to single mode with no multi rows. Does nothing while
+   * `reset()`: one empty thought again. Does nothing while
    * staking, so a stake in flight is always queued or shown. The answers of a
    * suggest or distill still out are dropped and their buttons freed at once.
    * While a `load()` is reading, every draft field is marked as edited so
@@ -237,15 +283,13 @@ export const useComposerStore = defineStore('composer', () => {
     suggesting.value = false
     reviewing.value = false
     distilling.value = false
-    mode.value = 'single'
-    multi.value = []
-    distillText.value = ''
+    othersEdited = true
     if (reading) for (const key of Object.keys(DRAFT_FIELDS)) dirty.add(key)
     await reset()
   }
 
   /**
-   * Restores the defaults in memory, empties the multi rows, drops a pending
+   * Restores the defaults in memory, drops the other thoughts and a pending
    * save and the answers of requests still out (freeing suggest and distill),
    * and makes the next `load()` read again. The stored draft is left for its
    * owner.
@@ -260,9 +304,9 @@ export const useComposerStore = defineStore('composer', () => {
     dirty.clear()
     draft.value = defaults()
     replyTarget.value = null
-    mode.value = 'single'
-    multi.value = []
-    distillText.value = ''
+    others.value = []
+    activeIndex.value = 0
+    othersEdited = false
     fieldErrors.value = {}
   }
 
@@ -362,31 +406,114 @@ export const useComposerStore = defineStore('composer', () => {
     }
   }
 
-  function row (fields) {
-    return {
-      key: nextKey++,
-      thought: String(fields.thought ?? ''),
-      type: ALLOWED_TYPES.includes(fields.type) ? fields.type : 'statement',
-      domain: normalizeDomain(fields.domain, draft.value.domain),
-      verity: clamp(fields.verity, 0, 1, 0.5),
-      valence: clamp(fields.valence, -1, 1, 0),
-      tier: ALLOWED_TIERS.includes(fields.tier) && allowsTier(fields.tier) ? fields.tier : draft.value.tier,
-      iris_assessment_receipt: nonEmpty(fields.iris_assessment_receipt) ? fields.iris_assessment_receipt : null,
-      error: null
-    }
+  /** The draft's own fields as a thought among the others, keeping its key. */
+  function pack () {
+    const d = draft.value
+    return { ...row(d), key: draftKey.value }
   }
 
-  async function distill (text) {
-    if (distilling.value) return
+  /** Makes `thought` the draft, leaving the shared fields as they are. */
+  function unpack (thought) {
+    const { thought: text, type, verity, valence, references, mentions, iris_assessment_receipt: receipt } = thought
+    update({ thought: text, type, verity, valence, references: [...references], mentions: [...mentions] })
+    // The receipt still matches its text; `update` drops it for a new thought.
+    draft.value.iris_assessment_receipt = receipt ?? null
+    draftKey.value = thought.key
+  }
+
+  /** Every thought in order, the draft (packed) at its place. */
+  function allThoughts () {
+    return [...others.value.slice(0, activeIndex.value), pack(), ...others.value.slice(activeIndex.value)]
+  }
+
+  /** Sets the thoughts, editing the one at `index`. */
+  function setThoughts (list, index) {
+    const active = list[index]
+    others.value = list.filter((_, i) => i !== index)
+    activeIndex.value = index
+    unpack(active)
+    changedOthers()
+  }
+
+  /** How many thoughts there are, the draft included. */
+  const thoughtCount = computed(() => others.value.length + 1)
+
+  /** Starts a new, empty thought after the draft and edits it. Its type follows the draft's. */
+  function addThought () {
+    if (staking.value) return
+    const list = allThoughts()
+    list.splice(activeIndex.value + 1, 0, row({ type: draft.value.type }))
+    setThoughts(list, activeIndex.value + 1)
+  }
+
+  /** Edits the thought with `key`, putting the draft back in its place. */
+  function focusThought (key) {
+    if (staking.value || key === draftKey.value) return
+    const list = allThoughts()
+    const index = list.findIndex((t) => t.key === key)
+    if (index >= 0) setThoughts(list, index)
+  }
+
+  /**
+   * Removes the thought with `key`. Removing the draft edits its neighbour
+   * (the next, else the previous); the last thought only empties.
+   */
+  function removeThought (key) {
+    if (staking.value) return
+    if (key !== draftKey.value) {
+      const index = others.value.findIndex((t) => t.key === key)
+      if (index < 0) return
+      others.value = others.value.filter((t) => t.key !== key)
+      if (index < activeIndex.value) activeIndex.value--
+      changedOthers()
+      return
+    }
+    if (!others.value.length) {
+      update({ thought: '', verity: 0.5, valence: 0, references: [], mentions: [] })
+      return
+    }
+    const list = allThoughts().filter((t) => t.key !== key)
+    setThoughts(list, Math.min(activeIndex.value, list.length - 1))
+  }
+
+  /**
+   * Splits the draft at Rhizome's sentence ends: the draft keeps the first
+   * sentence (and its references), and each other sentence follows it as a
+   * thought of the same type, verity and valence. Each keeps the mentions
+   * its own text names.
+   */
+  function splitDraft () {
+    if (staking.value) return
+    const parts = sentences(draft.value.thought)
+    if (parts.length < 2) return
+    const { type, verity, valence, mentions } = draft.value
+    const list = allThoughts()
+    const index = activeIndex.value
+    list[index] = { ...list[index], thought: parts[0], mentions: mentionsIn(parts[0], mentions), iris_assessment_receipt: null }
+    list.splice(index + 1, 0, ...parts.slice(1).map((thought) => row({ thought, type, verity, valence, mentions: mentionsIn(thought, mentions) })))
+    setThoughts(list, index)
+  }
+
+  /**
+   * Asks Iris to distill the draft's text into separate thoughts, which take
+   * its place: the draft becomes the first (keeping its references) and the
+   * rest follow it. Domain and tier stay the composer's.
+   */
+  async function distill () {
+    if (distilling.value || staking.value) return
+    const text = draft.value.thought
+    if (!text.trim()) return
     distilling.value = true
     fieldErrors.value = {}
     const started = generation
     try {
       const { thoughts } = await useRhizome().distill({ text, tier: draft.value.tier })
-      if (started !== generation) return
-      // Added after the rows already there, so distilling never drops one.
-      multi.value = [...multi.value, ...thoughts.map(row)]
-      mode.value = 'multi'
+      if (started !== generation || draft.value.thought !== text || !thoughts?.length) return
+      const rows = thoughts.map(row)
+      const list = allThoughts()
+      const index = activeIndex.value
+      list.splice(index, 1, { ...rows[0], key: draftKey.value, references: draft.value.references }, ...rows.slice(1))
+      setThoughts(list, index)
     } catch (err) {
       fieldErrors.value = { form: err.message }
       expireOnAuth(err)
@@ -394,51 +521,6 @@ export const useComposerStore = defineStore('composer', () => {
       // A request dropped by a generation bump no longer owns the flag.
       if (started === generation) distilling.value = false
     }
-  }
-
-  /**
-   * Switches between one thought and several, carrying the thought across:
-   * into multi, the draft's text becomes the first row (and the draft's text
-   * empties); back to single, an empty draft takes the first row that has
-   * text. Either way the rest stays where it is, so a round trip loses
-   * nothing. Nothing switches while staking.
-   */
-  function setMode (next) {
-    if (next === mode.value || staking.value || !['single', 'multi'].includes(next)) return
-    const { thought, type, verity, valence, domain, tier, iris_assessment_receipt: receipt } = draft.value
-    if (next === 'multi') {
-      if (thought.trim()) {
-        multi.value = [row({ thought, type, verity, valence, domain, tier, iris_assessment_receipt: receipt }), ...multi.value]
-        update({ thought: '' })
-      }
-    } else if (!thought.trim()) {
-      const first = multi.value.find((r) => r.thought.trim())
-      if (first) {
-        multi.value = multi.value.filter((r) => r !== first)
-        update({ thought: first.thought, type: first.type, verity: first.verity, valence: first.valence })
-        // The row's IRIS receipt still matches its text; `update` drops it for a new thought.
-        if (first.iris_assessment_receipt) draft.value.iris_assessment_receipt = first.iris_assessment_receipt
-      }
-    }
-    mode.value = next
-  }
-
-  function addRow () {
-    multi.value.push(row({}))
-    return multi.value[multi.value.length - 1]
-  }
-
-  function updateRow (key, patch) {
-    const target = multi.value.find((r) => r.key === key)
-    if (!target) return
-    if ('thought' in patch && patch.thought !== target.thought) {
-      patch = { iris_assessment_receipt: null, error: null, ...patch }
-    }
-    Object.assign(target, patch)
-  }
-
-  function removeRow (key) {
-    multi.value = multi.value.filter((r) => r.key !== key)
   }
 
   function expireOnAuth (err) {
@@ -494,35 +576,41 @@ export const useComposerStore = defineStore('composer', () => {
   }
 
   /**
-   * Stakes the rows in order, removing each one staked or queued in the
-   * outbox. The first other failure stops the run and stays, marked;
-   * `forgetAccount()` stops it with nothing more staked or queued.
-   * Resolves `{ staked, queued, failed }`. `mode` is left as it is: the
-   * multi editor reports the run first, which it cannot do once unmounted.
+   * Stakes every thought in order, each with the shared domain, tier and
+   * reply target, removing each one staked or queued in the outbox. The first
+   * other failure stops the run: that thought becomes the draft, with its
+   * error, and the rest stay. `forgetAccount()` stops it with nothing more
+   * staked or queued. Resolves `{ staked, queued, failed }`; a complete run
+   * leaves one empty thought.
    */
-  async function stakeMulti () {
+  async function stakeAll () {
     const staked = []
     let queued = 0
     if (staking.value) return { staked, queued, failed: null }
     staking.value = true
     fieldErrors.value = {}
     const started = generation
+    const { domain, tier, reply_to: replyTo, peer_id: peerId } = draft.value
+    let remaining = allThoughts()
     try {
-      for (const current of [...multi.value]) {
-        if (started !== generation) break
-        const payload = stakePayload(current)
+      while (remaining.length) {
+        if (started !== generation) return { staked, queued, failed: null }
+        const current = remaining[0]
+        const payload = stakePayload({ ...current, domain, tier, reply_to: replyTo, peer_id: peerId })
         try {
           staked.push(await useRhizome().stake(payload))
         } catch (err) {
-          if (started !== generation) break
+          if (started !== generation) return { staked, queued, failed: null }
           if (!(await handleStakeError(err, current, payload))) {
-            current.error = err.message
+            setThoughts(remaining, 0)
+            fieldErrors.value = { [err.kind === 'validation' ? 'thought' : 'form']: err.message }
             return { staked, queued, failed: current }
           }
           queued++
         }
-        removeRow(current.key)
+        remaining = remaining.slice(1)
       }
+      await reset()
       return { staked, queued, failed: null }
     } finally {
       staking.value = false
@@ -535,10 +623,10 @@ export const useComposerStore = defineStore('composer', () => {
     replyTarget,
     tierLimit,
     allowsTier,
-    mode,
-    multi,
-    distillText,
-    setMode,
+    others,
+    activeIndex,
+    draftKey,
+    thoughtCount,
     suggesting,
     irisReview,
     reviewing,
@@ -559,10 +647,11 @@ export const useComposerStore = defineStore('composer', () => {
     addMention,
     suggest,
     distill,
-    addRow,
-    updateRow,
-    removeRow,
+    addThought,
+    focusThought,
+    removeThought,
+    splitDraft,
     stakeOne,
-    stakeMulti
+    stakeAll
   }
 })
