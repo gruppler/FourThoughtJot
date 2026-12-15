@@ -71,6 +71,7 @@ export default {
   "Remove this thought?": "Remove this thought?",
   "Remove this thought": "Remove this thought",
   "Edit this thought": "Edit this thought",
+  "Drag to reorder": "Drag to reorder",
   "Empty thought": "Empty thought",
   Split: "Split",
   thoughtOf: "Thought {n} of {count}",

@@ -1095,6 +1095,21 @@ describe('useComposerStore', () => {
       expect(texts(composer)).toEqual([''])
     })
 
+    it('moves a thought to a new place, still editing the same one', async () => {
+      const composer = await signedIn()
+      writeThoughts(composer, 'One. Two. Three.')
+      const editing = composer.draftKey
+      composer.moveThought(composer.others[1].key, 0)
+      expect(texts(composer)).toEqual(['Three.', 'One.', 'Two.'])
+      expect([composer.draftKey, composer.activeIndex]).toEqual([editing, 1])
+      composer.moveThought(editing, 2)
+      expect(texts(composer)).toEqual(['Three.', 'Two.', 'One.'])
+      expect(composer.activeIndex).toBe(2)
+      composer.moveThought(editing, 5)
+      composer.moveThought(-1, 0)
+      expect(texts(composer)).toEqual(['Three.', 'Two.', 'One.'])
+    })
+
     it('splits the draft at its sentence ends, keeping its fields on each part', async () => {
       const composer = await signedIn()
       composer.update({ thought: 'One. Two? Three!', type: 'reflection', verity: 0.7, valence: 0.2 })

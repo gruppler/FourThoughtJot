@@ -53,13 +53,22 @@
         :data-active="item.active || undefined"
       >
         <template v-if="item.active">
-          <div v-if="several" class="row items-center no-wrap">
+          <div v-if="several" class="thought-composer__head row items-center no-wrap">
+            <q-icon
+              data-test="drag-thought"
+              class="thought-composer__drag thought-composer__handle"
+              :name="icons.drag"
+              size="20px"
+              role="img"
+              :aria-label="t('Drag to reorder')"
+            >
+              <q-tooltip>{{ t("Drag to reorder") }}</q-tooltip>
+            </q-icon>
             <div class="col text-caption text-grey-7">{{ t("thoughtOf", { n: index + 1, count: items.length }) }}</div>
             <q-btn
               data-test="remove-thought"
+              class="thought-composer__remove"
               flat
-              round
-              dense
               size="sm"
               :icon="icons.delete"
               :aria-label="t('Remove this thought')"
@@ -84,7 +93,7 @@
               :readonly="composer.staking"
               outlined
               autogrow
-              autofocus
+              :autofocus="!several"
               @update:model-value="onThought"
               @keydown="onKeydown"
               @keyup="onCaret"
@@ -160,7 +169,7 @@
         <thought-strip
           v-else
           data-test="other-thought"
-          class="thought-composer__other"
+          class="thought-composer__other thought-composer__handle"
           :type="item.thought.type"
           :icon="item.thought.type"
           :caption="t('thoughtOf', { n: index + 1, count: items.length })"
@@ -314,7 +323,8 @@ import { useMentionPicker } from "src/composables/mention-picker.js";
 import { useCapabilitiesStore } from "src/stores/capabilities.js";
 import ICONS from "src/icons.js";
 import { sentences } from "src/utils/sentences.js";
-import { foldAway, growIn, resizeFrom } from "src/utils/height-transition.js";
+import { foldAway, growIn, resizeFrom, SETTLE_MS } from "src/utils/height-transition.js";
+import { useDraggable } from "vue-draggable-plus";
 
 /**
  * The composer shared by the app and the extension popup: one or more
@@ -382,10 +392,8 @@ export default defineComponent({
       else removeNow(item.key);
     }
 
-    async function add() {
+    function add() {
       composer.addThought();
-      await nextTick();
-      thoughtInput.value?.focus?.();
     }
 
     // As in Rhizome: review needs a model this account may use, and for a
@@ -412,9 +420,38 @@ export default defineComponent({
         const before = new Map(thoughtEls().map((el) => [el.dataset.key, el.offsetHeight]));
         nextTick(() => {
           for (const el of thoughtEls()) if (before.has(el.dataset.key)) resizeFrom(el, before.get(el.dataset.key));
+          // Focusing would scroll to the field mid-animation: focus in place,
+          // then bring the opened thought into view once it has settled.
+          thoughtInput.value?.getNativeElement?.()?.focus({ preventScroll: true });
+          const key = String(composer.draftKey);
+          setTimeout(() => thoughtEls().find((el) => el.dataset.key === key)?.scrollIntoView?.({ block: "nearest", behavior: "smooth" }), SETTLE_MS);
         });
       },
       { flush: "pre" },
+    );
+
+    // Drag a strip, or the open thought by its handle, to reorder. Sortable
+    // moves the element; it goes back at once and the store reorders, so Vue
+    // stays in charge of the DOM.
+    // (With a list, the library calls customUpdate; without one, it would not.)
+    useDraggable(
+      computed(() => thoughtList.value?.$el ?? null),
+      items,
+      computed(() => ({
+        disabled: !several.value || composer.staking,
+        animation: 150,
+        handle: ".thought-composer__handle",
+        filter: ".q-btn",
+        preventOnFilter: false,
+        delay: 200,
+        delayOnTouchOnly: true,
+        ghostClass: "thought-composer__ghost",
+        customUpdate({ from, item, oldIndex, newIndex }) {
+          item.remove();
+          from.insertBefore(item, from.children[oldIndex] ?? null);
+          composer.moveThought(Number(item.dataset.key), newIndex);
+        },
+      })),
     );
 
     onMounted(() => {
@@ -579,6 +616,21 @@ export default defineComponent({
 }
 .thought-composer__other {
   cursor: pointer;
+}
+.thought-composer__head {
+  gap: 4px;
+  margin: -4px -8px 0 -6px;
+}
+.thought-composer__drag {
+  cursor: grab;
+  opacity: 0.6;
+}
+.thought-composer__remove {
+  min-width: 40px;
+  min-height: 36px;
+}
+.thought-composer__ghost {
+  opacity: 0.4;
 }
 .thought-composer__split,
 .thought-composer__confirm {

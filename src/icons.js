@@ -19,6 +19,7 @@ export default {
   compose: "mdi-pencil-plus",
   dark_mode: "mdi-invert-colors",
   delete: "mdi-delete",
+  drag: "mdi-drag-vertical",
   edit: "mdi-pencil",
   password: "mdi-form-textbox-password",
   export: "mdi-download",

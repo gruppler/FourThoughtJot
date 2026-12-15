@@ -454,6 +454,19 @@ export const useComposerStore = defineStore('composer', () => {
     if (index >= 0) setThoughts(list, index)
   }
 
+  /** Moves the thought with `key` to `index` in the list, keeping the one being edited. */
+  function moveThought (key, index) {
+    if (staking.value) return
+    const list = allThoughts()
+    const from = list.findIndex((t) => t.key === key)
+    if (from < 0 || index < 0 || index >= list.length || index === from) return
+    list.splice(index, 0, ...list.splice(from, 1))
+    const active = list.findIndex((t) => t.key === draftKey.value)
+    others.value = list.filter((_, i) => i !== active)
+    activeIndex.value = active
+    changedOthers()
+  }
+
   /**
    * Removes the thought with `key`. Removing the draft edits its neighbour
    * (the next, else the previous); the last thought only empties.
@@ -650,6 +663,7 @@ export const useComposerStore = defineStore('composer', () => {
     addThought,
     focusThought,
     removeThought,
+    moveThought,
     splitDraft,
     stakeOne,
     stakeAll
