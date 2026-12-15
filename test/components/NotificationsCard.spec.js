@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
 import { QToggle } from 'quasar'
+import { http, HttpResponse } from 'msw'
+import { server } from '../msw/server.js'
+import { useNotificationSettingsStore } from 'src/stores/notification-settings.js'
 import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, plugins, resetApp } from '../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
@@ -140,5 +143,37 @@ describe('NotificationsCard', () => {
     stubPush()
     const wrapper = await mountCard()
     expect(toggle(wrapper, 'notify-push')).toBeUndefined()
+    expect(toggle(wrapper, 'notify-request-push')).toBeUndefined()
+  })
+
+  it('turns alerts for feedback requests off and on while this device gets alerts', async () => {
+    stubPush()
+    const wrapper = await mountCard()
+    const requests = () => toggle(wrapper, 'notify-request-push')
+    expect(requests().props()).toMatchObject({ modelValue: true, disable: true })
+    expect(wrapper.find('[data-test="request-push-help"]').text()).toBe('Requests always reach your inbox; this only stops their alerts.')
+    toggle(wrapper, 'notify-push').vm.$emit('update:modelValue', true)
+    await flushPromises()
+    expect(requests().props('disable')).toBe(false)
+    requests().vm.$emit('update:modelValue', false)
+    await flushPromises()
+    expect(rhizome.state.notificationSettings[speakerId()]).toEqual({ request_push: false })
+    expect(requests().props('modelValue')).toBe(false)
+
+    rhizome.state.notificationSettings = null
+    requests().vm.$emit('update:modelValue', true)
+    await flushPromises()
+    expect(requests().props('modelValue')).toBe(false)
+    expect(wrapper.find('[data-test="notifications-message"]').text()).toContain("Couldn't save")
+  })
+
+  it('has no switch for feedback requests on a node without one', async () => {
+    stubPush()
+    server.use(http.get('*/api/account/notifications', () =>
+      HttpResponse.json({ replies: true, votes: true, mentions: true, push: { available: true, public_key: 'k' } })))
+    const wrapper = await mountCard()
+    expect(toggle(wrapper, 'notify-push')).toBeDefined()
+    expect(toggle(wrapper, 'notify-request-push')).toBeUndefined()
+    expect(useNotificationSettingsStore().requestPush).toBeNull()
   })
 })

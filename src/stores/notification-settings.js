@@ -9,11 +9,14 @@ export const NOTIFICATION_EVENTS = Object.freeze(['replies', 'votes', 'mentions'
  * The signed-in speaker's notification settings on their node: which events
  * reach their inbox (`replies`, `votes`, `mentions`), and whether this
  * browser gets them as push notifications (`push`: 'unsupported', 'blocked',
- * 'off' or 'on'). `available` is false on a node without these settings.
+ * 'off' or 'on'). `requestPush` says whether feedback requests also push
+ * (they always reach the inbox); it is null on a node that has no such switch.
+ * `available` is false on a node without these settings.
  */
 export const useNotificationSettingsStore = defineStore('notificationSettings', () => {
   const available = ref(null)
   const events = ref({ replies: true, votes: true, mentions: true })
+  const requestPush = ref(null)
   const publicKey = ref(null)
   const push = ref('unsupported')
   const saving = ref(false)
@@ -21,6 +24,7 @@ export const useNotificationSettingsStore = defineStore('notificationSettings', 
 
   function apply (data) {
     for (const key of NOTIFICATION_EVENTS) if (typeof data?.[key] === 'boolean') events.value[key] = data[key]
+    requestPush.value = typeof data?.request_push === 'boolean' ? data.request_push : null
     publicKey.value = data?.push?.available ? data.push.public_key ?? null : null
   }
 
@@ -43,12 +47,30 @@ export const useNotificationSettingsStore = defineStore('notificationSettings', 
   async function set (key, value) {
     const before = events.value[key]
     events.value[key] = value
-    saving.value = true
     try {
-      apply(await useRhizome().setNotificationSettings({ [key]: value }))
+      await save({ [key]: value })
     } catch (err) {
       events.value[key] = before
       throw err
+    }
+  }
+
+  /** Turns push alerts for feedback requests on or off, like `set`. */
+  async function setRequestPush (value) {
+    const before = requestPush.value
+    requestPush.value = value
+    try {
+      await save({ request_push: value })
+    } catch (err) {
+      requestPush.value = before
+      throw err
+    }
+  }
+
+  async function save (fields) {
+    saving.value = true
+    try {
+      apply(await useRhizome().setNotificationSettings(fields))
     } finally {
       saving.value = false
     }
@@ -72,9 +94,10 @@ export const useNotificationSettingsStore = defineStore('notificationSettings', 
     epoch++
     available.value = null
     events.value = { replies: true, votes: true, mentions: true }
+    requestPush.value = null
     publicKey.value = null
     push.value = 'unsupported'
   }
 
-  return { available, events, publicKey, push, saving, load, set, setPush, reset }
+  return { available, events, requestPush, publicKey, push, saving, load, set, setRequestPush, setPush, reset }
 })
