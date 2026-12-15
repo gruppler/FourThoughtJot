@@ -221,6 +221,23 @@ describe('useComposerStore', () => {
       await vi.waitFor(() => expect(composer.draft).toEqual(DEFAULTS))
     })
 
+    it('knows its own save handed back in another key order, and keeps the thoughts\' keys', async () => {
+      const composer = await signedIn()
+      writeThoughts(composer, 'One. Two.')
+      composer.flush()
+      const keys = composer.others.map((t) => t.key)
+      const saved = await getKV().get(KEYS.draft)
+      const reordered = Object.fromEntries(Object.entries(saved).reverse())
+      reordered.others = saved.others.map((t) => Object.fromEntries(Object.entries(t).reverse()))
+      await getKV().set(KEYS.draft, reordered)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(composer.others.map((t) => t.key)).toEqual(keys)
+      // A real change from elsewhere updates the thoughts in place.
+      await getKV().set(KEYS.draft, { ...saved, others: [{ ...saved.others[0], thought: 'Two, edited.' }] })
+      await vi.waitFor(() => expect(composer.others[0].thought).toBe('Two, edited.'))
+      expect(composer.others.map((t) => t.key)).toEqual(keys)
+    })
+
     it('keeps an edit here whose save is still pending, and stores it at once on flush', async () => {
       const composer = await signedIn()
       composer.update({ thought: 'Typed here.' })

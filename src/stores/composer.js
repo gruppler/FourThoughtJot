@@ -28,6 +28,13 @@ const PERSIST_MS = 500
  * validation messages on `thought`, everything else on `form`. A stake that
  * fails on the network goes to the outbox instead.
  */
+/** JSON with object keys sorted, so equal values compare equal whatever their key order. */
+function canonical (value) {
+  return JSON.stringify(value, (_, v) => (v && typeof v === 'object' && !Array.isArray(v)
+    ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]]))
+    : v))
+}
+
 export const useComposerStore = defineStore('composer', () => {
   const settings = useSettingsStore()
   // This app's session, not whichever Pinia is active when an action resumes.
@@ -96,7 +103,7 @@ export const useComposerStore = defineStore('composer', () => {
       value.others = others.value.map(({ key: _key, error: _error, iris_assessment_receipt: _r, ...fields }) => JSON.parse(JSON.stringify(fields)))
       value.activeIndex = activeIndex.value
     }
-    lastWritten = JSON.stringify(value)
+    lastWritten = canonical(value)
     getKV().set(KEYS.draft, value).catch(() => {})
   }
 
@@ -125,8 +132,10 @@ export const useComposerStore = defineStore('composer', () => {
    */
   function external (saved) {
     if (timer || staking.value || reading) return
-    if (JSON.stringify(saved) === lastWritten) return
-    lastWritten = JSON.stringify(saved)
+    // Storage may hand back what this page wrote with its keys in another
+    // order; that is still this page's own write.
+    if (canonical(saved) === lastWritten) return
+    lastWritten = canonical(saved)
     if (saved === undefined) {
       if (!owner().speakerId) return
       draft.value = defaults()
@@ -167,7 +176,10 @@ export const useComposerStore = defineStore('composer', () => {
 
   function restoreOthers (saved) {
     const list = Array.isArray(saved?.others) ? saved.others.filter((r) => r && typeof r === 'object') : []
-    others.value = list.map(row)
+    // A thought keeps its key where one stands at its place, so a change from
+    // elsewhere updates the strips in place rather than replacing them all.
+    const keys = others.value.map((t) => t.key)
+    others.value = list.map((fields, i) => (keys[i] === undefined ? row(fields) : { ...row(fields), key: keys[i] }))
     const index = saved?.activeIndex
     activeIndex.value = Number.isInteger(index) && index >= 0 && index <= list.length ? index : list.length
   }
