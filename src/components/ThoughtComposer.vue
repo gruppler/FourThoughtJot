@@ -25,9 +25,8 @@
       <template #actions>
         <q-btn
           data-test="clear-reply"
+          class="thought-strip__action"
           flat
-          round
-          dense
           size="sm"
           :icon="icons.close"
           :aria-label="t('Cancel reply')"
@@ -176,9 +175,8 @@
           <template #actions>
             <q-btn
               data-test="remove-thought"
+              class="thought-strip__action"
               flat
-              round
-              dense
               size="sm"
               :icon="icons.delete"
               :aria-label="t('Remove this thought')"

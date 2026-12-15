@@ -13,9 +13,8 @@
         <template #actions>
           <q-btn
             data-test="reference-remove"
+            class="thought-strip__action"
             flat
-            round
-            dense
             size="sm"
             :icon="icons.close"
             :aria-label="t('Remove')"

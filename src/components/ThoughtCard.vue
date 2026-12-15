@@ -117,7 +117,7 @@
           <template v-if="item.entry" #actions>
             <q-btn
               data-test="reference-open"
-              class="thought-card__reference-open"
+              class="thought-strip__action"
               flat
               size="sm"
               :icon="icons.open_external"
@@ -675,12 +675,6 @@ $card-types: (
   font-variant-numeric: tabular-nums;
 }
 /* The open button: the strip's whole right end, flush with its edges. */
-.thought-card__reference-open {
-  align-self: stretch;
-  min-width: 40px;
-  margin: -4px -4px -4px 0;
-  border-radius: 0 4px 4px 0;
-}
 .thought-card__reference-meta {
   gap: 12px;
   margin-top: 6px;

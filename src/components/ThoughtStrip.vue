@@ -24,7 +24,8 @@ import { TYPE_HEX } from "src/utils/type-color.js";
  * (grey while the type is unknown) on a faint tint, an optional icon and
  * caption, the text in the default slot (two lines, one with `oneLine`, or
  * all of it with `full`, its contents then aligned to the top), more under
- * it in the `footer` slot, and buttons in the `actions` slot.
+ * it in the `footer` slot, and buttons in the `actions` slot (each a flat
+ * `size="sm"` q-btn with the `thought-strip__action` class).
  */
 export default defineComponent({
   name: "ThoughtStrip",
@@ -44,6 +45,14 @@ export default defineComponent({
 </script>
 
 <style scoped>
+/* A button in the actions slot fills the strip's right end: a tall target
+   squared off against the strip's rounded corner. */
+:slotted(.thought-strip__action) {
+  align-self: stretch;
+  min-width: 40px;
+  margin: -4px -4px -4px 0;
+  border-radius: 0 4px 4px 0;
+}
 .thought-strip {
   gap: 8px;
   padding: 4px 4px 4px 10px;
