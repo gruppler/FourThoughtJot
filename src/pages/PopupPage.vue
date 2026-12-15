@@ -1,6 +1,9 @@
 <template>
   <q-card class="popup-page" square flat>
     <q-card-section class="popup-page__header row items-center no-wrap q-py-sm">
+      <q-avatar data-test="app-icon" size="28px">
+        <img :src="appIcon" alt="" />
+      </q-avatar>
       <div class="col ellipsis text-subtitle1">{{ t("appTitle") }}</div>
       <q-btn
         v-if="pageLink && session.status !== 'anonymous' && !success"
@@ -52,6 +55,7 @@
 
 <script>
 import { computed, defineComponent, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import appIcon from "src/assets/app-icon.svg";
 import { useI18n } from "vue-i18n";
 import { useComposerStore } from "stores/composer";
 import { threadId } from "src/services/rhizome/stake.js";
@@ -178,7 +182,7 @@ export default defineComponent({
       );
     }
 
-    return { t, session, composer, pageLink, linked, success, staked, queued, openOptions, addPageLink, feedUrl, openTip, openJot };
+    return { t, appIcon, session, composer, pageLink, linked, success, staked, queued, openOptions, addPageLink, feedUrl, openTip, openJot };
   },
 });
 </script>

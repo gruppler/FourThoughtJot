@@ -278,6 +278,13 @@ describe('PopupPage', () => {
     expect(router.currentRoute.value.fullPath).toBe('/popup')
   })
 
+  it('puts the app icon before its title', async () => {
+    const wrapper = await mountPopup()
+    const icon = find(wrapper, 'app-icon')
+    expect(icon.find('img').attributes('src')).toMatch(/app-icon/)
+    expect(icon.element.nextElementSibling.textContent).toBe('FourThought Jot')
+  })
+
   it('has no Open Jot link while logged out', async () => {
     const wrapper = await mountPopup({ login: null })
     expect(find(wrapper, 'open-jot').exists()).toBe(false)

@@ -2,7 +2,10 @@
   <q-layout view="hHh LpR fFf">
     <q-header elevated class="text-on-primary">
       <q-toolbar>
-        <q-toolbar-title>{{ t("appTitle") }}</q-toolbar-title>
+        <q-avatar data-test="app-icon" size="36px" class="q-mr-sm">
+          <img :src="appIcon" alt="" />
+        </q-avatar>
+        <q-toolbar-title class="q-pl-none">{{ t("appTitle") }}</q-toolbar-title>
         <outbox-badge class="q-mr-sm" />
         <notifications-button class="q-mr-xs" />
         <q-btn
@@ -75,6 +78,7 @@
 
 <script>
 import { computed, defineComponent } from "vue";
+import appIcon from "src/assets/app-icon.svg";
 import { useI18n } from "vue-i18n";
 import { useQuasar } from "quasar";
 import { useSessionStore } from "stores/session";
@@ -113,7 +117,7 @@ export default defineComponent({
       }
     });
 
-    return { t, icons: ICONS, session, wide, nav, loggingOut, logout, nodeHost };
+    return { t, appIcon, icons: ICONS, session, wide, nav, loggingOut, logout, nodeHost };
   },
 });
 </script>

@@ -59,6 +59,11 @@ describe('AppLayout', () => {
     useOutboxStore().items = [{ clientId: 'c', kind: 'vote', payload: {}, queuedAt: '', attempts: 0, lastError: null, state: 'queued', speakerId: 'spk-alice', nodeUrl: 'http://node.test' }]
     const { wrapper } = await mountLayout()
     expect(wrapper.find('.q-header').text()).toContain('FourThought Jot')
+    // The app icon, decorative, in an avatar just before the title.
+    const icon = wrapper.find('.q-header [data-test="app-icon"]')
+    expect(icon.find('img').attributes('src')).toMatch(/app-icon/)
+    expect(icon.find('img').attributes('alt')).toBe('')
+    expect(icon.element.nextElementSibling.classList).toContain('q-toolbar__title')
     expect(wrapper.find('.q-header').classes()).toContain('text-on-primary')
     expect(wrapper.find('.q-header').findComponent(OutboxBadge).text()).toBe('1')
     expect(wrapper.find('.q-page-container .feed').exists()).toBe(true)
