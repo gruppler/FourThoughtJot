@@ -37,6 +37,7 @@
     </thought-strip>
 
     <transition-group
+      ref="thoughtList"
       tag="div"
       class="thought-composer__thoughts column no-wrap"
       :css="false"
@@ -47,6 +48,7 @@
         v-for="(item, index) in items"
         :key="item.key"
         data-test="composer-thought"
+        :data-key="item.key"
         class="thought-composer__thought column no-wrap"
         :class="{ 'thought-composer__thought--framed': several && item.active }"
         :data-active="item.active || undefined"
@@ -314,7 +316,7 @@ import { useMentionPicker } from "src/composables/mention-picker.js";
 import { useCapabilitiesStore } from "src/stores/capabilities.js";
 import ICONS from "src/icons.js";
 import { sentences } from "src/utils/sentences.js";
-import { foldAway, growIn } from "src/utils/height-transition.js";
+import { foldAway, growIn, resizeFrom } from "src/utils/height-transition.js";
 
 /**
  * The composer shared by the app and the extension popup: one or more
@@ -402,6 +404,21 @@ export default defineComponent({
     const pendingReview = ref(null);
     const { open: reviewOpen, setOpen: setReviewOpen } = useRouteDialog("review");
     // Iris's labels are not kept, so a review left open by a reload has nothing to show.
+    // When another thought opens for editing, the one that was open folds to
+    // a strip as it opens: each eases from the height it had to its new one.
+    const thoughtList = ref(null);
+    const thoughtEls = () => [...(thoughtList.value?.$el?.querySelectorAll?.(":scope > [data-key]") ?? [])];
+    watch(
+      () => composer.draftKey,
+      () => {
+        const before = new Map(thoughtEls().map((el) => [el.dataset.key, el.offsetHeight]));
+        nextTick(() => {
+          for (const el of thoughtEls()) if (before.has(el.dataset.key)) resizeFrom(el, before.get(el.dataset.key));
+        });
+      },
+      { flush: "pre" },
+    );
+
     onMounted(() => {
       if (reviewOpen.value && !pendingReview.value) setReviewOpen(false);
     });
@@ -532,6 +549,7 @@ export default defineComponent({
       add,
       growIn,
       foldAway,
+      thoughtList,
     };
   },
 });
