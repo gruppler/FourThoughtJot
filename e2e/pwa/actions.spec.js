@@ -79,6 +79,7 @@ test('Request feedback lists who can be asked', async ({ page }) => {
   // The list's height eases as a search changes it.
   await expect(byTest(dialog, 'speakers-sizer')).toHaveCSS('transition', /height 0\.2s/)
   // Its list scrolls with the page's own scrollbar.
+  await expect(dialog.locator('.request-feedback__list')).toBeVisible()
   const bars = await page.evaluate(() => [document.documentElement, document.querySelector('.request-feedback__list')]
     .map((el) => { const css = getComputedStyle(el); return `${css.scrollbarWidth} ${css.scrollbarColor}` }))
   expect(bars[1]).toBe(bars[0])

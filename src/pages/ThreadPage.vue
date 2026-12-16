@@ -3,19 +3,7 @@
     <div data-test="thread-bar" class="thread-page__bar row items-center" :class="{ 'thread-page__bar--stuck': stuck }">
       <q-btn data-test="back" flat dense no-caps :icon="icons.arrow_left" :label="t('Back')" @click="back" />
       <q-space />
-      <q-btn-group v-if="canDiscuss || hasNodes" data-test="thread-actions" outline class="thread-page__actions">
-        <q-btn
-          v-if="canDiscuss"
-          data-test="discuss"
-          outline
-          color="grey-7"
-          :icon="icons.chat"
-          :aria-label="t('referToThread', { name: irisName })"
-          :disable="!hasNodes"
-          @click="discuss"
-        >
-          <q-tooltip>{{ t("referToThread", { name: irisName }) }}: {{ t("Adds it to the thoughts your next message refers to") }}</q-tooltip>
-        </q-btn>
+      <q-btn-group v-if="hasNodes" data-test="thread-actions" outline class="thread-page__actions">
         <export-button
           v-if="hasNodes"
           outline
@@ -86,6 +74,22 @@
         </q-card>
       </template>
     </thread-tree>
+
+    <!-- As the feed's Compose, out of the way while a reply or vote is open. -->
+    <q-page-sticky v-if="canDiscuss && hasNodes" position="bottom-right" :offset="[18, 18]">
+      <q-btn
+        v-show="!inlineOpen"
+        data-test="discuss"
+        fab
+        color="primary"
+        text-color="on-primary"
+        :icon="icons.chat"
+        :aria-label="t('referToThread', { name: irisName })"
+        @click="discuss"
+      >
+        <q-tooltip anchor="center left" self="center right">{{ t("referToThread", { name: irisName }) }}: {{ t("Adds it to the thoughts your next message refers to") }}</q-tooltip>
+      </q-btn>
+    </q-page-sticky>
   </q-page>
 </template>
 
@@ -168,7 +172,8 @@ export default defineComponent({
       }
     }
 
-    const { replyingId, isReplying, isVoting, reply, vote, openVote, closeReply, closeAll } = useInlineActions();
+    const { replyingId, votingId, isReplying, isVoting, reply, vote, openVote, closeReply, closeAll } = useInlineActions();
+    const inlineOpen = computed(() => replyingId.value !== null || votingId.value !== null);
     const queuedReplies = ref([]);
     const sending = ref(null);
     let pending = null;
@@ -259,6 +264,7 @@ export default defineComponent({
     const activeOf = (entry) => (isReplying(entry) ? "reply" : isVoting(entry) ? "vote" : null);
 
     return {
+      inlineOpen,
       irisName,
       SKELETON_WIDTHS,
       activeOf,
@@ -317,6 +323,8 @@ export default defineComponent({
 .thread-page {
   max-width: 720px;
   margin: 0 auto;
+  /* Room for the Iris button over the last thought. */
+  padding-bottom: 88px;
 }
 .thread-page__text {
   white-space: pre-wrap;

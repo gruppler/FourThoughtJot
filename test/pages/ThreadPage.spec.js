@@ -447,6 +447,17 @@ describe('ThreadPage discuss and feedback', () => {
     expect(chat.messages).toEqual([])
   })
 
+  it('floats the Iris button, putting it away while a reply is open', async () => {
+    const { wrapper } = await mountThread('/t/2')
+    const button = find(wrapper, 'discuss')
+    expect(button.classes()).toContain('q-btn--fab')
+    expect(find(wrapper, 'thread-actions').find('[data-test="discuss"]').exists()).toBe(false)
+    await vi.waitFor(() => expect(card(wrapper, 2)).toBeTruthy())
+    card(wrapper, 2).vm.$emit('reply', card(wrapper, 2).props('entry'))
+    await flushPromises()
+    expect(find(wrapper, 'discuss').attributes('style')).toContain('display: none')
+  })
+
   it.each([
     ['agent access', { use_agents: false }],
     ['a model to run on', { use_local_models: false, use_paid_models: false, use_subscription_models: false }]
