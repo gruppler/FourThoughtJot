@@ -156,23 +156,28 @@ describe('FeedPage', () => {
       expect(find(wrapper, 'speaker-filter').exists()).toBe(false)
     })
 
-    it('opens filtered from a speaker URL, and the chip clears it as a new history entry', async () => {
+    it('opens filtered from a speaker URL, and the chip clears it in the same history entry', async () => {
       const { router, wrapper } = await mountFeed({ path: '/?speaker=spk-reader&name=Reader' })
       expect(useFeedStore().filters).toMatchObject({ speaker: 'spk-reader', speakerName: 'Reader', source: 'all' })
       expect(cards(wrapper).map((c) => c.props('entry').speaker_id)).toEqual(['spk-reader'])
+      const push = vi.spyOn(router, 'push')
       wrapper.findComponent({ name: 'QChip' }).vm.$emit('remove')
       await flushPromises()
       expect(router.currentRoute.value.fullPath).toBe('/')
+      expect(push).not.toHaveBeenCalled()
       expect(cards(wrapper).length).toBeGreaterThan(1)
     })
 
-    it('replaces the history entry while searching, rather than adding one per search', async () => {
+    it('replaces the history entry for every filter change, so Back leaves the feed', async () => {
       const { router, wrapper } = await mountFeed()
       const push = vi.spyOn(router, 'push')
       const replace = vi.spyOn(router, 'replace')
       wrapper.findComponent(FeedFilters).vm.$emit('change', { q: 'river' })
       await flushPromises()
       expect(replace).toHaveBeenCalledWith({ path: '/', query: { q: 'river' } })
+      wrapper.findComponent(FeedFilters).vm.$emit('change', { type: 'question' })
+      await flushPromises()
+      expect(replace).toHaveBeenLastCalledWith({ path: '/', query: { q: 'river', type: 'question' } })
       expect(push).not.toHaveBeenCalled()
     })
 

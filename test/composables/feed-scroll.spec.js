@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useFeedStore } from 'src/stores/feed.js'
-import { feedKey, feedScrollBehavior } from 'src/composables/feed-scroll.js'
+import { feedKey, feedScrollBehavior, placeKey } from 'src/composables/feed-scroll.js'
 
 setActivePinia(createPinia())
 afterEach(() => useFeedStore().reset())
@@ -24,7 +24,7 @@ describe('feedScrollBehavior', () => {
   })
 
   it('leaves the scrolling to the feed when returning to a list it left part-way down', () => {
-    useFeedStore().anchors[feedKey({})] = { ids: ['3'], offset: 0 }
+    useFeedStore().anchors[placeKey({})] = { ids: ['3'], offset: 0 }
     expect(behavior(at('/'), at('/t/3'), { left: 0, top: 900 })).toBe(false)
     expect(behavior(at('/', { type: 'question' }), at('/'))).toEqual({ left: 0, top: 0 })
   })
@@ -33,6 +33,17 @@ describe('feedScrollBehavior', () => {
     expect(behavior(at('/', { type: 'question' }), at('/'))).toEqual({ left: 0, top: 0 })
     expect(behavior(at('/t/3'), at('/'))).toEqual({ left: 0, top: 0 })
     expect(behavior(at('/chat'), at('/t/3'), { left: 0, top: 120 })).toEqual({ left: 0, top: 120 })
+  })
+
+  it('keeps a place for its own history entry: the feed opened anew starts at the top', () => {
+    const entry = (position) => vi.stubGlobal('history', { state: { position } })
+    entry(4)
+    useFeedStore().anchors[placeKey({})] = { ids: ['3'], offset: 0 }
+    expect(behavior(at('/'), at('/t/3'), { left: 0, top: 900 })).toBe(false)
+    entry(6)
+    expect(placeKey({})).not.toBe(placeKey({}, 4))
+    expect(behavior({ path: '/', query: {} }, { path: '/t/3', query: {} })).toEqual({ left: 0, top: 0 })
+    vi.unstubAllGlobals()
   })
 
   it('forgets every place on reset', () => {

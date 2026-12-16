@@ -87,11 +87,13 @@ test('the next page loads near the end, and a return to a thought on it loads it
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight - window.innerHeight - 400))
   const before = await topOfView(page)
 
-  // Other filters, a new thought, then Back: page 1 alone no longer reaches that thought.
+  // Other filters, a new thought, then the earlier filters again: page 1 alone
+  // no longer reaches that thought.
   await choose(page, 'Type', 'Question')
   await expect(page).toHaveURL(/type=question/)
   await stakeViaApi(page, { thought: `${tag} newer` })
-  await page.goBack()
+  await choose(page, 'Type', 'All types')
+  await expect(page).not.toHaveURL(/type=/)
   await expect(card(page, `${tag} newer`)).toHaveCount(1)
   await expect.poll(() => topOfView(page)).toEqual(before)
 })
@@ -168,11 +170,13 @@ test('returning to the feed puts back the thought that was at the top, even afte
   await expect(cards(page)).toHaveCount(30)
   await expect.poll(() => topOfView(page)).toEqual(before)
 
-  // Other filters, a new thought above, then Back: the list reloads with it, and the place holds.
+  // Other filters, a new thought above, then the earlier filters again: the list
+  // reloads with it, and the place holds.
   await choose(page, 'Type', 'Question')
   await expect(page).toHaveURL(/type=question/)
   await stakeViaApi(page, { thought: `${tag} newer` })
-  await page.goBack()
+  await choose(page, 'Type', 'All types')
+  await expect(page).not.toHaveURL(/type=/)
   await expect(cards(page)).toHaveCount(31)
   await expect.poll(() => topOfView(page)).toEqual(before)
 })
@@ -185,8 +189,9 @@ test('a reader at the top stays at the top to see new thoughts', async ({ page }
   await search(page, tag)
   await expect(cards(page)).toHaveCount(12)
   await choose(page, 'Type', 'Question')
+  await expect(page).toHaveURL(/type=question/)
   await stakeViaApi(page, { thought: `${tag} newest` })
-  await page.goBack()
+  await choose(page, 'Type', 'All types')
   await expect(cards(page)).toHaveCount(13)
   expect(await page.evaluate(() => window.scrollY)).toBe(0)
   await expect(cards(page).first()).toContainText(`${tag} newest`)

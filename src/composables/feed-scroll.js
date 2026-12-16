@@ -1,5 +1,5 @@
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from "vue-router";
 import { useFeedStore } from "stores/feed";
 import { filtersFromQuery, queryFromFilters } from "src/utils/feed-query.js";
 import { anchorOf, barBottom, scrollFor } from "src/utils/scroll-anchor.js";
@@ -14,14 +14,25 @@ const FALLBACK_IDS = 4;
 /** One list of filters, however its query is spelled (the compose dialog's keys are not filters). */
 export const feedKey = (query) => JSON.stringify(queryFromFilters(filtersFromQuery(query ?? {})));
 
+/**
+ * The browser history entry shown: vue-router numbers each in its
+ * `history.state.position`, which a reload keeps. Entries past the current
+ * one are dropped by the next push, so no two live entries share a number.
+ */
+export const historyPosition = () => window.history.state?.position ?? 0;
+/** A list of filters in one history entry. */
+export const placeKey = (query, position = historyPosition()) => `${position}|${feedKey(query)}`;
+
 const items = () => [...document.querySelectorAll("[data-entry-id]")];
 const idOf = (el) => el.dataset.entryId;
 
 /**
  * Keeps the reader's place in the feed by thought rather than by pixel, so
- * thoughts added above while they were away do not move them. Leaving a
- * list of filters (for a thread, another page or other filters) saves the
- * thought at the top of the view; coming back to that list scrolls it to the
+ * thoughts added above while they were away do not move them, and by
+ * history entry: Back or Forward to an entry returns to where it was left,
+ * while the feed opened anew starts at the top. Leaving a list of filters
+ * (for a thread, another page or other filters) saves the thought at the
+ * top of the view; coming back to that list in that entry scrolls it to the
  * same spot under the filter bar, loading up to `MAX_RESTORE_PAGES` more
  * pages if it was further down than the list now holds. A reader at the very
  * top is left at the top, where any new thoughts appear. Places outlast a
@@ -35,12 +46,18 @@ const idOf = (el) => el.dataset.entryId;
 export function useFeedScroll({ bar, route, feedPaths }) {
   const feed = useFeedStore();
   const restoring = ref(false);
+  // The entry being left: by the time a guard runs for Back, the browser
+  // already shows the entry it goes to.
+  let shown = historyPosition();
+  const stopTracking = useRouter().afterEach(() => {
+    shown = historyPosition();
+  });
 
   // The bottom edge of the bar once stuck: its sticky offset plus its height.
   const viewTop = () => barBottom(bar.value?.$el ?? bar.value);
 
   function save(query) {
-    const key = feedKey(query);
+    const key = placeKey(query, shown);
     const anchor = window.scrollY < 1 ? null : anchorOf(items(), viewTop(), idOf, FALLBACK_IDS);
     if (anchor) feed.anchors[key] = anchor;
     else delete feed.anchors[key];
@@ -65,7 +82,8 @@ export function useFeedScroll({ bar, route, feedPaths }) {
   let run = 0;
   async function restore(query) {
     const mine = ++run;
-    const anchor = feed.anchors[feedKey(query)] ?? storedPlace("feed", feedKey(query));
+    const key = placeKey(query);
+    const anchor = feed.anchors[key] ?? storedPlace("feed", key);
     if (!anchor) return;
     restoring.value = true;
     try {
@@ -101,7 +119,10 @@ export function useFeedScroll({ bar, route, feedPaths }) {
       if (feedPaths.includes(route.path) && key !== old) restore(route.query);
     }
   );
-  onBeforeUnmount(() => run++);
+  onBeforeUnmount(() => {
+    run++;
+    stopTracking();
+  });
 
   return { restoring, save, restore };
 }
@@ -120,7 +141,7 @@ export function feedScrollBehavior(feedPaths) {
     if (to.path === from.path && JSON.stringify(to.query) === JSON.stringify(from.query) && to.hash !== from.hash) return false
     if (feedPaths.includes(to.path)) {
       if (feedPaths.includes(from.path) && feedKey(to.query) === feedKey(from.query)) return false;
-      if (useFeedStore().anchors[feedKey(to.query)] || storedPlace("feed", feedKey(to.query))) return false;
+      if (useFeedStore().anchors[placeKey(to.query)] || storedPlace("feed", placeKey(to.query))) return false;
     }
     // Back or Forward to a thread waits for it, then finds its place by thought.
     if (savedPosition && isThreadPath(to.path)) return threadReturn(to, savedPosition);

@@ -3,7 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { useSessionStore } from 'src/stores/session.js'
 import { useFeedStore } from 'src/stores/feed.js'
 import { MAX_PLACES, forgetPlaces, storePlace, storedPlace } from 'src/utils/places.js'
-import { feedKey, feedScrollBehavior } from 'src/composables/feed-scroll.js'
+import { feedScrollBehavior, placeKey } from 'src/composables/feed-scroll.js'
 import { forgetThreadPlaces, saveThreadPlace, threadReturn } from 'src/composables/thread-scroll.js'
 import { vi } from 'vitest'
 
@@ -60,7 +60,7 @@ describe('places', () => {
   })
 
   it('send Back after a refresh to the feed\'s place, which the feed then restores', () => {
-    storePlace('feed', feedKey({}), PLACE)
+    storePlace('feed', placeKey({}), PLACE)
     expect(useFeedStore().anchors).toEqual({})
     const behavior = feedScrollBehavior(['/'])
     expect(behavior({ path: '/', query: {} }, { path: '/t/3', query: {} }, { left: 0, top: 900 })).toBe(false)

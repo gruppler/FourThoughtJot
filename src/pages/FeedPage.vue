@@ -195,9 +195,9 @@ export default defineComponent({
     const done = () => feed.load();
     const dismissed = () => {};
 
-    // The route's query is the feed's filters, so Back and Forward return to
-    // earlier filters. A filter change is a new history entry; typing in the
-    // search replaces the current one rather than stacking keystrokes.
+    // The route's query is the feed's filters, so a reload or a shared link
+    // keeps them. A change replaces the history entry rather than stacking
+    // one per filter: Back leaves the feed.
     function show(query) {
       const wanted = filtersFromQuery(query);
       if (sameFilters(wanted, feed.filters) && (feed.ids.length || feed.loading)) return;
@@ -213,9 +213,7 @@ export default defineComponent({
         if (!("dateStart" in patch)) Object.assign(next, { dateStart: "", dateEnd: "" });
         if (patch.source !== "all") Object.assign(next, { speaker: "", speakerName: "", group: "" });
       }
-      const onlySearch = Object.keys(patch).every((key) => key === "q");
-      const to = { path: route.path, query: queryFromFilters(next) };
-      return onlySearch ? router.replace(to) : router.push(to);
+      return router.replace({ path: route.path, query: queryFromFilters(next) });
     }
 
     // Only the feed's own routes carry filters; leaving for a thread does not.
