@@ -213,15 +213,15 @@
             @update:model-value="(choice) => save('warmth', { model_keep_alive: choice })"
           />
           <div class="row items-center no-wrap admin-page__row">
-            <div data-test="admin-warmth-status" class="col text-body2" :class="{ 'text-grey-7': !warmth.loaded }">{{ warmthStatus }}</div>
+            <div data-test="admin-warmth-status" class="col text-body2" :class="{ 'text-grey-7': !warmth.loaded || warmingUp }">{{ warmthStatus }}</div>
             <q-btn
-              v-if="warmth.loaded === false"
+              v-if="warmth.loaded === false || warmingUp"
               data-test="admin-warmth-load"
               outline
               no-caps
               :label="t('Load now')"
-              :loading="saving === 'warmth'"
-              @click="save('warmth', { model_keep_alive: warmth.choice })"
+              :loading="warmingUp || saving === 'warmth'"
+              @click="loadNow"
             />
           </div>
         </template>
@@ -255,13 +255,16 @@
 </template>
 
 <script>
-import { computed, defineComponent, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, defineComponent, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute } from "vue-router";
 import { useRhizome } from "src/services/rhizome/index.js";
 import { useNotificationsStore } from "stores/notifications";
 
 export const REFRESH_MS = 5000;
+/** How often a model load is checked on, and how long the spinner waits for it. */
+export const WARM_POLL_MS = 2000;
+export const WARM_WAIT_MS = 10 * 60 * 1000;
 
 /**
  * The node's administration, for administrators: its name, its Iris's name
@@ -378,9 +381,46 @@ export default defineComponent({
     const warmthOptions = computed(() =>
       (warmth.value?.choices ?? Object.keys(WARMTH_LABELS)).map((value) => ({ value, label: t(WARMTH_LABELS[value] ?? value) })),
     );
+    // A load under way: the node says so while Ollama has not answered it
+    // (`loading`); a node too old to say is watched until the model shows as
+    // loaded. Either way the page asks again every few seconds meanwhile,
+    // and gives up spinning after WARM_WAIT_MS.
+    const waitingSince = ref(null);
+    const warmingUp = computed(() => {
+      const state = warmth.value;
+      if (state?.loading === true) return true;
+      if (waitingSince.value == null) return false;
+      return state?.loading === undefined ? state?.loaded !== true : false;
+    });
+    let warmTimer = null;
+    async function checkWarmth() {
+      warmTimer = null;
+      if (waitingSince.value != null && Date.now() - waitingSince.value > WARM_WAIT_MS) waitingSince.value = null;
+      try {
+        applySettings(await useRhizome().nodeSettings());
+      } catch {
+        // The next look, or the page's own refresh, tries again.
+      }
+      if (!warmingUp.value) waitingSince.value = null;
+    }
+    watch(warmingUp, (now) => {
+      clearTimeout(warmTimer);
+      warmTimer = null;
+      if (now) warmTimer = setTimeout(checkWarmth, WARM_POLL_MS);
+    });
+    // Each answer while still loading asks again.
+    watch(settings, () => {
+      if (warmingUp.value && !warmTimer) warmTimer = setTimeout(checkWarmth, WARM_POLL_MS);
+    });
+    async function loadNow() {
+      waitingSince.value = Date.now();
+      await save("warmth", { model_keep_alive: warmth.value.choice });
+      if (!warmingUp.value) waitingSince.value = null;
+    }
     const warmthStatus = computed(() => {
       const state = warmth.value;
       if (!state?.model) return "";
+      if (warmingUp.value) return t("Loading {model}…", { model: state.model });
       if (state.loaded === null) return t("Ollama is not answering");
       if (!state.loaded) return t("Not loaded: the next answer waits for it to load");
       const until = state.expires_at ? new Date(state.expires_at) : null;
@@ -416,11 +456,12 @@ export default defineComponent({
     onBeforeUnmount(() => {
       clearInterval(timer);
       clearTimeout(statusTimer);
+      clearTimeout(warmTimer);
     });
 
     return {
       t, route, settings, requests, peers, failed, status, saving, deciding, disconnecting, nodeName, irisName,
-      feed, feedLimit, feedMax, feedWarning, warmth, warmthOptions, warmthStatus, save, decide, disconnect,
+      feed, feedLimit, feedMax, feedWarning, warmth, warmthOptions, warmthStatus, warmingUp, loadNow, save, decide, disconnect,
     };
   },
 });

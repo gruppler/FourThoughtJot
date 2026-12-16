@@ -95,6 +95,7 @@ function createState () {
     peers: [{ node_id: 'peer-1', name: 'Peer One', url: 'https://peer.test' }],
     /** `/api/rhizome/v1/settings` for administrators; `feed` is null on a node without listener stats. */
     nodeSettings: { name: 'Home', iris_name: 'Iris', broadcasting: true, addresses: ['https://home.test:4445'], feed: null },
+    warmChecks: 2,
     /** Nodes asking to connect: `{ node_id, name, address, fingerprint }`. */
     pairRequests: [],
     /** Decisions on them, in order: `{ node_id, approved }`. */
@@ -746,6 +747,11 @@ const defaults = {
     const acct = currentAccount()
     if (!acct) return error(401, 'authentication required')
     if (acct.authority !== 'admin') return error(403, 'administrator access required')
+    const warmth = rhizome.state.nodeSettings.model_warmth
+    // A load under way ends after `warmChecks` more looks.
+    if (warmth?.loading && --rhizome.state.warmChecks <= 0) {
+      rhizome.state.nodeSettings.model_warmth = { ...warmth, loading: false, loaded: true, expires_at: '2318-01-01T00:00:00Z' }
+    }
     return HttpResponse.json(rhizome.state.nodeSettings)
   },
 
@@ -763,8 +769,11 @@ const defaults = {
     }
     if ('model_keep_alive' in changes) {
       if (!settings.model_warmth?.choices.includes(changes.model_keep_alive)) return error(400, 'model_keep_alive must be one of default, 30m, 1h, 4h, always')
-      // Saving loads the model.
-      settings.model_warmth = { ...settings.model_warmth, choice: changes.model_keep_alive, loaded: true, expires_at: '2318-01-01T00:00:00Z' }
+      // Saving loads the model: at once on a node that does not say it is
+      // loading, otherwise after `warmChecks` looks.
+      settings.model_warmth = 'loading' in settings.model_warmth
+        ? { ...settings.model_warmth, choice: changes.model_keep_alive, loading: true }
+        : { ...settings.model_warmth, choice: changes.model_keep_alive, loaded: true, expires_at: '2318-01-01T00:00:00Z' }
     }
     if ('name' in changes) settings.name = changes.name
     if ('iris_name' in changes) settings.iris_name = changes.iris_name

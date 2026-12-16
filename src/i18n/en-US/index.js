@@ -82,6 +82,7 @@ export default {
   warmthHelp: "Ollama unloads a model a while after its last use, and the next answer waits while it loads again. Keeping it loaded holds its memory on this machine.",
   warmthNotLocal: "Only in Local Models mode: {name} uses a model this machine does not run.",
   "Loaded until {time}": "Loaded until {time}",
+  "Loading {model}…": "Loading {model}…",
   feedHistory: "Peak {peak} · {refused} turned away since the server started",
   "{threads} server threads": "{threads} server threads",
   "{name} mentioned you": "{name} mentioned you",

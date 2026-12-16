@@ -6,7 +6,7 @@ import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-v
 import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
-import AdminPage from 'src/pages/AdminPage.vue'
+import AdminPage, { WARM_POLL_MS } from 'src/pages/AdminPage.vue'
 
 installQuasarPlugin()
 beforeEach(() => atNodeOrigin())
@@ -135,6 +135,36 @@ describe('AdminPage', () => {
       expect(find(wrapper, 'admin-warmth-load').exists()).toBe(false)
       wrapper.findComponent({ name: 'QSelect' }).vm.$emit('update:model-value', 'always')
       await vi.waitFor(() => expect(rhizome.state.nodeSettings.model_warmth.choice).toBe('always'))
+    })
+
+    it('spins while the node loads the model, checking until it is loaded', async () => {
+      rhizome.state.nodeSettings.model_warmth = { ...WARMTH, loading: false }
+      rhizome.state.warmChecks = 2
+      const { wrapper } = await mountAdmin()
+      const button = () => wrapper.findComponent('[data-test="admin-warmth-load"]')
+      expect(button().props('loading')).toBe(false)
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      try {
+        await find(wrapper, 'admin-warmth-load').trigger('click')
+        await vi.waitFor(() => expect(find(wrapper, 'admin-warmth-status').text()).toBe('Loading qwen-fictional:chat…'))
+        expect(button().props('loading')).toBe(true)
+        await vi.advanceTimersByTimeAsync(WARM_POLL_MS)
+        await flushPromises()
+        // Still loading after one look.
+        expect(button().props('loading')).toBe(true)
+        await vi.advanceTimersByTimeAsync(WARM_POLL_MS)
+        await vi.waitFor(() => expect(find(wrapper, 'admin-warmth-status').text()).toBe('Loaded, until Ollama restarts'))
+        expect(find(wrapper, 'admin-warmth-load').exists()).toBe(false)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('spins on opening while a load is already under way', async () => {
+      rhizome.state.nodeSettings.model_warmth = { ...WARMTH, loading: true }
+      const { wrapper } = await mountAdmin()
+      expect(find(wrapper, 'admin-warmth-status').text()).toBe('Loading qwen-fictional:chat…')
+      expect(wrapper.findComponent('[data-test="admin-warmth-load"]').props('loading')).toBe(true)
     })
 
     it('tells the time a loaded model goes, and when Ollama does not answer', async () => {
