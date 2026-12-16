@@ -55,5 +55,23 @@ export function resizeFrom (el, from) {
   animation.onfinish = animation.oncancel = () => { el.style.overflow = '' }
 }
 
+/**
+ * Eases `el` from the size `from` (`{ width, height }`, as measured before a
+ * change) to the size it has now, fading its new content in: for a message
+ * that turns into a form, and back.
+ */
+export function reshapeFrom (el, from) {
+  if (!el || !from || typeof el.animate !== 'function' || reducedMotion()) return
+  const to = { width: el.offsetWidth, height: el.offsetHeight }
+  if (Math.abs(to.width - from.width) < 1 && Math.abs(to.height - from.height) < 1) return
+  el.style.overflow = 'hidden'
+  const animation = el.animate([
+    { width: `${from.width}px`, height: `${from.height}px` },
+    { width: `${to.width}px`, height: `${to.height}px` }
+  ], { duration: MS, easing: EASE })
+  for (const child of el.children) child.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: MS, easing: EASE })
+  animation.onfinish = animation.oncancel = () => { el.style.overflow = '' }
+}
+
 export const growIn = (el, done) => animateHeight(el, true, done)
 export const foldAway = (el, done) => animateHeight(el, false, done)

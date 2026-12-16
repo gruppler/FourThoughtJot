@@ -74,7 +74,7 @@
               class="chat-page__edit"
               :aria-label="t('Edit your message')"
               @keydown.enter.exact.prevent="saveEdit(index)"
-              @keydown.esc="editing = null"
+              @keydown.esc="cancelEdit"
             />
             <chat-references v-model:references="editReferences" v-model:open="editFinding" />
             <div class="row items-center no-wrap q-gutter-x-xs">
@@ -92,7 +92,7 @@
                 <q-tooltip>{{ t("referToThought", { name: irisName }) }}</q-tooltip>
               </q-btn>
               <q-space />
-              <q-btn data-test="message-edit-cancel" flat dense no-caps :label="t('Cancel')" @click="editing = null" />
+              <q-btn data-test="message-edit-cancel" flat dense no-caps :label="t('Cancel')" @click="cancelEdit" />
               <q-btn data-test="message-edit-send" unelevated dense no-caps color="primary" text-color="on-primary" :label="t('Send')" :disable="!editDraft.trim()" @click="saveEdit(index)" />
             </div>
           </div>
@@ -493,6 +493,7 @@ import { safeMarkdown, thoughtRoute } from "src/utils/safe-markdown.js";
 import { linkThoughts } from "src/utils/link-thoughts.js";
 import { useThoughtPeek } from "src/composables/thought-peek.js";
 import { revealBy } from "components/InlineActions.vue";
+import { reshapeFrom, SETTLE_MS } from "src/utils/height-transition.js";
 
 // Rhizome's "Discuss in chat" prompt, which its chat shows as a link to the thread.
 const THREAD_PROMPT = /^Integrate \[this thread\]\((\/fourthought\?thought=[A-Za-z0-9%_.~-]+(?:&node=[A-Za-z0-9%_.~-]+)?)\)\.$/;
@@ -664,13 +665,27 @@ export default defineComponent({
     const editDraft = ref("");
     const editReferences = ref([]);
     const editFinding = ref(false);
+    // A message turning into its form (and back) eases between their sizes.
+    const bubbleOf = (index) => document.querySelector(`[data-message-index="${index}"] .chat-page__message`);
+    function reshaping(index, change) {
+      const el = bubbleOf(index);
+      const from = el ? { width: el.offsetWidth, height: el.offsetHeight } : null;
+      change();
+      nextTick(() => reshapeFrom(bubbleOf(index), from));
+    }
+    function cancelEdit() {
+      const index = editing.value;
+      if (index === null) return;
+      reshaping(index, () => (editing.value = null));
+    }
     function startEdit(index) {
       const { text, references } = splitReferences(chat.messages[index].content);
-      editing.value = index;
+      if (editing.value !== null && editing.value !== index) editing.value = null;
+      reshaping(index, () => (editing.value = index));
       editDraft.value = text;
       editReferences.value = references.map(({ id, peer_id, type, thought }) => ({ id, peer_id, type, thought }));
       editFinding.value = false;
-      nextTick(revealEdit);
+      setTimeout(revealEdit, SETTLE_MS);
     }
     // The form being edited shows whole between the chat's bars and above a
     // phone's keyboard, as a reply form does in a thread.
@@ -854,6 +869,7 @@ export default defineComponent({
       scroller,
       headerEl,
       editing,
+      cancelEdit,
       editDraft,
       editReferences,
       editFinding,

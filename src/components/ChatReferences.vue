@@ -1,6 +1,14 @@
 <template>
   <div class="chat-references column no-wrap">
-    <div v-if="list.length" data-test="chat-references" class="chat-references__list column no-wrap">
+    <!-- Thoughts slide in as they are attached, and fold away as they are removed. -->
+    <transition-group
+      tag="div"
+      :data-test="list.length ? 'chat-references' : undefined"
+      class="chat-references__list column no-wrap"
+      :css="false"
+      @enter="growIn"
+      @leave="foldAway"
+    >
       <thought-reference
         v-for="reference in list"
         :id="reference.id"
@@ -26,7 +34,7 @@
           </q-btn>
         </template>
       </thought-reference>
-    </div>
+    </transition-group>
 
     <q-slide-transition>
       <div v-if="open" data-test="chat-reference-picker" class="chat-references__picker column no-wrap">
@@ -87,6 +95,7 @@ import { mentionText } from "src/utils/mentions.js";
 import { useMentionNames } from "src/composables/mention-names.js";
 import ThoughtStrip from "components/ThoughtStrip.vue";
 import ThoughtReference from "components/ThoughtReference.vue";
+import { foldAway, growIn } from "src/utils/height-transition.js";
 import { useRouter } from "vue-router";
 import ICONS from "src/icons.js";
 
@@ -189,7 +198,7 @@ export default defineComponent({
     const openThought = (reference) =>
       router.push({ path: `/t/${encodeURIComponent(reference.id)}`, query: reference.peer_id ? { peer: reference.peer_id } : {} });
 
-    return { t, icons: ICONS, chat, list, query, results, searching, failed, close, choose, detach, label, openThought };
+    return { t, icons: ICONS, chat, list, query, results, searching, failed, close, choose, detach, label, openThought, growIn, foldAway };
   },
 });
 </script>
@@ -197,6 +206,10 @@ export default defineComponent({
 <style scoped>
 .chat-references {
   gap: 6px;
+}
+/* No thoughts: no room taken (it stays, to slide the next one in). */
+.chat-references__list:empty {
+  display: none;
 }
 .chat-references__list,
 .chat-references__results {

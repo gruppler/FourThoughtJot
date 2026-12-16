@@ -277,9 +277,12 @@ describe('ChatPage', () => {
       const { router, wrapper } = await mountChat()
       const link = wrapper.find('.chat-page__markdown a[data-route]')
       expect(link.text()).toBe('#2')
+      link.element.getBoundingClientRect = () => ({ top: 400, bottom: 420, left: 20, right: 40 })
       await link.trigger('mouseover')
       await flushPromises()
       const peek = () => wrapper.find('[data-test="thought-peek"]')
+      // A pointer's shows under the link.
+      expect(peek().element.style.top).toBe('426px')
       expect(peek().find('[data-test="reference"]').attributes('aria-expanded')).toBe('true')
       await vi.waitFor(() => expect(peek().find('[data-test="reference-meta"]').exists()).toBe(true))
       expect(peek().find('[data-test="chat-reference-remove"]').exists()).toBe(false)
@@ -302,6 +305,7 @@ describe('ChatPage', () => {
       rhizome.state.chats['spk-alice'] = { revision: 1, messages: [{ role: 'user', content: 'Why?' }, { role: 'assistant', content: 'Because of #2.' }] }
       const { router, wrapper } = await mountChat()
       const link = wrapper.find('.chat-page__markdown a[data-route]')
+      link.element.getBoundingClientRect = () => ({ top: 400, bottom: 420, left: 20, right: 40 })
       const peek = () => wrapper.find('[data-test="thought-peek"]')
       vi.useFakeTimers({ shouldAdvanceTime: true })
       await link.trigger('touchstart')
@@ -309,6 +313,9 @@ describe('ChatPage', () => {
       expect(peek().exists()).toBe(false)
       await vi.advanceTimersByTimeAsync(150)
       expect(peek().exists()).toBe(true)
+      // Above the link, clear of the finger on it.
+      expect(peek().element.style.bottom).not.toBe('')
+      expect(peek().element.style.top).toBe('')
       // The mouse events a touch makes do not hold it open.
       await link.trigger('mouseover')
       await link.trigger('touchend')

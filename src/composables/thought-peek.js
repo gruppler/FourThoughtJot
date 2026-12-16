@@ -17,7 +17,8 @@ export function thoughtOfRoute (route) {
 
 /**
  * A thought linked in some text, shown beside its link while a pointer rests
- * on it (and on what is shown), or while a finger presses it. Bind the
+ * on it (and on what is shown), or while a finger presses it (above the
+ * link, where the finger does not hide it). Bind the
  * handlers on the text's container; `swallowClick(event)` says whether a
  * click ends a press that showed a thought, and so should not follow it.
  */
@@ -30,7 +31,8 @@ export function useThoughtPeek () {
 
   const linkOf = (event) => event.target?.closest?.('a[data-route]') ?? null
 
-  function show (link) {
+  // `above`: over the link rather than under it, clear of a finger pressing it.
+  function show (link, { above = false } = {}) {
     const route = link.getAttribute('data-route')
     const thought = thoughtOfRoute(route)
     if (!thought) return
@@ -40,7 +42,8 @@ export function useThoughtPeek () {
     const viewHeight = globalThis.innerHeight || 768
     const width = Math.min(WIDTH, viewWidth - 16)
     const left = Math.max(8, Math.min(rect.left, viewWidth - width - 8))
-    const below = rect.bottom + GAP + 160 < viewHeight || rect.top < viewHeight / 2
+    const roomAbove = rect.top > 160
+    const below = above ? !roomAbove : rect.bottom + GAP + 160 < viewHeight || rect.top < viewHeight / 2
     peek.value = {
       ...thought,
       route,
@@ -83,7 +86,7 @@ export function useThoughtPeek () {
     if (!link) return
     pressTimer = setTimeout(() => {
       pressed = true
-      show(link)
+      show(link, { above: true })
     }, PRESS_MS)
   }
   function pressEnd () {
