@@ -296,9 +296,12 @@ const defaults = {
     // A node with `thinking` also keeps an answer's thinking.
     const extra = (m) => Object.keys(m).filter((key) => key !== 'role' && key !== 'content')
     // One with `answer_versions`, the earlier answers to its question.
-    const version = (v) => typeof v?.content === 'string' && Object.keys(v).every((key) => key === 'content' || (key === 'thinking' && typeof v.thinking === 'string'))
+    // One with `proposal_set_aside`, the run that wrote each answer.
+    const runOk = (v) => has('proposal_set_aside') && typeof v.run_id === 'string' && v.run_id !== ''
+    const version = (v) => typeof v?.content === 'string' && Object.keys(v).every((key) => key === 'content' || (key === 'thinking' && typeof v.thinking === 'string') || (key === 'run_id' && runOk(v)))
     const keeps = (m) => !extra(m).length || (m.role === 'assistant' && extra(m).every((key) =>
       (key === 'thinking' && has('thinking') && typeof m.thinking === 'string') ||
+      (key === 'run_id' && runOk(m)) ||
       (key === 'versions' && has('answer_versions') && Array.isArray(m.versions) && m.versions.length > 0 && m.versions.length <= 20 && m.versions.every(version))))
     if (!Array.isArray(data.messages) || data.messages.some((m) => !['user', 'assistant'].includes(m?.role) || typeof m.content !== 'string' || !keeps(m))) {
       return error(400, 'messages must be a list of {role, content}')
@@ -668,7 +671,7 @@ const defaults = {
     const runs = Object.entries(rhizome.state.chatRuns)
       .filter(([, run]) => run.speaker_id === acct.speaker.speaker_id)
       .map(([run_id, run]) => ({ run_id, status: run.status }))
-    const features = ['run_cancel', 'stake_confirmation', 'response_stream', 'thinking', 'conversations', 'answer_versions'].filter(has)
+    const features = ['run_cancel', 'stake_confirmation', 'response_stream', 'thinking', 'conversations', 'answer_versions', 'proposal_links', 'proposal_set_aside'].filter(has)
     return HttpResponse.json({ runs, ...(features.length ? { features } : {}) })
   },
 
@@ -680,6 +683,29 @@ const defaults = {
       .filter((p) => p.owner === acct.speaker.speaker_id && p.status === 'pending')
       .map(({ owner, ...p }) => p)
     return HttpResponse.json({ proposals })
+  },
+
+  // Like Rhizome: the answer shown is the one whose proposals wait; the others' are set aside.
+  'POST /api/chat/proposal-runs': async ({ request }) => {
+    if (!has('proposal_set_aside')) return error(404, 'Not Found')
+    const acct = currentAccount()
+    if (!acct) return error(401, 'authentication required')
+    if (!csrfOk(request)) return error(403, 'invalid CSRF token')
+    const { show = null, aside } = await body(request)
+    if (!Array.isArray(aside)) return error(400, 'aside must be a list of run ids')
+    const owner = acct.speaker.speaker_id
+    const mine = rhizome.state.proposals.filter((p) => p.owner === owner)
+    const going = mine.filter((p) => p.status === 'pending' && aside.includes(p.run_id) && p.run_id !== show)
+    for (const p of going) p.status = 'set_aside'
+    for (const gone of going) {
+      const link = `proposal:${gone.id}`
+      for (const p of mine.filter((m) => m.status === 'pending')) {
+        if (p.reply_to === link) p.reply_to = null
+        if (p.references?.includes(link)) p.references = p.references.filter((r) => r !== link)
+      }
+    }
+    if (show) for (const p of mine) if (p.status === 'set_aside' && p.run_id === show) p.status = 'pending'
+    return HttpResponse.json({ proposals: mine.filter((p) => p.status === 'pending').map(({ owner: _o, ...p }) => p) })
   },
 
   'POST /api/chat/proposals/:id': async ({ request, params }) => {

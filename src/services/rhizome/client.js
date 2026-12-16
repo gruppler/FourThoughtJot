@@ -135,6 +135,8 @@ export function createClient ({ transport, getCsrf, getEpoch = () => 0, refreshC
     // Stakes a proposal (with optional `edits`) or discards it.
     stakeProposal: (id, edits) => post(`/api/chat/proposals/${encodeURIComponent(id)}`, { action: 'stake', ...(edits ? { edits } : {}) }),
     discardProposal: (id) => post(`/api/chat/proposals/${encodeURIComponent(id)}`, { action: 'discard' }),
+    // Makes run `show`'s set-aside proposals wait again and sets aside those of runs `aside` (feature `proposal_set_aside`).
+    showProposalRun: (show, aside) => post('/api/chat/proposal-runs', { show: show ?? null, aside }),
     // Prepares the thread of `id` for the conversation at `revision`; resolves
     // `{ prompt, private, preparation_token }`. The prompt must be saved as the
     // next user message before the run that carries the token.

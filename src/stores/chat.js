@@ -361,7 +361,14 @@ export const useChatStore = defineStore('chat', () => {
       // The run's proposals, also where its events did not arrive (polling).
       if (valid()) loadProposals()
       if (!valid() || answer === null) return
-      const said = { content: answer, ...(thinks.value && thinking.value ? { thinking: thinking.value } : {}) }
+      // A node that sets proposals aside with their answer (`proposal_set_aside`) keeps the run that wrote it.
+      const keepsRun = (await chatFeatures()).has('proposal_set_aside')
+      if (!valid()) return
+      const said = {
+        content: answer,
+        ...(thinks.value && thinking.value ? { thinking: thinking.value } : {}),
+        ...(keepsRun ? { run_id: id } : {})
+      }
       const reply = { role: 'assistant', ...said, ...(versions ? { versions: [...versions, said].slice(-MAX_VERSIONS) } : {}) }
       if (await save([...history, { role: 'user', content: prompt }, reply], id)) restore = null
     } catch (err) {
@@ -370,6 +377,8 @@ export const useChatStore = defineStore('chat', () => {
       // No new answer (stopped, or failed): the one it was to replace stays.
       if (valid() && restore && messages.value.length === history.length + 1) {
         await save([...history, { role: 'user', content: prompt }, restore])
+        // Its proposals, set aside for the new answer, wait again.
+        if (valid() && restore.run_id) await showProposalsOf(restore.run_id, [])
       }
       if (valid()) {
         running.value = false
@@ -467,7 +476,29 @@ export const useChatStore = defineStore('chat', () => {
 
   // The answers to one question are its `versions` (`{ content, thinking? }`), the shown one among them.
   const versionsOf = (message) =>
-    message.versions?.length ? message.versions : [{ content: message.content, ...(message.thinking ? { thinking: message.thinking } : {}) }]
+    message.versions?.length
+      ? message.versions
+      : [{ content: message.content, ...(message.thinking ? { thinking: message.thinking } : {}), ...(message.run_id ? { run_id: message.run_id } : {}) }]
+  const runsOf = (message) => [...new Set([message?.run_id, ...(message?.versions ?? []).map((v) => v.run_id)].filter(Boolean))]
+
+  /**
+   * Makes run `show`'s proposals wait again and sets aside those of runs
+   * `aside`, where the node can (`proposal_set_aside`): the proposals waiting
+   * are the shown answer's. Resolves whether it did.
+   */
+  async function showProposalsOf (show, aside) {
+    if (!show && !aside.length) return false
+    const started = epoch
+    try {
+      if (!(await chatFeatures()).has('proposal_set_aside')) return false
+      const data = await useRhizome().showProposalRun(show, aside)
+      if (started === epoch && Array.isArray(data?.proposals)) proposals.value = data.proposals
+      return true
+    } catch (err) {
+      if (err?.kind === 'auth') useSessionStore().expire()
+      return false
+    }
+  }
 
   /**
    * Answers the question before answer `index` again, in place of that
@@ -483,6 +514,9 @@ export const useChatStore = defineStore('chat', () => {
     // A node that keeps them (`answer_versions`) keeps the earlier answers too.
     const keeps = (await chatFeatures()).has('answer_versions')
     if (running.value) return false
+    // What it proposed goes aside with it, so the new answer starts afresh; showing it again brings them back.
+    await showProposalsOf(null, runsOf(answer))
+    if (running.value) return false
     return resend(index - 1, question.content, {
       ...(keeps ? { versions: versionsOf(answer) } : {}),
       restore: answer,
@@ -495,9 +529,17 @@ export const useChatStore = defineStore('chat', () => {
     const answer = messages.value[index]
     const chosen = answer?.versions?.[version]
     if (running.value || !chosen) return false
-    const { thinking: _thinking, ...rest } = answer
-    const shown = { ...rest, content: chosen.content, ...(chosen.thinking ? { thinking: chosen.thinking } : {}) }
-    return save(messages.value.map((m, i) => (i === index ? shown : m)))
+    const { thinking: _thinking, run_id: _run, ...rest } = answer
+    const shown = {
+      ...rest,
+      content: chosen.content,
+      ...(chosen.thinking ? { thinking: chosen.thinking } : {}),
+      ...(chosen.run_id ? { run_id: chosen.run_id } : {})
+    }
+    if (!(await save(messages.value.map((m, i) => (i === index ? shown : m))))) return false
+    // The proposals waiting are the shown answer's.
+    await showProposalsOf(chosen.run_id, runsOf(answer).filter((run) => run !== chosen.run_id))
+    return true
   }
 
   /**

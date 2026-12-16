@@ -407,6 +407,71 @@ describe('retry, edit and delete', () => {
     expect(runs[0].agent_kwargs.history).toEqual([{ role: 'user', content: 'One' }, { role: 'assistant', content: 'Third: One' }])
   })
 
+  describe('with proposals set aside with their answer', () => {
+    const proposal = (id, run_id, fields = {}) =>
+      ({ id, run_id, owner: 'spk-alice', status: 'pending', author: 'agent', thought: `${id}.`, type: 'statement', reply_to: null, references: [], ...fields })
+    const waiting = (chat) => chat.proposals.map((p) => p.id).sort()
+
+    async function answered () {
+      rhizome.state.features = ['answer_versions', 'stake_confirmation', 'proposal_set_aside']
+      rhizome.state.chats['spk-alice'] = { revision: 1, messages: [{ role: 'user', content: 'One' }, { role: 'assistant', content: 'First.', run_id: 'r-old' }] }
+      rhizome.state.proposals.push(proposal('a', 'r-old'), proposal('b', 'r-old', { reply_to: 'proposal:a' }), proposal('z', 'r-other'))
+      const chat = await signedIn()
+      await chat.load()
+      await vi.waitFor(() => expect(waiting(chat)).toEqual(['a', 'b', 'z']))
+      return chat
+    }
+
+    it('sets them aside when answering again, and swaps them as the answer shown changes', async () => {
+      const chat = await answered()
+      rhizome.state.chatAnswer = (prompt) => `Again: ${prompt}`
+      const asides = requestsTo('POST', '/api/chat/proposal-runs')
+      await chat.regenerate(1)
+      // Gone before the new run starts, so Iris does not read them as waiting.
+      expect(asides[0]).toEqual({ show: null, aside: ['r-old'] })
+      await vi.waitFor(() => expect(chat.running).toBe(false))
+      expect(waiting(chat)).toEqual(['z'])
+      const fresh = chat.messages[1].run_id
+      expect(fresh).toBeTruthy()
+      expect(chat.messages[1].versions.map((v) => v.run_id)).toEqual(['r-old', fresh])
+      expect(rhizome.state.chats['spk-alice'].messages[1].run_id).toBe(fresh)
+      rhizome.state.proposals.push(proposal('n', fresh))
+      await chat.loadProposals()
+
+      await chat.showVersion(1, 0)
+      expect(chat.messages[1].run_id).toBe('r-old')
+      expect(waiting(chat)).toEqual(['a', 'b', 'z'])
+      // Set aside together, their link to each other came back with them.
+      expect(chat.proposals.find((p) => p.id === 'b').reply_to).toBe('proposal:a')
+      await chat.showVersion(1, 1)
+      expect(waiting(chat)).toEqual(['n', 'z'])
+    })
+
+    it('brings them back when answering again fails', async () => {
+      const chat = await answered()
+      rhizome.state.chatAnswer = null
+      await chat.regenerate(1)
+      await vi.waitFor(() => expect(Object.keys(rhizome.state.chatRuns)).toHaveLength(1))
+      expect(waiting(chat)).toEqual(['z'])
+      Object.values(rhizome.state.chatRuns)[0].status = 'failed'
+      await vi.waitFor(() => expect(chat.running).toBe(false))
+      await vi.waitFor(() => expect(waiting(chat)).toEqual(['a', 'b', 'z']))
+      expect(chat.messages[1]).toMatchObject({ content: 'First.', run_id: 'r-old' })
+    })
+
+    it('keeps no run on a node that cannot set proposals aside', async () => {
+      rhizome.state.features = ['answer_versions', 'stake_confirmation']
+      const chat = await talked('One')
+      const asides = requestsTo('POST', '/api/chat/proposal-runs')
+      rhizome.state.chatAnswer = (prompt) => `Again: ${prompt}`
+      await chat.regenerate(1)
+      await vi.waitFor(() => expect(chat.running).toBe(false))
+      expect(chat.messages[1].run_id).toBeUndefined()
+      expect(chat.messages[1].versions.every((v) => !('run_id' in v))).toBe(true)
+      expect(asides).toHaveLength(0)
+    })
+  })
+
   it('asks for a different answer with a hint the conversation does not keep', async () => {
     const chat = await talked('One')
     const runs = requestsTo('POST', '/api/chat/run')
