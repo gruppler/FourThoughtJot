@@ -237,6 +237,10 @@
                 <q-item-section avatar><q-icon :name="icons.reference" /></q-item-section>
                 <q-item-section>{{ t("Reference") }}</q-item-section>
               </q-item>
+              <q-item v-if="canAskIris" v-close-popup data-test="ask-iris" clickable @click="askIris">
+                <q-item-section avatar><q-icon :name="icons.chat" /></q-item-section>
+                <q-item-section>{{ t("askIrisAbout", { name: irisName }) }}</q-item-section>
+              </q-item>
               <q-item v-if="canShare" v-close-popup data-test="share-open" clickable @click="setShareOpen(true)">
                 <q-item-section avatar><q-icon :name="icons.share" /></q-item-section>
                 <q-item-section>{{ t("Share") }}</q-item-section>
@@ -276,6 +280,8 @@
 <script>
 import { computed, defineComponent, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import { useIrisName } from "src/composables/iris-name.js";
+import { useChatStore } from "stores/chat";
 import { ALLOWED_DOMAINS, ALLOWED_TIERS, ALLOWED_TYPES } from "src/constants/fourthought.js";
 import { formatTimestamp, relativeTime } from "src/utils/relative-time.js";
 import { queryFromFilters, speakerRoute } from "src/utils/feed-query.js";
@@ -343,6 +349,14 @@ export default defineComponent({
     );
     // Rhizome shares only non-private thoughts, and only a staker may ask.
     const canShare = computed(() => props.entry.tier !== "private");
+    const canAskIris = computed(() => session.access?.use_agents === true);
+    const irisName = useIrisName();
+
+    /** Points the next chat message at this thought and opens the chat. */
+    function askIris() {
+      useChatStore().attach(props.entry);
+      router.push("/chat");
+    }
     const canRequestFeedback = computed(() => props.entry.tier !== "private" && session.canStake);
 
     /** Cites this thought in the compose draft and opens it, keeping the feed's filters. */
@@ -514,6 +528,9 @@ export default defineComponent({
     onBeforeUnmount(() => observer?.disconnect());
 
     return {
+      canAskIris,
+      askIris,
+      irisName,
       t,
       icons: ICONS,
       colors,

@@ -53,6 +53,33 @@
             {{ t("Integrate") }}
             <router-link :to="threadPrompt(message.content)">{{ t("this thread") }}</router-link>.
           </div>
+          <template v-else-if="referencesOf(message.content).references.length">
+            <div v-if="referencesOf(message.content).text" class="chat-page__text jot-selectable">{{ referencesOf(message.content).text }}</div>
+            <div data-test="message-references" class="chat-page__references column">
+              <router-link
+                v-for="reference in referencesOf(message.content).references"
+                :key="reference.route"
+                v-slot="{ navigate, href }"
+                :to="reference.route"
+                custom
+              >
+                <thought-strip
+                  data-test="message-reference"
+                  class="chat-page__reference"
+                  :type="reference.type"
+                  :icon="icons.reference"
+                  one-line
+                  role="link"
+                  tabindex="0"
+                  :data-href="href"
+                  @click="navigate"
+                  @keydown.enter="navigate"
+                >
+                  {{ reference.thought }}
+                </thought-strip>
+              </router-link>
+            </div>
+          </template>
           <div v-else class="chat-page__text jot-selectable">{{ message.content }}</div>
         </div>
 
@@ -105,7 +132,21 @@
         {{ t("irisStakesUnconfirmed", { name: irisName }) }}
       </q-banner>
 
+      <chat-references v-model:open="finding" class="q-px-md" :class="{ 'q-pt-sm': chat.attached.length || finding }" />
       <form class="chat-page__composer row items-end no-wrap q-pa-md" data-test="composer" @submit.prevent="send">
+        <q-btn
+          data-test="chat-reference-open"
+          round
+          flat
+          :color="finding ? 'primary' : undefined"
+          :icon="icons.reference"
+          :aria-label="t('referToThought', { name: irisName })"
+          :aria-expanded="String(finding)"
+          :disable="!chat.loaded"
+          @click="finding = !finding"
+        >
+          <q-tooltip>{{ t("referToThought", { name: irisName }) }}</q-tooltip>
+        </q-btn>
         <q-input
           ref="input"
           v-model="draft"
@@ -168,6 +209,9 @@ export const threadPrompt = (content) => {
 import ICONS from "src/icons.js";
 import { useRouteDialog } from "src/composables/route-dialog.js";
 import StakeProposal from "components/StakeProposal.vue";
+import ChatReferences from "components/ChatReferences.vue";
+import ThoughtStrip from "components/ThoughtStrip.vue";
+import { splitReferences } from "src/utils/chat-references.js";
 
 /**
  * Chat with the node's agent, Iris, in the conversation Rhizome keeps for the
@@ -179,7 +223,7 @@ import StakeProposal from "components/StakeProposal.vue";
  */
 export default defineComponent({
   name: "ChatPage",
-  components: { StakeProposal },
+  components: { StakeProposal, ChatReferences, ThoughtStrip },
   setup() {
     const { t } = useI18n();
     const irisName = useIrisName();
@@ -187,6 +231,9 @@ export default defineComponent({
     const chat = useChatStore();
     const session = useSessionStore();
     const draft = ref("");
+    // Whether the search for a thought to refer to is open.
+    const finding = ref(false);
+    const referencesOf = (content) => splitReferences(content);
     const scroller = ref(null);
 
     const allowed = computed(() => session.access?.use_agents === true);
@@ -233,7 +280,11 @@ export default defineComponent({
 
     async function stop() {
       const text = await chat.stop();
-      if (text && !draft.value && !threadPrompt(text)) draft.value = text;
+      if (!text || draft.value || threadPrompt(text)) return;
+      // The message comes back to the box, and its thoughts back above it.
+      const { text: own, references } = splitReferences(text);
+      draft.value = own;
+      for (const reference of references) chat.attach(reference);
     }
 
     async function send() {
@@ -261,6 +312,8 @@ export default defineComponent({
     });
 
     return {
+      finding,
+      referencesOf,
       irisName,
       t,
       icons: ICONS,
@@ -338,6 +391,18 @@ export default defineComponent({
 .chat-page__text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.chat-page__references {
+  gap: 4px;
+  margin-top: 6px;
+  min-width: min(320px, 70vw);
+}
+.chat-page__reference {
+  cursor: pointer;
+}
+.chat-page__reference:hover,
+.chat-page__reference:focus-visible {
+  background: rgba(127, 127, 127, 0.14);
 }
 .chat-page__markdown {
   line-height: 1.5;

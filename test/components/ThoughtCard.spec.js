@@ -383,6 +383,35 @@ describe('ThoughtCard more actions', () => {
     wrapper.unmount()
   })
 
+  it('asks Iris about the thought where the account may use agents', async () => {
+    const { rhizome } = await import('../msw/handlers.js')
+    const { useSessionStore } = await import('src/stores/session.js')
+    const { useChatStore } = await import('src/stores/chat.js')
+    const { memoryRouter } = await import('../helpers/app.js')
+    const Stub = { render: () => null }
+    const router = memoryRouter([{ path: '/', component: Stub }, { path: '/chat', component: Stub }])
+    rhizome.signIn('alice')
+    await useSessionStore().init()
+    const wrapper = mount(ThoughtCard, { props: { entry: ENTRY }, attachTo: document.body, global: { plugins: plugins(router) } })
+    await openMore(wrapper)
+    expect(document.body.querySelector('[data-test="ask-iris"]').textContent).toContain('Ask Iris about this')
+    document.body.querySelector('[data-test="ask-iris"]').click()
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/chat'))
+    expect(useChatStore().attached).toEqual([{ id: '1', peer_id: null, type: ENTRY.type, thought: ENTRY.thought }])
+    wrapper.unmount()
+  })
+
+  it('has no Ask Iris for an account without agents', async () => {
+    const { rhizome } = await import('../msw/handlers.js')
+    const { useSessionStore } = await import('src/stores/session.js')
+    rhizome.signIn('reader')
+    await useSessionStore().init()
+    const wrapper = mount(ThoughtCard, { props: { entry: ENTRY }, attachTo: document.body, global: { plugins: plugins() } })
+    await openMore(wrapper)
+    expect(document.body.querySelector('[data-test="ask-iris"]')).toBeNull()
+    wrapper.unmount()
+  })
+
   it('offers Request feedback for a shared thought, not a private one', async () => {
     const { rhizome } = await import('../msw/handlers.js')
     const { useSessionStore } = await import('src/stores/session.js')

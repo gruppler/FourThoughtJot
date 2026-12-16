@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { useRhizome } from 'src/services/rhizome/index.js'
 import { useSessionStore } from 'src/stores/session.js'
+import { withReferences } from 'src/utils/chat-references.js'
 
 const POLL_MS = 1000
 
@@ -37,6 +38,8 @@ function socketUrl (id) {
  */
 export const useChatStore = defineStore('chat', () => {
   const messages = ref([])
+  // Thoughts the next message refers to: `{ id, peer_id, type, thought }`.
+  const attached = ref([])
   const revision = ref(null)
   const speakerId = ref(null)
   const loaded = ref(false)
@@ -264,8 +267,8 @@ export const useChatStore = defineStore('chat', () => {
 
   /** Sends `text` and waits for the answer. Resolves whether it was sent. */
   async function send (text) {
-    const prompt = String(text ?? '').trim()
-    if (!prompt || running.value) return false
+    if (!String(text ?? '').trim() || running.value) return false
+    const prompt = withReferences(text, attached.value)
     const history = messages.value
     running.value = true
     const saved = await save([...history, { role: 'user', content: prompt }])
@@ -273,8 +276,22 @@ export const useChatStore = defineStore('chat', () => {
       running.value = false
       return false
     }
+    attached.value = []
     await run(prompt, history)
     return true
+  }
+
+  /** Points the next message at a thought (`{ id, peer_id?, type, thought }`), once. */
+  function attach (entry) {
+    const id = String(entry.peer_id ? entry.stake_id || entry.id : entry.id)
+    const peerId = entry.peer_id ?? null
+    if (attached.value.some((r) => r.id === id && r.peer_id === peerId)) return
+    attached.value = [...attached.value, { id, peer_id: peerId, type: entry.type ?? null, thought: String(entry.thought ?? '') }]
+  }
+
+  /** Stops pointing the next message at the thought `id` (from `peerId`). */
+  function detach (id, peerId = null) {
+    attached.value = attached.value.filter((r) => !(r.id === String(id) && r.peer_id === peerId))
   }
 
   /**
@@ -368,10 +385,11 @@ export const useChatStore = defineStore('chat', () => {
     running.value = false
     steps.value = []
     error.value = null
+    attached.value = []
   }
 
   return {
-    messages, revision, loaded, loading, running, steps, error,
+    messages, revision, loaded, loading, running, steps, error, attached, attach, detach,
     proposals, confirmsStakes, deciding, proposalErrors,
     load, send, discuss, retry, stop, clear, reset, loadProposals, stakeProposal, discardProposal
   }

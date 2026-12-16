@@ -7,6 +7,7 @@ import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
 import ChatPage from 'src/pages/ChatPage.vue'
+import { useChatStore } from 'src/stores/chat.js'
 
 installQuasarPlugin()
 
@@ -108,6 +109,69 @@ describe('ChatPage', () => {
     expect(findAll(wrapper, 'message-user')).toHaveLength(0)
     expect(rhizome.state.chats['spk-alice'].messages).toEqual([])
     expect(find(wrapper, 'send').exists()).toBe(true)
+  })
+
+  describe('referring to thoughts', () => {
+    async function attachBySearch (wrapper, words) {
+      await find(wrapper, 'chat-reference-open').trigger('click')
+      await flushPromises()
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      await find(wrapper, 'chat-reference-search').setValue(words)
+      await vi.advanceTimersByTimeAsync(300)
+      vi.useRealTimers()
+      await vi.waitFor(() => expect(findAll(wrapper, 'chat-reference-option').length).toBeGreaterThan(0))
+    }
+
+    it('finds a thought by its words, attaches it, and sends it with the message', async () => {
+      const { wrapper } = await mountChat()
+      await attachBySearch(wrapper, 'river')
+      expect(findAll(wrapper, 'chat-reference-option').map((o) => o.text())).toEqual(['The river is rising.'])
+      await find(wrapper, 'chat-reference-option').trigger('click')
+      await flushPromises()
+      expect(find(wrapper, 'chat-reference-picker').exists()).toBe(false)
+      expect(findAll(wrapper, 'chat-reference').map((r) => r.text())).toEqual(['The river is rising.'])
+
+      await wrapper.find('textarea').setValue('Is this still true?')
+      await find(wrapper, 'composer').trigger('submit')
+      await vi.waitFor(() => expect(findAll(wrapper, 'message-assistant')).toHaveLength(1))
+      const sent = rhizome.state.chats['spk-alice'].messages[0].content
+      expect(sent).toBe('Is this still true?\n\nThoughts I\'m referring to:\n- [#1](/fourthought?thought=1) (statement): "The river is rising."')
+      expect(findAll(wrapper, 'chat-reference')).toHaveLength(0)
+      // Shown as the text, then the thought as a link to its thread.
+      const message = find(wrapper, 'message-user')
+      expect(message.find('.chat-page__text').text()).toBe('Is this still true?')
+      expect(message.findAll('[data-test="message-reference"]').map((r) => [r.text(), r.attributes('data-href')])).toEqual([['The river is rising.', '/t/1']])
+    })
+
+    it('finds a thought by its id, and removes an attached one', async () => {
+      const { wrapper } = await mountChat()
+      await attachBySearch(wrapper, '3')
+      expect(find(wrapper, 'chat-reference-option').text()).toBe('Will it flood the town?')
+      await find(wrapper, 'chat-reference-option').trigger('keydown', { key: 'Enter' })
+      await flushPromises()
+      await find(wrapper, 'chat-reference-remove').trigger('click')
+      expect(findAll(wrapper, 'chat-reference')).toHaveLength(0)
+    })
+
+    it('opens a referenced thought from the conversation', async () => {
+      rhizome.state.chats['spk-alice'] = { revision: 1, messages: [{ role: 'user', content: 'See\n\nThoughts I\'m referring to:\n- [#2](/fourthought?thought=2) (reflection): "It rose."' }] }
+      const { router, wrapper } = await mountChat()
+      await find(wrapper, 'message-reference').trigger('click')
+      await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/t/2'))
+    })
+
+    it('takes a stopped message back with its thoughts', async () => {
+      rhizome.state.chatAnswer = null
+      const { wrapper } = await mountChat()
+      useChatStore().attach({ id: 2, type: 'reflection', thought: 'It rose a metre overnight.' })
+      await wrapper.find('textarea').setValue('Why?')
+      await find(wrapper, 'composer').trigger('submit')
+      await vi.waitFor(() => expect(Object.keys(rhizome.state.chatRuns)).toHaveLength(1))
+      expect(findAll(wrapper, 'chat-reference')).toHaveLength(0)
+      await find(wrapper, 'stop').trigger('click')
+      await vi.waitFor(() => expect(wrapper.find('textarea').element.value).toBe('Why?'))
+      expect(useChatStore().attached).toEqual([{ id: '2', peer_id: null, type: 'reflection', thought: 'It rose a metre overnight.' }])
+    })
   })
 
   it('shows progress while Iris works, and a retry after a failure', async () => {
