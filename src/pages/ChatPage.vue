@@ -31,7 +31,7 @@
     </div>
 
     <template v-else>
-      <div ref="scroller" class="chat-page__messages col q-px-md" data-test="messages" aria-live="polite">
+      <div ref="scroller" class="chat-page__messages col q-px-md" data-test="messages" aria-live="polite" @scroll.passive="noteScroll">
         <div v-if="chat.loading && !chat.loaded" class="row justify-center q-pa-lg">
           <q-spinner size="28px" color="primary" />
         </div>
@@ -45,6 +45,7 @@
           class="chat-page__message"
           :class="`chat-page__message--${message.role}`"
           :data-test="`message-${message.role}`"
+          :data-message-index="index"
         >
           <div class="chat-page__who text-caption text-grey">{{ message.role === "user" ? t("You") : irisName }}</div>
           <q-expansion-item
@@ -301,6 +302,7 @@ import { useRouter } from "vue-router";
 import { useQuasar } from "quasar";
 import { useChatStore } from "stores/chat";
 import { useSettingsStore } from "stores/settings";
+import { storePlace, storedPlace } from "src/utils/places.js";
 import { useSessionStore } from "stores/session";
 import { safeMarkdown, thoughtRoute } from "src/utils/safe-markdown.js";
 
@@ -461,6 +463,42 @@ export default defineComponent({
       if (el) el.scrollTop = el.scrollHeight;
     }
 
+    // The reader's place in the conversation, by message, kept through
+    // leaving the page and refreshing it (src/utils/places.js). At the bottom
+    // it is the bottom, where what is new appears; otherwise the message at
+    // the top of the view and how far below the top its top edge was.
+    const PLACE_KEY = "conversation";
+    const AT_BOTTOM_PX = 80;
+    let placed = false;
+    let noting = null;
+    function placeNow() {
+      const el = scroller.value;
+      if (!el || !placed) return null;
+      if (el.scrollHeight - el.scrollTop - el.clientHeight < AT_BOTTOM_PX) return { bottom: true };
+      const top = el.getBoundingClientRect().top;
+      const first = [...el.querySelectorAll("[data-message-index]")].find((item) => item.getBoundingClientRect().bottom > top);
+      if (!first) return { bottom: true };
+      return { index: Number(first.dataset.messageIndex), offset: first.getBoundingClientRect().top - top, count: chat.messages.length };
+    }
+    function noteScroll() {
+      clearTimeout(noting);
+      noting = setTimeout(() => {
+        const place = placeNow();
+        if (place) storePlace("chat", PLACE_KEY, place.bottom ? null : place);
+      }, 150);
+    }
+    /** Puts the reader back where they were, or at the bottom. */
+    async function placeReader() {
+      await nextTick();
+      const el = scroller.value;
+      const place = storedPlace("chat", PLACE_KEY);
+      // A conversation since cleared or replaced is not where they were.
+      const item = place && place.count <= chat.messages.length ? el?.querySelector(`[data-message-index="${place.index}"]`) : null;
+      if (el && item) el.scrollTop += item.getBoundingClientRect().top - el.getBoundingClientRect().top - place.offset;
+      else await scrollDown();
+      placed = true;
+    }
+
     // A touch keyboard's Enter adds a line; Send sends. A hardware keyboard's
     // Enter sends and Shift+Enter adds a line.
     const touch = globalThis.matchMedia?.("(pointer: coarse)").matches ?? false;
@@ -498,7 +536,11 @@ export default defineComponent({
     // and the composer stays at the bottom.
     const fill = (offset, height) => ({ height: `${height - offset}px` });
 
-    watch(() => [chat.messages.length, chat.steps.length, chat.running, Boolean(chat.error), chat.proposals.length], scrollDown);
+    watch(
+      // A string, which changes only when one of them does (a new array would every time).
+      () => [chat.messages.length, chat.steps.length, chat.running, Boolean(chat.error), chat.proposals.length].join(),
+      () => placed && scrollDown(),
+    );
     // The answer as it is written: followed only by a reader already at the
     // bottom, so one reading further up keeps their place.
     watch(
@@ -510,11 +552,13 @@ export default defineComponent({
     );
 
     onMounted(() => {
-      if (allowed.value && !chat.loaded && !chat.loading) chat.load().then(scrollDown);
-      else scrollDown();
+      if (allowed.value && !chat.loaded && !chat.loading) chat.load().then(placeReader);
+      else if (chat.loaded) placeReader();
     });
+    onBeforeUnmount(() => clearTimeout(noting));
     watch(allowed, (now) => {
-      if (now && !chat.loaded && !chat.loading) chat.load();
+      // Known only after the page opened (a refresh): place the reader once it loads.
+      if (now && !chat.loaded && !chat.loading) chat.load().then(placeReader);
     });
 
     return {
@@ -541,6 +585,7 @@ export default defineComponent({
       settings,
       draft,
       scroller,
+      noteScroll,
       allowed,
       currentStep,
       unanswered,
