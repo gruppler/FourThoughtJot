@@ -295,7 +295,11 @@ const defaults = {
     if (data.revision !== chat.revision) return error(409, 'Conversation changed in another tab; reload it before saving.')
     // A node with `thinking` also keeps an answer's thinking.
     const extra = (m) => Object.keys(m).filter((key) => key !== 'role' && key !== 'content')
-    const keeps = (m) => !extra(m).length || (has('thinking') && m.role === 'assistant' && extra(m).join() === 'thinking' && typeof m.thinking === 'string')
+    // One with `answer_versions`, the earlier answers to its question.
+    const version = (v) => typeof v?.content === 'string' && Object.keys(v).every((key) => key === 'content' || (key === 'thinking' && typeof v.thinking === 'string'))
+    const keeps = (m) => !extra(m).length || (m.role === 'assistant' && extra(m).every((key) =>
+      (key === 'thinking' && has('thinking') && typeof m.thinking === 'string') ||
+      (key === 'versions' && has('answer_versions') && Array.isArray(m.versions) && m.versions.length > 0 && m.versions.length <= 20 && m.versions.every(version))))
     if (!Array.isArray(data.messages) || data.messages.some((m) => !['user', 'assistant'].includes(m?.role) || typeof m.content !== 'string' || !keeps(m))) {
       return error(400, 'messages must be a list of {role, content}')
     }
@@ -658,7 +662,7 @@ const defaults = {
     const runs = Object.entries(rhizome.state.chatRuns)
       .filter(([, run]) => run.speaker_id === acct.speaker.speaker_id)
       .map(([run_id, run]) => ({ run_id, status: run.status }))
-    const features = ['run_cancel', 'stake_confirmation', 'response_stream', 'thinking', 'conversations'].filter(has)
+    const features = ['run_cancel', 'stake_confirmation', 'response_stream', 'thinking', 'conversations', 'answer_versions'].filter(has)
     return HttpResponse.json({ runs, ...(features.length ? { features } : {}) })
   },
 

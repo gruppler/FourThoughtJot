@@ -114,6 +114,8 @@ export default defineComponent({
     preview: { type: Object, default: null },
     // Still being read by the page (with its thread): drawn as a skeleton, and not unfolded.
     loading: { type: Boolean, default: false },
+    // Shown unfolded from the start, its thought read at once.
+    unfolded: { type: Boolean, default: false },
   },
   emits: ["open"],
   setup(props) {
@@ -121,7 +123,7 @@ export default defineComponent({
     const nameOf = useMentionNames();
     const plain = (text) => mentionText(text ?? "", nameOf);
 
-    const expanded = ref(false);
+    const expanded = ref(props.unfolded);
     const read = ref(undefined);
     const readReason = ref("");
     const known = computed(() => props.entry ?? read.value ?? null);
@@ -138,6 +140,7 @@ export default defineComponent({
         readReason.value = err?.message ?? "";
       }
     }
+    if (props.unfolded) load();
     function toggle() {
       if (props.loading) return;
       expanded.value = !expanded.value;

@@ -97,7 +97,16 @@
             </div>
           </div>
           <!-- eslint-disable-next-line vue/no-v-html -- sanitised by safeMarkdown -->
-          <div v-else-if="message.role === 'assistant'" class="chat-page__markdown jot-selectable" v-html="render(message.content)" @click="follow" />
+          <div v-else-if="message.role === 'assistant'" class="chat-page__markdown jot-selectable" v-html="render(message.content)"
+            @click="follow"
+            @mouseover="peeking.over"
+            @mouseout="peeking.out"
+            @touchstart.passive="peeking.pressStart"
+            @touchend="peeking.pressEnd"
+            @touchmove.passive="peeking.pressCancel"
+            @touchcancel="peeking.pressCancel"
+            @contextmenu="peeking.menu"
+          />
           <div v-else-if="threadPrompt(message.content)" data-test="thread-prompt" class="chat-page__text jot-selectable">
             {{ t("Integrate") }}
             <router-link :to="threadPrompt(message.content)">{{ t("this thread") }}</router-link>.
@@ -119,6 +128,33 @@
           <div v-else class="chat-page__text jot-selectable">{{ message.content }}</div>
         </div>
           <div v-if="!chat.running && editing !== index" data-test="message-actions" class="chat-page__actions row justify-end no-wrap">
+            <template v-if="message.versions?.length > 1">
+              <q-btn
+                data-test="message-version-previous"
+                flat
+                round
+                dense
+                :size="touch ? 'md' : '12px'"
+                :icon="icons.keyboard_arrow_left"
+                :disable="versionOf(message) === 0"
+                :aria-label="t('Earlier answer')"
+                @click="chat.showVersion(index, versionOf(message) - 1)"
+              />
+              <span data-test="message-version" class="chat-page__version text-caption">
+                {{ versionOf(message) + 1 }}/{{ message.versions.length }}
+              </span>
+              <q-btn
+                data-test="message-version-next"
+                flat
+                round
+                dense
+                :size="touch ? 'md' : '12px'"
+                :icon="icons.keyboard_arrow_right"
+                :disable="versionOf(message) === message.versions.length - 1"
+                :aria-label="t('Later answer')"
+                @click="chat.showVersion(index, versionOf(message) + 1)"
+              />
+            </template>
             <q-btn
               v-if="message.role === 'assistant' && chat.messages[index - 1]?.role === 'user'"
               data-test="message-regenerate"
@@ -128,9 +164,55 @@
               :size="touch ? 'md' : '12px'"
               :icon="icons.regenerate"
               :aria-label="t('Answer again')"
-              @click="regenerate(index)"
             >
               <q-tooltip>{{ t("Answer again") }}</q-tooltip>
+              <q-menu data-test="regenerate-menu" anchor="bottom left" self="top left" @hide="regenerateHint = ''">
+                <q-list dense style="min-width: 240px">
+                  <q-item v-close-popup data-test="regenerate-again" clickable @click="regenerate(index)">
+                    <q-item-section avatar><q-icon :name="icons.regenerate" /></q-item-section>
+                    <q-item-section>{{ t("Try again") }}</q-item-section>
+                  </q-item>
+                  <template v-if="!threadPrompt(chat.messages[index - 1].content)">
+                    <q-item
+                      v-for="hint in REGENERATE_HINTS"
+                      :key="hint.key"
+                      v-close-popup
+                      :data-test="`regenerate-${hint.key}`"
+                      clickable
+                      @click="regenerate(index, hint.ask)"
+                    >
+                      <q-item-section avatar><q-icon :name="hint.icon" /></q-item-section>
+                      <q-item-section>{{ t(hint.label) }}</q-item-section>
+                    </q-item>
+                    <q-item>
+                      <q-input
+                        v-model="regenerateHint"
+                        data-test="regenerate-hint"
+                        dense
+                        borderless
+                        class="full-width"
+                        :placeholder="t('Or ask for something else')"
+                        @keydown.enter.prevent="regenerateHint.trim() && regenerate(index, regenerateHint)"
+                      >
+                        <template #append>
+                          <q-btn
+                            v-close-popup
+                            data-test="regenerate-hint-send"
+                            flat
+                            round
+                            dense
+                            size="sm"
+                            :icon="icons.send"
+                            :disable="!regenerateHint.trim()"
+                            :aria-label="t('Answer again')"
+                            @click="regenerate(index, regenerateHint)"
+                          />
+                        </template>
+                      </q-input>
+                    </q-item>
+                  </template>
+                </q-list>
+              </q-menu>
             </q-btn>
             <q-btn
               v-if="message.role === 'user' && !threadPrompt(message.content)"
@@ -158,6 +240,23 @@
               <q-tooltip>{{ message.role === "user" ? t("Delete with its answer") : t("Delete") }}</q-tooltip>
             </q-btn>
           </div>
+        </div>
+
+        <div
+          v-if="peeking.peek.value"
+          data-test="thought-peek"
+          class="chat-page__peek"
+          :style="peeking.peek.value.style"
+          @mouseenter="peeking.stay"
+          @mouseleave="peeking.leave"
+        >
+          <thought-reference
+            :id="peeking.peek.value.id"
+            :key="peeking.peek.value.route"
+            :peer-id="peeking.peek.value.peer"
+            unfolded
+            @open="openRoute(peeking.peek.value.route)"
+          />
         </div>
 
         <div v-if="chat.proposals.length" data-test="proposals" class="chat-page__proposals column q-gutter-y-sm">
@@ -391,7 +490,9 @@ import { useSettingsStore } from "stores/settings";
 import { storePlace, storedPlace } from "src/utils/places.js";
 import { useSessionStore } from "stores/session";
 import { safeMarkdown, thoughtRoute } from "src/utils/safe-markdown.js";
-import { unnumberThoughts } from "src/utils/unnumber-thoughts.js";
+import { linkThoughts } from "src/utils/link-thoughts.js";
+import { useThoughtPeek } from "src/composables/thought-peek.js";
+import { revealBy } from "components/InlineActions.vue";
 
 // Rhizome's "Discuss in chat" prompt, which its chat shows as a link to the thread.
 const THREAD_PROMPT = /^Integrate \[this thread\]\((\/fourthought\?thought=[A-Za-z0-9%_.~-]+(?:&node=[A-Za-z0-9%_.~-]+)?)\)\.$/;
@@ -417,6 +518,13 @@ import { holdUpdate } from "src/services/app-update.js";
  * below the conversation until the speaker stakes or discards each; a node
  * that stakes without asking says so above the input. Needs `access.use_agents`.
  */
+// Ways to ask for an answer again, as Iris is asked them.
+const REGENERATE_HINTS = [
+  { key: "detail", label: "Add details", icon: ICONS.more_detail, ask: "Answer again with more detail." },
+  { key: "concise", label: "More concise", icon: ICONS.more_concise, ask: "Answer again, more concisely." },
+  { key: "simpler", label: "In simpler words", icon: ICONS.simpler, ask: "Answer again in simpler words." },
+];
+
 export default defineComponent({
   name: "ChatPage",
   components: { StakeProposal, ChatReferences, ThoughtReference },
@@ -537,12 +645,16 @@ export default defineComponent({
     });
 
     // Iris sometimes names a thought by a number the reader never sees.
-    const render = (text) => safeMarkdown(unnumberThoughts(text));
+    const render = (text) => safeMarkdown(linkThoughts(text));
 
+    // A thought Iris links shows beside its link while pointed at or pressed.
+    const peeking = useThoughtPeek();
     function follow(event) {
       const link = event.target.closest?.("a[data-route]");
       if (!link) return;
       event.preventDefault();
+      if (peeking.swallowClick(event)) return;
+      peeking.hide();
       router.push(link.getAttribute("data-route"));
     }
 
@@ -558,17 +670,34 @@ export default defineComponent({
       editDraft.value = text;
       editReferences.value = references.map(({ id, peer_id, type, thought }) => ({ id, peer_id, type, thought }));
       editFinding.value = false;
+      nextTick(revealEdit);
     }
+    // The form being edited shows whole between the chat's bars and above a
+    // phone's keyboard, as a reply form does in a thread.
+    function revealEdit() {
+      if (editing.value === null) return;
+      const by = revealBy(document.querySelector('[data-test="message-edit"]'));
+      if (by) globalThis.scrollBy?.({ top: by, behavior: "smooth" });
+    }
+    globalThis.visualViewport?.addEventListener("resize", revealEdit);
+    onBeforeUnmount(() => globalThis.visualViewport?.removeEventListener("resize", revealEdit));
+    // Opening or closing the thoughts to attach changes its height.
+    watch(editFinding, () => setTimeout(revealEdit, 300));
     async function saveEdit(index) {
       const text = editDraft.value.trim();
       if (!text) return;
       editing.value = null;
       if (await chat.edit(index, text, editReferences.value)) scrollDown();
     }
-    function regenerate(index) {
-      chat.regenerate(index);
+    // Asking for an answer again, and how it should differ (said to the model).
+    const regenerateHint = ref("");
+    function regenerate(index, hint = "") {
+      regenerateHint.value = "";
+      chat.regenerate(index, hint);
       scrollDown();
     }
+    // Which of an answer's versions is shown.
+    const versionOf = (message) => Math.max(0, message.versions?.findIndex((v) => v.content === message.content) ?? 0);
     // A deletion can be undone for a while, then the offer goes.
     const UNDO_MS = 10000;
     let undoTimer = null;
@@ -697,7 +826,14 @@ export default defineComponent({
       commandList,
       commandIndex,
       commandHelp,
-      openRoute: (route) => router.push(route),
+      regenerateHint,
+      versionOf,
+      REGENERATE_HINTS,
+      openRoute: (route) => {
+        peeking.hide();
+        router.push(route);
+      },
+      peeking,
       toggleCommands,
       menuOpen,
       commandsEl,
@@ -852,6 +988,22 @@ export default defineComponent({
   color: var(--chat-ink);
   font-size: inherit;
   line-height: 1.5;
+}
+.chat-page__version {
+  min-width: 2.5em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+/* A linked thought, shown over the conversation by its link. */
+.chat-page__peek {
+  position: fixed;
+  z-index: 3000;
+  background: var(--jot-surface);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+}
+.chat-page__markdown :deep(a[data-route]) {
+  -webkit-touch-callout: none;
 }
 .chat-page__undo {
   background: var(--jot-surface-tint);

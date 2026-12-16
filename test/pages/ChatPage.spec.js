@@ -8,6 +8,7 @@ import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../helpers/app.js
 import { useSessionStore } from 'src/stores/session.js'
 import ChatPage from 'src/pages/ChatPage.vue'
 import { useChatStore } from 'src/stores/chat.js'
+import { LEAVE_MS, PRESS_MS } from 'src/composables/thought-peek.js'
 
 installQuasarPlugin()
 
@@ -76,6 +77,8 @@ describe('ChatPage', () => {
       rhizome.state.chatAnswer = (prompt) => `Again: ${prompt}`
       const { wrapper } = await mountChat()
       await actionsOf(wrapper, 1).find('[data-test="message-regenerate"]').trigger('click')
+      await vi.waitFor(() => expect(document.querySelector('[data-test="regenerate-again"]')).not.toBeNull())
+      document.querySelector('[data-test="regenerate-again"]').click()
       await vi.waitFor(() => expect(rhizome.state.chats['spk-alice'].messages).toEqual([{ role: 'user', content: 'One' }, { role: 'assistant', content: 'Again: One' }]))
       await flushPromises()
       expect(wrapper.findAll('[data-message-index]')).toHaveLength(2)
@@ -120,6 +123,25 @@ describe('ChatPage', () => {
       await find(wrapper, 'message-edit-send').trigger('click')
       await vi.waitFor(() => expect(rhizome.state.chats['spk-alice'].messages[0].content).toBe(
         `One\n\nThoughts I'm referring to:\n- [#${flood.id}](/fourthought?thought=${flood.id}) (question): "Will it flood the town?"`))
+    })
+
+    it('answers again as chosen from a menu, and pages through the answers', async () => {
+      rhizome.state.features = ['answer_versions']
+      rhizome.state.chats['spk-alice'] = { revision: 1, messages: said('One') }
+      const { wrapper } = await mountChat()
+      await actionsOf(wrapper, 1).find('[data-test="message-regenerate"]').trigger('click')
+      await flushPromises()
+      await vi.waitFor(() => expect(document.querySelector('[data-test="regenerate-concise"]')).not.toBeNull())
+      document.querySelector('[data-test="regenerate-concise"]').click()
+      await vi.waitFor(() => expect(rhizome.state.chats['spk-alice'].messages[1].versions).toHaveLength(2))
+      expect(Object.values(rhizome.state.chatRuns)[0].prompt).toBe('One\n\n(Answer again, more concisely.)')
+      await flushPromises()
+      expect(find(wrapper, 'message-version').text()).toBe('2/2')
+      expect(find(wrapper, 'message-version-next').attributes('disabled')).toBeDefined()
+      await find(wrapper, 'message-version-previous').trigger('click')
+      await flushPromises()
+      expect(find(wrapper, 'message-version').text()).toBe('1/2')
+      expect(wrapper.find('[data-message-index="1"] .chat-page__markdown').text()).toBe('You said: One')
     })
 
     it('deletes a message with its answer, and undoes it', async () => {
@@ -247,6 +269,60 @@ describe('ChatPage', () => {
       expect(reference.find('[data-test="reference-meta"]').exists()).toBe(true)
       expect(router.currentRoute.value.path).toBe('/chat')
       await reference.find('[data-test="reference-open"]').trigger('click')
+      await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/t/2'))
+    })
+
+    it('shows a thought Iris links by number while the pointer rests on it, and opens it', async () => {
+      rhizome.state.chats['spk-alice'] = { revision: 1, messages: [{ role: 'user', content: 'Why?' }, { role: 'assistant', content: 'Because of #2.' }] }
+      const { router, wrapper } = await mountChat()
+      const link = wrapper.find('.chat-page__markdown a[data-route]')
+      expect(link.text()).toBe('#2')
+      await link.trigger('mouseover')
+      await flushPromises()
+      const peek = () => wrapper.find('[data-test="thought-peek"]')
+      expect(peek().find('[data-test="reference"]').attributes('aria-expanded')).toBe('true')
+      await vi.waitFor(() => expect(peek().find('[data-test="reference-meta"]').exists()).toBe(true))
+      expect(peek().find('[data-test="chat-reference-remove"]').exists()).toBe(false)
+      // Crossing onto it keeps it.
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      await link.trigger('mouseout')
+      await peek().trigger('mouseenter')
+      await vi.advanceTimersByTimeAsync(LEAVE_MS + 50)
+      expect(peek().exists()).toBe(true)
+      await peek().trigger('mouseleave')
+      await vi.advanceTimersByTimeAsync(LEAVE_MS + 50)
+      vi.useRealTimers()
+      expect(peek().exists()).toBe(false)
+      await link.trigger('mouseover')
+      await peek().find('[data-test="reference-open"]').trigger('click')
+      await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/t/2'))
+    })
+
+    it('shows a linked thought while a finger presses the link, without following it', async () => {
+      rhizome.state.chats['spk-alice'] = { revision: 1, messages: [{ role: 'user', content: 'Why?' }, { role: 'assistant', content: 'Because of #2.' }] }
+      const { router, wrapper } = await mountChat()
+      const link = wrapper.find('.chat-page__markdown a[data-route]')
+      const peek = () => wrapper.find('[data-test="thought-peek"]')
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      await link.trigger('touchstart')
+      await vi.advanceTimersByTimeAsync(PRESS_MS - 100)
+      expect(peek().exists()).toBe(false)
+      await vi.advanceTimersByTimeAsync(150)
+      expect(peek().exists()).toBe(true)
+      // The mouse events a touch makes do not hold it open.
+      await link.trigger('mouseover')
+      await link.trigger('touchend')
+      expect(peek().exists()).toBe(false)
+      await link.trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.path).toBe('/chat')
+      // A tap still follows the link.
+      await link.trigger('touchstart')
+      await vi.advanceTimersByTimeAsync(100)
+      await link.trigger('touchend')
+      vi.useRealTimers()
+      expect(peek().exists()).toBe(false)
+      await link.trigger('click')
       await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/t/2'))
     })
 

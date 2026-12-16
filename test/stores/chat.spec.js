@@ -338,10 +338,59 @@ describe('retry, edit and delete', () => {
     expect(await chat.regenerate(1)).toBe(true)
     await vi.waitFor(() => expect(chat.running).toBe(false))
     expect(runs[0]).toMatchObject({ prompt: 'One', agent_kwargs: { history: [] } })
+    // A node without `answer_versions` keeps only the new one.
     expect(chat.messages).toEqual([{ role: 'user', content: 'One' }, { role: 'assistant', content: 'Again: One' }])
     expect(rhizome.state.chats['spk-alice'].messages).toEqual(chat.messages)
     // Only an answer that follows a question.
     expect(await chat.regenerate(0)).toBe(false)
+  })
+
+  it('keeps every answer to a question, and shows any of them in its place', async () => {
+    rhizome.state.features = ['answer_versions', 'thinking']
+    const chat = await talked('One')
+    chat.messages[1].thinking = 'Hm.'
+    rhizome.state.chatAnswer = (prompt) => `Again: ${prompt}`
+    await chat.regenerate(1)
+    await vi.waitFor(() => expect(chat.running).toBe(false))
+    rhizome.state.chatAnswer = (prompt) => `Third: ${prompt}`
+    await chat.regenerate(1)
+    await vi.waitFor(() => expect(chat.running).toBe(false))
+    expect(chat.messages[1].versions.map((v) => v.content)).toEqual(['You said: One', 'Again: One', 'Third: One'])
+    expect(chat.messages[1].versions[0].thinking).toBe('Hm.')
+    expect(await chat.showVersion(1, 0)).toBe(true)
+    expect(chat.messages[1]).toMatchObject({ content: 'You said: One', thinking: 'Hm.' })
+    expect(chat.messages[1].versions).toHaveLength(3)
+    await chat.showVersion(1, 2)
+    expect(chat.messages[1].content).toBe('Third: One')
+    expect(chat.messages[1].thinking).toBeUndefined()
+    expect(rhizome.state.chats['spk-alice'].messages).toEqual(chat.messages)
+    // The model reads only what was said.
+    const runs = requestsTo('POST', '/api/chat/run')
+    await chat.send('Two')
+    await vi.waitFor(() => expect(chat.running).toBe(false))
+    expect(runs[0].agent_kwargs.history).toEqual([{ role: 'user', content: 'One' }, { role: 'assistant', content: 'Third: One' }])
+  })
+
+  it('asks for a different answer with a hint the conversation does not keep', async () => {
+    const chat = await talked('One')
+    const runs = requestsTo('POST', '/api/chat/run')
+    await chat.regenerate(1, 'Answer again, more concisely.')
+    await vi.waitFor(() => expect(chat.running).toBe(false))
+    expect(runs[0].prompt).toBe('One\n\n(Answer again, more concisely.)')
+    expect(chat.messages[0]).toEqual({ role: 'user', content: 'One' })
+  })
+
+  it('puts the answer back when answering again fails', async () => {
+    rhizome.state.features = ['answer_versions']
+    const chat = await talked('One')
+    rhizome.state.chatAnswer = null
+    await chat.regenerate(1)
+    await vi.waitFor(() => expect(Object.keys(rhizome.state.chatRuns)).toHaveLength(1))
+    Object.values(rhizome.state.chatRuns)[0].status = 'failed'
+    await vi.waitFor(() => expect(chat.running).toBe(false))
+    expect(chat.error).toBeTruthy()
+    expect(chat.messages).toEqual(said('One'))
+    expect(rhizome.state.chats['spk-alice'].messages).toEqual(said('One'))
   })
 
   it('asks the node to prepare a thread again when retrying its integration', async () => {

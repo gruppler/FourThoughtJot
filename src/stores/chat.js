@@ -18,6 +18,8 @@ export function threadRequest (content) {
   return { id, peerId: match[2] ? decodeURIComponent(match[2]) : null }
 }
 
+// The most answers kept for one question.
+export const MAX_VERSIONS = 20
 const POLL_MS = 1000
 
 const failure = (err) => ({ kind: err?.kind ?? 'server', status: err?.status ?? 0, message: err?.message ?? String(err) })
@@ -150,7 +152,7 @@ export const useChatStore = defineStore('chat', () => {
 
   // The run last started, so Stop can cancel it on the node.
   let runId = null
-  // The node's chat features (`run_cancel`, `stake_confirmation`), from `/api/chat/runs`; asked once.
+  // The node's chat features (`run_cancel`, `stake_confirmation`, `answer_versions`), from `/api/chat/runs`; asked once.
   let features = null
   const chatFeatures = () => {
     features ??= useRhizome().chatRuns().then(
@@ -274,7 +276,13 @@ export const useChatStore = defineStore('chat', () => {
     })
   }
 
-  async function run (prompt, history, preparationToken) {
+  /**
+   * Runs `prompt` after `history`, saving the answer after them. With
+   * `ask`, the model is asked that instead of `prompt` (which is still what
+   * is saved); `versions` are the earlier answers to keep with the new one
+   * (see `regenerate`); `restore`, an answer to put back if none comes.
+   */
+  async function run (prompt, history, preparationToken, { ask, versions, restore } = {}) {
     const started = epoch
     const valid = () => started === epoch
     running.value = true
@@ -288,7 +296,7 @@ export const useChatStore = defineStore('chat', () => {
       if (thinks.value === null) thinks.value = (await chatFeatures()).has('thinking')
       if (!valid()) return
       const { run_id: id } = await useRhizome().chatRun({
-        prompt,
+        prompt: ask ?? prompt,
         // The model reads what was said, not how it was thought.
         history: history.map(({ role, content }) => ({ role, content })),
         preparation_token: preparationToken,
@@ -300,11 +308,16 @@ export const useChatStore = defineStore('chat', () => {
       // The run's proposals, also where its events did not arrive (polling).
       if (valid()) loadProposals()
       if (!valid() || answer === null) return
-      const reply = { role: 'assistant', content: answer, ...(thinks.value && thinking.value ? { thinking: thinking.value } : {}) }
-      await save([...history, { role: 'user', content: prompt }, reply], id)
+      const said = { content: answer, ...(thinks.value && thinking.value ? { thinking: thinking.value } : {}) }
+      const reply = { role: 'assistant', ...said, ...(versions ? { versions: [...versions, said].slice(-MAX_VERSIONS) } : {}) }
+      if (await save([...history, { role: 'user', content: prompt }, reply], id)) restore = null
     } catch (err) {
       if (valid()) fail(err)
     } finally {
+      // No new answer (stopped, or failed): the one it was to replace stays.
+      if (valid() && restore && messages.value.length === history.length + 1) {
+        await save([...history, { role: 'user', content: prompt }, restore])
+      }
       if (valid()) {
         running.value = false
         streaming.value = ''
@@ -350,7 +363,7 @@ export const useChatStore = defineStore('chat', () => {
    * message, and the run carries the one-use preparation token. Resolves
    * whether the run started; a failure is left in `error`.
    */
-  async function discuss (id, peerId = null) {
+  async function discuss (id, peerId = null, again = {}) {
     if (running.value) return false
     if (!loaded.value) await load()
     if (!loaded.value) return false
@@ -376,7 +389,7 @@ export const useChatStore = defineStore('chat', () => {
       running.value = false
       return false
     }
-    run(prepared.prompt, history, prepared.preparation_token)
+    run(prepared.prompt, history, prepared.preparation_token, { versions: again.versions, restore: again.restore })
     return true
   }
 
@@ -385,7 +398,7 @@ export const useChatStore = defineStore('chat', () => {
    * after it. A thread integration is prepared by the node again. Resolves
    * whether the run started.
    */
-  async function resend (index, prompt) {
+  async function resend (index, prompt, again = {}) {
     const history = messages.value.slice(0, index)
     removed.value = null
     const thread = threadRequest(prompt)
@@ -393,17 +406,45 @@ export const useChatStore = defineStore('chat', () => {
     const saved = await save(thread ? history : [...history, { role: 'user', content: prompt }])
     running.value = false
     if (!saved) return false
-    if (thread) return discuss(thread.id, thread.peerId)
+    if (thread) return discuss(thread.id, thread.peerId, again)
     running.value = true
-    run(prompt, history)
+    run(prompt, history, undefined, again)
     return true
   }
 
-  /** Answers the question before answer `index` again, in place of that answer and what follows. */
-  async function regenerate (index) {
+  // The answers to one question are its `versions` (`{ content, thinking? }`), the shown one among them.
+  const versionsOf = (message) =>
+    message.versions?.length ? message.versions : [{ content: message.content, ...(message.thinking ? { thinking: message.thinking } : {}) }]
+
+  /**
+   * Answers the question before answer `index` again, in place of that
+   * answer and what follows; the earlier answers stay with the new one
+   * (`showVersion`). With `hint` (as "more concisely"), the model is asked
+   * for that too; a thread's integration is only answered again.
+   */
+  async function regenerate (index, hint = '') {
     const question = messages.value[index - 1]
-    if (running.value || messages.value[index]?.role !== 'assistant' || question?.role !== 'user') return false
-    return resend(index - 1, question.content)
+    const answer = messages.value[index]
+    if (running.value || answer?.role !== 'assistant' || question?.role !== 'user') return false
+    const asked = String(hint ?? '').trim()
+    // A node that keeps them (`answer_versions`) keeps the earlier answers too.
+    const keeps = (await chatFeatures()).has('answer_versions')
+    if (running.value) return false
+    return resend(index - 1, question.content, {
+      ...(keeps ? { versions: versionsOf(answer) } : {}),
+      restore: answer,
+      ...(asked && !threadRequest(question.content) ? { ask: `${question.content}\n\n(${asked})` } : {}),
+    })
+  }
+
+  /** Shows answer `index`'s version `version` in its place; the conversation goes on from it. */
+  async function showVersion (index, version) {
+    const answer = messages.value[index]
+    const chosen = answer?.versions?.[version]
+    if (running.value || !chosen) return false
+    const { thinking: _thinking, ...rest } = answer
+    const shown = { ...rest, content: chosen.content, ...(chosen.thinking ? { thinking: chosen.thinking } : {}) }
+    return save(messages.value.map((m, i) => (i === index ? shown : m)))
   }
 
   /**
@@ -509,6 +550,6 @@ export const useChatStore = defineStore('chat', () => {
     messages, revision, loaded, loading, running, steps, streaming, thinking, thinks, keepsChats, error, attached, attach, detach,
     proposals, confirmsStakes, deciding, proposalErrors,
     load, send, discuss, retry, stop, clear, reset, loadProposals, stakeProposal, discardProposal,
-    removed, regenerate, edit, remove, undoRemove
+    removed, regenerate, showVersion, edit, remove, undoRemove
   }
 })

@@ -32,8 +32,9 @@ const bottomOf = (selector) => document.querySelector(selector)?.getBoundingClie
 
 /**
  * How far to scroll the page so all of `el` shows between what covers the
- * top (the app header and the feed's or thread's sticky bar) and what covers the
- * bottom (the footer nav or a phone keyboard, whichever is higher). The
+ * top (the app header and the feed's, thread's or chat's sticky bar) and what
+ * covers the bottom (the footer nav, the chat's message box or a phone
+ * keyboard, whichever is highest). The
  * feed hides its compose button while a form is open. Only as
  * far as needed; a form taller than the room keeps its top in view.
  */
@@ -43,8 +44,9 @@ export function revealBy(el) {
   const viewport = globalThis.visualViewport;
   const keyboardTop = viewport ? viewport.offsetTop + viewport.height : globalThis.innerHeight;
   const footerTop = document.querySelector(".q-footer")?.getBoundingClientRect().top ?? globalThis.innerHeight;
-  const bottom = Math.min(keyboardTop, footerTop) - GAP;
-  const top = Math.max(bottomOf(".q-header"), bottomOf('[data-test="filters-bar"]'), bottomOf('[data-test="thread-bar"]')) + GAP;
+  const composerTop = document.querySelector(".chat-page__bottom")?.getBoundingClientRect().top ?? Infinity;
+  const bottom = Math.min(keyboardTop, footerTop, composerTop) - GAP;
+  const top = Math.max(bottomOf(".q-header"), bottomOf('[data-test="filters-bar"]'), bottomOf('[data-test="thread-bar"]'), bottomOf(".chat-page__header")) + GAP;
   if (rect.top < top) return rect.top - top;
   if (rect.bottom > bottom) return Math.min(rect.bottom - bottom, rect.top - top);
   return 0;
