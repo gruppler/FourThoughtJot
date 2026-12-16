@@ -102,6 +102,9 @@ export function latestVoters (parent, rows) {
 export const useThreadStore = defineStore('thread', () => {
   const rootId = ref(null)
   const focusId = ref(null)
+  // The thought the page asked for: the focus, unless it is a vote, whose
+  // thought is focused instead (votes are not shown as thoughts).
+  const askedId = ref(null)
   const peerId = ref(null)
   const loading = ref(false)
   const nodes = ref({})
@@ -279,12 +282,14 @@ export const useThreadStore = defineStore('thread', () => {
     const started = ++generation
     const valid = () => started === generation
     const nextPeer = peer_id || null
+    const previous = askedId.value
+    askedId.value = id
     if (within && nextPeer === peerId.value && !loading.value && !error.value && nodes.value[key(id)]) {
       focusId.value = nodes.value[key(id)].id
       if (!votes.value[key(id)]) await fetchVotes(focusId.value, nextPeer, valid)
       return
     }
-    if (key(id) !== key(focusId.value) || nextPeer !== peerId.value) clearThread()
+    if (key(id) !== key(previous) || nextPeer !== peerId.value) clearThread()
     referencesFrom(nextPeer)
     peerId.value = nextPeer
     loading.value = true
@@ -299,9 +304,11 @@ export const useThreadStore = defineStore('thread', () => {
       const summaries = useVoteSummariesStore()
       for (const node of Object.values(nodes.value)) if (node.votes) summaries.put(node, node.votes)
       rootId.value = data.root.id
-      focusId.value = data.focus_id
+      const focus = nodes.value[key(data.focus_id)] ? data.focus_id : await votedOn(data.focus_id, nextPeer)
+      if (!valid()) return
+      focusId.value = focus
       loading.value = false
-      await Promise.all([fetchVotes(data.focus_id, nextPeer, valid), fetchReferences(data.nodes, valid)])
+      await Promise.all([fetchVotes(focus, nextPeer, valid), fetchReferences(data.nodes, valid)])
     } catch (err) {
       if (!valid()) return
       nodes.value = {}
@@ -309,6 +316,17 @@ export const useThreadStore = defineStore('thread', () => {
       else fail(err)
     } finally {
       if (valid()) loading.value = false
+    }
+  }
+
+  // The thought of the thread that vote `id` is on, or `id` when it is not a vote on one shown.
+  async function votedOn (id, peer) {
+    try {
+      const { entry } = await useRhizome().reference(id, peer ?? undefined)
+      const on = entry?.assessment_of ?? entry?.reply_to
+      return on != null && nodes.value[key(on)] ? nodes.value[key(on)].id : id
+    } catch {
+      return id
     }
   }
 
@@ -411,5 +429,5 @@ export const useThreadStore = defineStore('thread', () => {
     error.value = null
   }
 
-  return { rootId, focusId, peerId, loading, nodes, tree, votes, voters, known, references, error, entryOf, remember, open, loadVotes, insert, castVote, reset }
+  return { rootId, focusId, askedId, peerId, loading, nodes, tree, votes, voters, known, references, error, entryOf, remember, open, loadVotes, insert, castVote, reset }
 })

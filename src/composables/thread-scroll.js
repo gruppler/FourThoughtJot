@@ -25,14 +25,24 @@ export function saveThreadPlace (from) {
 /** Forgets every thread's place (a session ending). */
 export function forgetThreadPlaces () {
   places.clear()
+  returnedTo = null
 }
 
 export const isThreadPath = (path) => path.startsWith('/t/')
 
+// The thread route last come back to (Back or Forward), which keeps its own place.
+let returnedTo = null
+/** Whether `location` was come back to, rather than opened: asked once. */
+export function cameBack (location) {
+  const back = returnedTo === keyOf(location)
+  returnedTo = null
+  return back
+}
+
 // Settles once the thread of `to` is shown (or has failed), or after the wait.
 function shown (to) {
   const thread = useThreadStore()
-  const ready = () => !thread.loading && (thread.error || String(thread.focusId) === String(to.params.id))
+  const ready = () => !thread.loading && (thread.error || (thread.focusId !== null && String(thread.askedId) === String(to.params.id)))
   if (ready()) return Promise.resolve()
   return new Promise((resolve) => {
     let stop = () => {}
@@ -52,6 +62,7 @@ function shown (to) {
  * browser's saved position. Without a saved place, the top.
  */
 export async function threadReturn (to, savedPosition) {
+  returnedTo = keyOf(to)
   const place = places.get(keyOf(to)) ?? storedPlace('thread', keyOf(to))
   if (!place) return savedPosition ?? { left: 0, top: 0 }
   await shown(to)

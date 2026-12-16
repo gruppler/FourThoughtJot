@@ -94,17 +94,17 @@
 </template>
 
 <script>
-import { computed, defineComponent, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useIrisName } from "src/composables/iris-name.js";
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from "vue-router";
-import { saveThreadPlace } from "src/composables/thread-scroll.js";
+import { cameBack, saveThreadPlace } from "src/composables/thread-scroll.js";
 import { useThreadStore } from "stores/thread";
 import { useComposerStore } from "stores/composer";
 import { useFeedStore } from "stores/feed";
 import ThreadTree from "components/ThreadTree.vue";
 import ThoughtCardSkeleton from "components/ThoughtCardSkeleton.vue";
-import InlineActions from "components/InlineActions.vue";
+import InlineActions, { revealBy } from "components/InlineActions.vue";
 import ExportButton from "components/ExportButton.vue";
 import { csvName } from "src/utils/export-csv.js";
 import { useInlineActions } from "src/composables/inline-actions.js";
@@ -205,9 +205,22 @@ export default defineComponent({
       closeAll();
       queuedReplies.value = [];
       await thread.open(id, location.query.peer || null, { within });
-      if (location.query.vote === "1" && route.params.id === id && thread.focusId !== null) {
+      if (route.params.id !== id) return;
+      if (location.query.vote === "1" && thread.focusId !== null) {
         openVote(thread.focusId);
       }
+      // Opened (not come back to): the thought asked for shows, if it does not already.
+      await nextTick();
+      requestAnimationFrame(() => {
+        if (route.params.id !== id || cameBack(location)) return;
+        revealFocus();
+      });
+    }
+    function revealFocus() {
+      if (thread.focusId === null) return;
+      const el = document.querySelector(`[data-node-id="${CSS.escape(String(thread.focusId))}"]`);
+      const by = revealBy(el);
+      if (by) globalThis.scrollBy?.({ top: by, behavior: "smooth" });
     }
 
     // Loads on mount and when the page is reused for another id or peer, never for a route it leaves.

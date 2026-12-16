@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useThreadStore } from 'src/stores/thread.js'
-import { RESTORE_WAIT_MS, forgetThreadPlaces, saveThreadPlace, threadReturn } from 'src/composables/thread-scroll.js'
+import { RESTORE_WAIT_MS, cameBack, forgetThreadPlaces, saveThreadPlace, threadReturn } from 'src/composables/thread-scroll.js'
 import { feedScrollBehavior } from 'src/composables/feed-scroll.js'
 
 const at = (id) => ({ path: `/t/${id}`, fullPath: `/t/${id}`, params: { id: String(id) }, query: {} })
@@ -35,10 +35,21 @@ describe('thread places', () => {
     vi.stubGlobal('scrollY', 0)
     const returning = threadReturn(at(1), { left: 0, top: 330 })
     layout(['1', '2', '3', '4'], 160)
+    thread.askedId = '1'
     thread.focusId = 1
     thread.loading = false
     // Node 4 now starts at 460: 460 - 50 - 20.
     expect(await returning).toEqual({ left: 0, top: 390 })
+  })
+
+  it('tells the page a thread was come back to, once, so it keeps that place', async () => {
+    vi.stubGlobal('scrollY', 0)
+    expect(cameBack(at(1))).toBe(false)
+    await threadReturn(at(1), { left: 0, top: 0 })
+    expect(cameBack(at(2))).toBe(false)
+    await threadReturn(at(1), { left: 0, top: 0 })
+    expect(cameBack(at(1))).toBe(true)
+    expect(cameBack(at(1))).toBe(false)
   })
 
   it('goes where the browser kept it when the thread never shows or lost its thoughts', async () => {

@@ -623,7 +623,13 @@ const defaults = {
         if (!ids.has(e.id) && ids.has(e.reply_to)) { ids.add(e.id); grew = true }
       }
     }
-    let nodes = rhizome.state.entries.filter((e) => ids.has(e.id))
+    // Like Rhizome, votes are left out: they count on the thought, and are no thoughts of the thread.
+    const isVote = (e) => {
+      const parent = e.reply_to === null ? null : findEntry(e.reply_to)
+      if (!parent) return false
+      return e.assessment_of != null ? String(e.assessment_of) === String(parent.id) : e.thought === parent.thought && e.type === parent.type
+    }
+    let nodes = rhizome.state.entries.filter((e) => ids.has(e.id) && !isVote(e))
     if (p.get('include_origin') === '1') nodes = nodes.map(withOrigin)
     if (p.get('include_votes') === '1' && has('thread_votes')) nodes = nodes.map((n) => ({ ...n, votes: voteSummary(n) }))
     return HttpResponse.json({ root: nodes.find((n) => n.id === root.id), focus_id: focus.id, nodes })

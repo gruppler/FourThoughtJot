@@ -82,6 +82,7 @@ describe('places', () => {
     vi.stubGlobal('scrollY', 0)
     lay(100)
     const { useThreadStore } = await import('src/stores/thread.js')
+    useThreadStore().askedId = '1'
     useThreadStore().focusId = 1
     expect(await threadReturn(at, { left: 0, top: 0 })).toEqual({ left: 0, top: 330 })
   })

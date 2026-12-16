@@ -673,6 +673,21 @@ describe('useThreadStore', () => {
     expect(thread.references['3'].entry).toMatchObject({ id: 3 })
   })
 
+  it('focuses the thought a vote is on when the vote is asked for', async () => {
+    const reply = rhizome.state.entries.find((e) => String(e.id) === '2')
+    rhizome.state.entries.push({ ...reply, id: 9, thought: 'A vote.', reply_to: 2, assessment_of: 2, speaker_id: 'spk-bob', timestamp: '2026-12-02T10:00:00Z' })
+    const thread = await signedIn()
+    await thread.open('9')
+    expect(Object.keys(thread.nodes)).toEqual(['1', '2'])
+    expect(thread.focusId).toBe(2)
+    expect(thread.askedId).toBe('9')
+    // Opening it again keeps what is shown.
+    const opening = thread.open('9')
+    expect(Object.keys(thread.nodes)).toEqual(['1', '2'])
+    await opening
+    expect(thread.focusId).toBe(2)
+  })
+
   it('keeps the thread shown when it is opened again', async () => {
     const thread = await signedIn()
     await thread.open('1')
