@@ -89,7 +89,7 @@ import ICONS from "src/icons.js";
 
 /**
  * The signed-in app shell: a header with the outbox badge and the account
- * menu, and Feed / Chat / Settings navigation as bottom tabs on narrow screens or a
+ * menu, and Feed / Ask Iris / Settings navigation as bottom tabs on narrow screens or a
  * mini side rail above `$q.screen.gt.xs` (600px). The feed's own button composes.
  */
 export default defineComponent({
@@ -104,7 +104,7 @@ export default defineComponent({
     const wide = computed(() => $q.screen.gt.xs);
     const nav = computed(() => [
       { to: "/", icon: ICONS.feed, label: t("Feed") },
-      { to: "/chat", icon: ICONS.chat, label: t("Chat") },
+      { to: "/chat", icon: ICONS.chat, label: t("Ask Iris") },
       { to: "/settings", icon: ICONS.settings, label: t("Settings") },
     ]);
 

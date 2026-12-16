@@ -10,12 +10,12 @@
           outline
           color="grey-7"
           :icon="icons.chat"
-          :aria-label="t('Discuss in chat')"
+          :aria-label="t('Discuss with Iris')"
           :loading="discussing"
           :disable="!hasNodes || chat.running"
           @click="discuss"
         >
-          <q-tooltip>{{ t("Discuss in chat") }}: {{ t("Bring this thread into your current conversation") }}</q-tooltip>
+          <q-tooltip>{{ t("Discuss with Iris") }}: {{ t("Bring this thread into your current conversation") }}</q-tooltip>
         </q-btn>
         <export-button
           v-if="hasNodes"

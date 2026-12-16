@@ -77,7 +77,7 @@ describe('AppLayout', () => {
     const tabs = footer.findAllComponents(QRouteTab)
     expect(tabs.map((tab) => [tab.props('to'), tab.text()])).toEqual([
       ['/', 'Feed'],
-      ['/chat', 'Chat'],
+      ['/chat', 'Ask Iris'],
       ['/settings', 'Settings']
     ])
     await tabs[2].trigger('click')
@@ -91,7 +91,7 @@ describe('AppLayout', () => {
     const drawer = wrapper.findComponent(QDrawer)
     expect(drawer.props('mini')).toBe(true)
     const items = drawer.findAll('[data-test="rail-item"]')
-    expect(items.map((item) => item.text())).toEqual(['Feed', 'Chat', 'Settings'])
+    expect(items.map((item) => item.text())).toEqual(['Feed', 'Ask Iris', 'Settings'])
     await items[2].trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/settings')
@@ -107,7 +107,7 @@ describe('AppLayout', () => {
   it('names each rail item in a tooltip', async () => {
     const { wrapper } = await mountLayout({ wide: true })
     wrapper.findComponent(QDrawer).findAllComponents(QTooltip)[1].vm.show()
-    await vi.waitFor(() => expect(document.body.querySelector('.q-tooltip')?.textContent).toBe('Chat'))
+    await vi.waitFor(() => expect(document.body.querySelector('.q-tooltip')?.textContent).toBe('Ask Iris'))
   })
 
   it('follows a change of screen width', async () => {

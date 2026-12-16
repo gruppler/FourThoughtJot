@@ -47,7 +47,7 @@ const findAll = (wrapper, name) => wrapper.findAll(`[data-test="${name}"]`)
 describe('ChatPage', () => {
   it('explains when chat is not enabled for the account', async () => {
     const { wrapper } = await mountChat('reader')
-    expect(find(wrapper, 'not-allowed').text()).toBe('Chat is not enabled for this account')
+    expect(find(wrapper, 'not-allowed').text()).toBe('Iris is not enabled for this account')
     expect(find(wrapper, 'composer').exists()).toBe(false)
   })
 

@@ -11,7 +11,8 @@ export default {
   arrow_drop_down: "mdi-menu-down",
   arrow_left: "mdi-chevron-left",
   cancel: "mdi-close-circle",
-  chat: "mdi-forum-outline",
+  // Iris, the AI: sparkles rather than speech bubbles, which read as people.
+  chat: "mdi-creation-outline",
   category: "mdi-shape",
   check: "mdi-check-circle",
   close: "mdi-close",

@@ -39,7 +39,7 @@ test('Reference cites a feed thought in the compose dialog', async ({ page }) =>
   await expect(dialog).toContainText(text)
 })
 
-test('Discuss in chat brings the thread into the conversation', async ({ page }) => {
+test('Discuss with Iris brings the thread into the conversation', async ({ page }) => {
   // The member's conversation, so the chat spec's admin conversation is left alone.
   await login(page)
   const text = unique('E2E discussed')

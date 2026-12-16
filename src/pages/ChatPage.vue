@@ -1,7 +1,7 @@
 <template>
   <q-page class="chat-page column no-wrap" :style-fn="fill">
     <div class="chat-page__header row items-center no-wrap q-px-md">
-      <div class="col text-h6">{{ t("Chat") }}</div>
+      <div class="col text-h6">{{ t("Ask Iris") }}</div>
       <q-btn
         v-if="allowed && chat.messages.length"
         data-test="clear"
@@ -27,7 +27,7 @@
     </q-dialog>
 
     <div v-if="!allowed" data-test="not-allowed" class="q-pa-md text-grey">
-      {{ t("Chat is not enabled for this account") }}
+      {{ t("Iris is not enabled for this account") }}
     </div>
 
     <template v-else>
@@ -200,7 +200,7 @@ export default defineComponent({
       const error = chat.error;
       if (!error) return "";
       if (error.kind === "conflict") return t("chatConflict");
-      if (error.kind === "forbidden") return error.message || t("Chat is not enabled for this account");
+      if (error.kind === "forbidden") return error.message || t("Iris is not enabled for this account");
       if (error.kind === "network") return t("chatOffline");
       return error.message || t("chatFailed");
     });

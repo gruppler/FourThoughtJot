@@ -432,7 +432,7 @@ describe('ThreadPage discuss and feedback', () => {
   it('brings the thread into the chat and opens it', async () => {
     const { router, wrapper } = await mountThread('/t/2')
     const button = find(wrapper, 'discuss')
-    expect(button.find('.q-icon').classes()).toContain('mdi-forum-outline')
+    expect(button.find('.q-icon').classes()).toContain('mdi-creation-outline')
     await button.trigger('click')
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/chat'))
     const { useChatStore } = await import('src/stores/chat.js')
@@ -442,7 +442,7 @@ describe('ThreadPage discuss and feedback', () => {
   it.each([
     ['agent access', { use_agents: false }],
     ['a model to run on', { use_local_models: false, use_paid_models: false, use_subscription_models: false }]
-  ])('has no Discuss in chat without %s', async (_, access) => {
+  ])('has no Discuss with Iris without %s', async (_, access) => {
     Object.assign(rhizome.state.accounts.find((a) => a.account.login_name === 'alice').access, access)
     const { wrapper } = await mountThread('/t/1')
     expect(find(wrapper, 'discuss').exists()).toBe(false)
