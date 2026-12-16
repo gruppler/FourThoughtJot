@@ -226,7 +226,7 @@
 </template>
 
 <script>
-import { computed, defineComponent, nextTick, onMounted, ref, watch } from "vue";
+import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useIrisName } from "src/composables/iris-name.js";
 import { useRouter } from "vue-router";
@@ -248,6 +248,7 @@ import ChatReferences from "components/ChatReferences.vue";
 import ThoughtStrip from "components/ThoughtStrip.vue";
 import { splitReferences } from "src/utils/chat-references.js";
 import { commandQuery, matchCommands, promptKey } from "src/utils/chat-commands.js";
+import { holdUpdate } from "src/services/app-update.js";
 
 /**
  * Chat with the node's agent, Iris, in the conversation Rhizome keeps for the
@@ -267,6 +268,9 @@ export default defineComponent({
     const chat = useChatStore();
     const session = useSessionStore();
     const draft = ref("");
+    // A message being typed would be lost to a reload for a new version.
+    watch(draft, (text) => holdUpdate("chat-draft", Boolean(text.trim())));
+    onBeforeUnmount(() => holdUpdate("chat-draft", false));
 
     // Slash commands: typing `/` lists them, filtered by what follows.
     const commandIndex = ref(0);

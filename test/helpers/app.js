@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import messages from 'src/i18n'
 import { resetKV } from 'src/persistence/index.js'
 import { resetRhizome } from 'src/services/rhizome/index.js'
+import { resetAppUpdate } from 'src/services/app-update.js'
 import { NODE, server } from '../msw/server.js'
 
 export const createTestI18n = () => createI18n({ legacy: false, locale: 'en-US', fallbackLocale: 'en-US', messages })
@@ -36,5 +37,6 @@ export async function resetApp () {
   vi.restoreAllMocks()
   resetRhizome()
   resetKV()
+  resetAppUpdate()
   await deleteDatabase()
 }

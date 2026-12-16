@@ -58,6 +58,23 @@
 
     <q-page-container>
       <router-view />
+      <q-page-sticky v-if="update.ready" position="bottom" :offset="[0, 18]" class="app-update">
+        <q-banner dense rounded data-test="app-update" class="app-update__banner bg-grey-9 text-white" role="status">
+          {{ t("A new version of Jot is ready") }}
+          <template #action>
+            <q-btn
+              data-test="app-update-reload"
+              flat
+              dense
+              no-caps
+              color="primary"
+              :label="t('Reload')"
+              :loading="update.applying"
+              @click="applyUpdate"
+            />
+          </template>
+        </q-banner>
+      </q-page-sticky>
     </q-page-container>
 
     <q-footer v-if="!wide" bordered class="text-on-primary">
@@ -83,6 +100,10 @@ import { useI18n } from "vue-i18n";
 import { useIrisName } from "src/composables/iris-name.js";
 import { useQuasar } from "quasar";
 import { useSessionStore } from "stores/session";
+import { useComposerStore } from "stores/composer";
+import { useChatStore } from "stores/chat";
+import { useRoute } from "vue-router";
+import { applyUpdate, setBusy, state as update } from "src/services/app-update.js";
 import { useLogout } from "src/composables/logout.js";
 import OutboxBadge from "components/OutboxBadge.vue";
 import NotificationsButton from "components/NotificationsButton.vue";
@@ -119,7 +140,23 @@ export default defineComponent({
       }
     });
 
-    return { t, irisName, appIcon, icons: ICONS, session, wide, nav, loggingOut, logout, nodeHost };
+    // A new version waits while a reload would lose something: a stake or a
+    // chat run under way, or an open dialog (its state is in the route's hash).
+    const route = useRoute();
+    const composer = useComposerStore();
+    const chat = useChatStore();
+    setBusy(() => composer.staking || composer.reviewing || chat.running || Boolean(route.hash));
+
+    return { t, irisName, appIcon, icons: ICONS, session, wide, nav, loggingOut, logout, nodeHost, update, applyUpdate };
   },
 });
 </script>
+
+<style scoped>
+.app-update {
+  z-index: 3;
+}
+.app-update__banner {
+  max-width: min(92vw, 420px);
+}
+</style>

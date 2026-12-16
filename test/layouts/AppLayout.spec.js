@@ -85,6 +85,27 @@ describe('AppLayout', () => {
     expect(router.currentRoute.value.path).toBe('/settings')
   })
 
+  it('offers Reload once a new version is waiting, holding it while a stake runs', async () => {
+    const { wrapper } = await mountLayout()
+    expect(wrapper.find('[data-test="app-update"]').exists()).toBe(false)
+    const update = await import('src/services/app-update.js')
+    const { useComposerStore } = await import('src/stores/composer.js')
+    const postMessage = vi.fn()
+    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: new EventTarget() })
+    useComposerStore().staking = true
+    update.offerUpdate({ waiting: { postMessage } })
+    // Hidden while staking: it waits.
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+    update.holdUpdate('nothing', false)
+    expect(postMessage).not.toHaveBeenCalled()
+    delete document.visibilityState
+    await flushPromises()
+    expect(wrapper.find('[data-test="app-update"]').text()).toContain('A new version of Jot is ready')
+    await wrapper.find('[data-test="app-update-reload"]').trigger('click')
+    expect(postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' })
+    delete navigator.serviceWorker
+  })
+
   it("names the agent tab after the node's agent", async () => {
     rhizome.state.irisName = 'Sage'
     const { wrapper } = await mountLayout()

@@ -129,6 +129,8 @@ export default {
   discussWithIris: "Discuss with {name}",
   "Bring this thread into your current conversation": "Bring this thread into your current conversation",
   referToThread: "Refer {name} to this thread",
+  "A new version of Jot is ready": "A new version of Jot is ready",
+  Reload: "Reload",
   "Adds it to the thoughts your next message refers to": "Adds it to the thoughts your next message refers to",
   Commands: "Commands",
   cmdSummarizeHelp: "Sum up the thoughts",
