@@ -137,10 +137,10 @@ describe('ChatPage', () => {
       const sent = rhizome.state.chats['spk-alice'].messages[0].content
       expect(sent).toBe('Is this still true?\n\nThoughts I\'m referring to:\n- [#1](/fourthought?thought=1) (statement): "The river is rising."')
       expect(findAll(wrapper, 'chat-reference')).toHaveLength(0)
-      // Shown as the text, then the thought as a link to its thread.
+      // Shown as the text, then the thought, as a thought's references are.
       const message = find(wrapper, 'message-user')
       expect(message.find('.chat-page__text').text()).toBe('Is this still true?')
-      expect(message.findAll('[data-test="message-reference"]').map((r) => [r.text(), r.attributes('data-href')])).toEqual([['The river is rising.', '/t/1']])
+      expect(message.findAll('[data-test="message-reference"]').map((r) => r.text())).toEqual(['The river is rising.'])
     })
 
     it('finds a thought by its id, and removes an attached one', async () => {
@@ -153,10 +153,28 @@ describe('ChatPage', () => {
       expect(findAll(wrapper, 'chat-reference')).toHaveLength(0)
     })
 
-    it('opens a referenced thought from the conversation', async () => {
+    it('unfolds a referenced thought from the conversation, read from the node, and opens it', async () => {
       rhizome.state.chats['spk-alice'] = { revision: 1, messages: [{ role: 'user', content: 'See\n\nThoughts I\'m referring to:\n- [#2](/fourthought?thought=2) (reflection): "It rose."' }] }
       const { router, wrapper } = await mountChat()
-      await find(wrapper, 'message-reference').trigger('click')
+      const reference = find(wrapper, 'message-reference')
+      await reference.trigger('click')
+      await flushPromises()
+      expect(reference.attributes('aria-expanded')).toBe('true')
+      expect(reference.find('[data-test="reference-meta"]').exists()).toBe(true)
+      expect(router.currentRoute.value.path).toBe('/chat')
+      await reference.find('[data-test="reference-open"]').trigger('click')
+      await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/t/2'))
+    })
+
+    it('unfolds and opens an attached thought, with Remove at the end', async () => {
+      useChatStore().attach({ id: 2, type: 'reflection', thought: 'It rose.' })
+      const { router, wrapper } = await mountChat()
+      const reference = find(wrapper, 'chat-reference')
+      await reference.trigger('click')
+      await flushPromises()
+      expect(reference.find('[data-test="reference-meta"]').exists()).toBe(true)
+      expect(reference.find('[data-test="chat-reference-remove"]').classes()).toContain('thought-strip__action')
+      await reference.find('[data-test="reference-open"]').trigger('click')
       await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/t/2'))
     })
 

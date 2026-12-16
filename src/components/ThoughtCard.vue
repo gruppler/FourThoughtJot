@@ -70,66 +70,14 @@
         </q-icon>
       </div>
       <div v-if="references.length" data-test="references" class="thought-card__references column">
-        <thought-strip
+        <thought-reference
           v-for="item in references"
+          :id="item.id"
           :key="String(item.id)"
-          :data-test="item.entry ? 'reference' : 'reference-unavailable'"
-          :type="item.entry?.type"
-          :icon="item.entry ? icons.reference : icons.unavailable"
-          one-line
-          :full="isExpanded(item)"
-          :caption="item.entry && isExpanded(item) ? referenceCaption(item.entry) : ''"
-          :class="['thought-card__reference cursor-pointer', { 'text-grey': !item.entry }]"
-          role="button"
-          tabindex="0"
-          :aria-expanded="String(isExpanded(item))"
-          @click.stop="toggleReference(item)"
-          @keydown.enter.stop="toggleReference(item)"
-          @keydown.space.stop.prevent="toggleReference(item)"
-        >
-          <template v-if="item.entry">{{ plain(item.entry.thought) }}</template>
-          <template v-else>
-            {{ t("Reference unavailable") }}
-          </template>
-          <template v-if="!item.entry && isExpanded(item)" #footer>
-            <div data-test="reference-why" class="text-caption thought-card__reference-why jot-selectable">
-              {{ whyUnavailable(item) }}
-            </div>
-          </template>
-          <template v-else-if="isExpanded(item)" #footer>
-            <div data-test="reference-meta" class="thought-card__reference-meta row items-center no-wrap">
-              <score-meter
-                v-for="score in ownScores(item.entry)"
-                :key="score.name"
-                :data-test="`reference-${score.name}`"
-                :icon="score.icon"
-                :tip="score.tip"
-                :fill="score.fill"
-                :striped="score.striped"
-                :color="typeColor(item.entry.type).color"
-              />
-              <span data-test="reference-time" class="text-caption text-grey-7 thought-card__reference-time">
-                {{ relativeTime(item.entry.timestamp, locale) }}
-                <q-tooltip>{{ formatTimestamp(item.entry.timestamp) }}</q-tooltip>
-              </span>
-            </div>
-          </template>
-          <template v-if="item.entry" #actions>
-            <q-btn
-              data-test="reference-open"
-              class="thought-strip__action"
-              flat
-              size="sm"
-              :icon="icons.open_external"
-              :aria-label="t('Open thought')"
-              @click.stop="$emit('open-reference', item.id)"
-              @keydown.enter.stop
-              @keydown.space.stop
-            >
-              <q-tooltip>{{ t("Open thought") }}</q-tooltip>
-            </q-btn>
-          </template>
-        </thought-strip>
+          :entry="item.entry ?? null"
+          :reason="item.reason || ''"
+          @open="$emit('open-reference', item.id)"
+        />
       </div>
       <div data-test="thought" class="thought-card__text jot-selectable">
         <template v-for="(part, i) in textParts" :key="i">
@@ -295,7 +243,7 @@ import { COMPOSE_HASH } from "src/composables/compose-dialog.js";
 import { useRouteDialog } from "src/composables/route-dialog.js";
 import RequestFeedbackDialog from "components/RequestFeedbackDialog.vue";
 import ShareDialog from "components/ShareDialog.vue";
-import ThoughtStrip from "components/ThoughtStrip.vue";
+import ThoughtReference from "components/ThoughtReference.vue";
 import { mentionLabel, mentionParts, mentionText } from "src/utils/mentions.js";
 import { useMentionNames } from "src/composables/mention-names.js";
 import { typeColor } from "src/utils/type-color.js";
@@ -322,7 +270,7 @@ const percent = (fraction) => `${Math.round(fraction * 1000) / 10}%`;
  */
 export default defineComponent({
   name: "ThoughtCard",
-  components: { ScoreMeter, RequestFeedbackDialog, ShareDialog, ThoughtStrip },
+  components: { ScoreMeter, RequestFeedbackDialog, ShareDialog, ThoughtReference },
   props: {
     entry: { type: Object, required: true },
     // The thoughts it cites, `{ id, entry }` or `{ id, unavailable }`, shown above its text.
@@ -370,51 +318,6 @@ export default defineComponent({
       router.push({ path: "/", query: route.path === "/" ? route.query : {}, hash: COMPOSE_HASH });
     }
     const root = ref(null);
-
-    // A thought's own verity and valence, as meters, without the votes' average.
-    function ownScores(entry) {
-      const { type, verity, valence } = entry;
-      const hasVerity = type !== "question" && isScore(verity);
-      const hasValence = isScore(valence);
-      return [
-        {
-          name: "verity",
-          icon: ICONS.verity,
-          tip: type === "question" ? t("Questions have no verity") : t("verityTip", { value: hasVerity ? `${Math.round(verity * 100)}%` : "—" }),
-          fill: percent(hasVerity ? verity : 0),
-          striped: type === "question",
-        },
-        {
-          name: "valence",
-          icon: ICONS.valence,
-          tip: t("valenceTip", { value: hasValence ? signed(valence) : "—" }),
-          fill: percent(hasValence ? (valence + 1) / 2 : 0),
-        },
-      ];
-    }
-
-    // A cited thought unfolds in place, whole, with who staked it and as what;
-    // one that could not be read unfolds to say why.
-    const expanded = ref(new Set());
-    const isExpanded = (item) => expanded.value.has(String(item.id));
-    function toggleReference(item) {
-      const next = new Set(expanded.value);
-      if (next.has(String(item.id))) next.delete(String(item.id));
-      else next.add(String(item.id));
-      expanded.value = next;
-    }
-    const referenceCaption = (entry) =>
-      [entry.local_username || entry.username || entry.speaker_id, entry.type && label(entry.type)].filter(Boolean).join(" · ");
-
-    // Why a cited thought could not be read, from its id and the node's answer.
-    const STAKE = /^fourthought:stake:([^:]+):(.+)$/;
-    function whyUnavailable({ id, reason }) {
-      const stake = STAKE.exec(String(id));
-      const why = stake
-        ? t("referenceElsewhere", { ledger: stake[1].slice(0, 8), number: stake[2] })
-        : t("referenceHere", { id });
-      return reason ? `${why} ${t("nodeSaid", { reason })}` : why;
-    }
 
     // Discord mentions in the text, named from the thoughts loaded, and the speakers it names.
     const nameOf = useMentionNames();
@@ -556,15 +459,10 @@ export default defineComponent({
       root,
       voteCount,
       textParts,
-      whyUnavailable,
-      ownScores,
       locale,
       typeColor,
       relativeTime,
       formatTimestamp,
-      isExpanded,
-      toggleReference,
-      referenceCaption,
       plain,
       mentionLabel,
       mentionTip,
@@ -632,13 +530,6 @@ $card-types: (
   gap: 4px;
   margin-bottom: 6px;
 }
-.thought-card__reference:hover {
-  background: rgba(127, 127, 127, 0.14);
-}
-.thought-card__reference:focus-visible {
-  outline: 2px solid var(--jot-primary-ink);
-  outline-offset: -2px;
-}
 .thought-card__mention {
   padding: 0 3px;
   border-radius: 4px;
@@ -693,18 +584,4 @@ $card-types: (
   font-variant-numeric: tabular-nums;
 }
 /* The open button: the strip's whole right end, flush with its edges. */
-.thought-card__reference-meta {
-  gap: 12px;
-  margin-top: 6px;
-  max-width: 320px;
-}
-.thought-card__reference-time {
-  flex: 0 0 auto;
-  white-space: nowrap;
-}
-.thought-card__reference-why {
-  margin-top: 2px;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
 </style>

@@ -56,28 +56,15 @@
           <template v-else-if="referencesOf(message.content).references.length">
             <div v-if="referencesOf(message.content).text" class="chat-page__text jot-selectable">{{ referencesOf(message.content).text }}</div>
             <div data-test="message-references" class="chat-page__references column">
-              <router-link
+              <thought-reference
                 v-for="reference in referencesOf(message.content).references"
+                :id="reference.id"
                 :key="reference.route"
-                v-slot="{ navigate, href }"
-                :to="reference.route"
-                custom
-              >
-                <thought-strip
-                  data-test="message-reference"
-                  class="chat-page__reference"
-                  :type="reference.type"
-                  :icon="icons.reference"
-                  one-line
-                  role="link"
-                  tabindex="0"
-                  :data-href="href"
-                  @click="navigate"
-                  @keydown.enter="navigate"
-                >
-                  {{ reference.thought }}
-                </thought-strip>
-              </router-link>
+                data-test="message-reference"
+                :peer-id="reference.peer_id"
+                :preview="{ type: reference.type, thought: reference.thought }"
+                @open="openRoute(reference.route)"
+              />
             </div>
           </template>
           <div v-else class="chat-page__text jot-selectable">{{ message.content }}</div>
@@ -259,7 +246,7 @@ import ICONS from "src/icons.js";
 import { useRouteDialog } from "src/composables/route-dialog.js";
 import StakeProposal from "components/StakeProposal.vue";
 import ChatReferences from "components/ChatReferences.vue";
-import ThoughtStrip from "components/ThoughtStrip.vue";
+import ThoughtReference from "components/ThoughtReference.vue";
 import { splitReferences } from "src/utils/chat-references.js";
 import { commandQuery, matchCommands, promptKey } from "src/utils/chat-commands.js";
 import { holdUpdate } from "src/services/app-update.js";
@@ -274,7 +261,7 @@ import { holdUpdate } from "src/services/app-update.js";
  */
 export default defineComponent({
   name: "ChatPage",
-  components: { StakeProposal, ChatReferences, ThoughtStrip },
+  components: { StakeProposal, ChatReferences, ThoughtReference },
   setup() {
     const { t } = useI18n();
     const irisName = useIrisName();
@@ -457,6 +444,7 @@ export default defineComponent({
       commandList,
       commandIndex,
       commandHelp,
+      openRoute: (route) => router.push(route),
       toggleCommands,
       menuOpen,
       commandsEl,
@@ -570,13 +558,6 @@ export default defineComponent({
   gap: 4px;
   margin-top: 6px;
   min-width: min(320px, 70vw);
-}
-.chat-page__reference {
-  cursor: pointer;
-}
-.chat-page__reference:hover,
-.chat-page__reference:focus-visible {
-  background: rgba(127, 127, 127, 0.14);
 }
 .chat-page__markdown {
   line-height: 1.5;

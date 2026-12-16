@@ -495,17 +495,22 @@ describe('ThoughtCard unavailable references', () => {
     expect(strip.find('[data-test="reference-why"]').exists()).toBe(false)
   })
 
+  const why = async (reference) => {
+    const wrapper = mountCard({}, { references: [{ ...reference, unavailable: true }] })
+    const strip = wrapper.find('[data-test="reference-unavailable"]')
+    await strip.trigger('click')
+    return strip.find('[data-test="reference-why"]').text()
+  }
+
   it('explains a thought from another node that no peer could supply, with the node\'s answer', async () => {
-    const wrapper = mountCard({}, { references: [] })
-    const text = wrapper.vm.whyUnavailable({ id: 'fourthought:stake:e72ee56d-bc77-5b1d:53044', reason: 'referenced thought unavailable' })
+    const text = await why({ id: 'fourthought:stake:e72ee56d-bc77-5b1d:53044', reason: 'referenced thought unavailable' })
     expect(text).toContain('#53044')
     expect(text).toContain('another node (ledger e72ee56d…)')
     expect(text).toContain('“referenced thought unavailable”')
   })
 
-  it('explains a thought on this node it may not show', () => {
-    const wrapper = mountCard({}, { references: [] })
-    expect(wrapper.vm.whyUnavailable({ id: 12 })).toBe('Thought #12 is on this node but cannot be shown: it may be private or removed.')
+  it('explains a thought on this node it may not show', async () => {
+    expect(await why({ id: 12 })).toBe('Thought #12 is on this node but cannot be shown: it may be private or removed.')
   })
 
   it('marks the strip with the unavailable icon', () => {

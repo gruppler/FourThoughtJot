@@ -1,28 +1,31 @@
 <template>
   <div class="chat-references column no-wrap">
     <div v-if="chat.attached.length" data-test="chat-references" class="chat-references__list column no-wrap">
-      <thought-strip
+      <thought-reference
         v-for="reference in chat.attached"
+        :id="reference.id"
         :key="`${reference.peer_id ?? ''}:${reference.id}`"
         data-test="chat-reference"
-        :type="reference.type"
-        :icon="icons.reference"
-        one-line
+        :peer-id="reference.peer_id"
+        :preview="{ type: reference.type, thought: reference.thought }"
+        @open="openThought(reference)"
       >
-        {{ label(reference.thought) || `#${reference.id}` }}
         <template #actions>
           <q-btn
             data-test="chat-reference-remove"
+            class="thought-strip__action"
             flat
-            round
-            dense
             size="sm"
             :icon="icons.close"
             :aria-label="t('Remove')"
-            @click="chat.detach(reference.id, reference.peer_id)"
-          />
+            @click.stop="chat.detach(reference.id, reference.peer_id)"
+            @keydown.enter.stop
+            @keydown.space.stop
+          >
+            <q-tooltip>{{ t("Remove") }}</q-tooltip>
+          </q-btn>
         </template>
-      </thought-strip>
+      </thought-reference>
     </div>
 
     <q-slide-transition>
@@ -83,6 +86,8 @@ import { parseReference } from "src/services/rhizome/stake.js";
 import { mentionText } from "src/utils/mentions.js";
 import { useMentionNames } from "src/composables/mention-names.js";
 import ThoughtStrip from "components/ThoughtStrip.vue";
+import ThoughtReference from "components/ThoughtReference.vue";
+import { useRouter } from "vue-router";
 import ICONS from "src/icons.js";
 
 const LIMIT = 6;
@@ -95,7 +100,7 @@ const LIMIT = 6;
  */
 export default defineComponent({
   name: "ChatReferences",
-  components: { ThoughtStrip },
+  components: { ThoughtStrip, ThoughtReference },
   props: {
     open: { type: Boolean, default: false },
   },
@@ -158,7 +163,12 @@ export default defineComponent({
 
     const label = (text) => mentionText(String(text ?? ""), nameOf);
 
-    return { t, icons: ICONS, chat, query, results, searching, failed, close, choose, label };
+    // Opens an attached thought's thread, through its peer when it has one.
+    const router = useRouter();
+    const openThought = (reference) =>
+      router.push({ path: `/t/${encodeURIComponent(reference.id)}`, query: reference.peer_id ? { peer: reference.peer_id } : {} });
+
+    return { t, icons: ICONS, chat, query, results, searching, failed, close, choose, label, openThought };
   },
 });
 </script>
