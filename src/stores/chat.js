@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { useRhizome } from 'src/services/rhizome/index.js'
 import { useSessionStore } from 'src/stores/session.js'
+import { useSettingsStore } from 'src/stores/settings.js'
 import { withReferences } from 'src/utils/chat-references.js'
 
 const POLL_MS = 1000
@@ -30,7 +31,10 @@ function socketUrl (id) {
  * history, follows it (the websocket where the page shares the node's origin,
  * else `/api/chat/status` once a second; a dropped socket falls back to
  * polling) and saves the answer. `steps` lists the run's tool calls as they
- * arrive. A run that fails leaves the message in the conversation, and
+ * arrive; over the websocket, `streaming` holds the answer as it is written
+ * and `thinking` the model's reasoning, which the saved answer keeps where
+ * the node supports it (`thinks`, feature `thinking`). The speaker's
+ * `thinkFirst` setting asks such a node to think before answering. A run that fails leaves the message in the conversation, and
  * `retry()` runs it again. A save that finds the conversation changed
  * elsewhere (409) reloads it and sets `error.kind` to `conflict`.
  *
@@ -46,6 +50,11 @@ export const useChatStore = defineStore('chat', () => {
   const loading = ref(false)
   const running = ref(false)
   const steps = ref([])
+  // The answer and the model's reasoning so far, while a run streams them.
+  const streaming = ref('')
+  const thinking = ref('')
+  // Whether the node thinks on request and keeps thinking with answers; null until known.
+  const thinks = ref(null)
   const error = ref(null)
   // Stakes Iris proposed, awaiting the speaker (oldest first), and whether
   // the node asks at all: null until known, false where it stakes at once.
@@ -146,6 +155,7 @@ export const useChatStore = defineStore('chat', () => {
     const started = epoch
     const known = await chatFeatures()
     if (started !== epoch) return
+    thinks.value = known.has('thinking')
     confirmsStakes.value = known.has('stake_confirmation')
     if (!confirmsStakes.value) return
     try {
@@ -228,6 +238,10 @@ export const useChatStore = defineStore('chat', () => {
         else if (event.type === 'failed') settle(reject, { kind: 'server', message: event.error || 'The run failed' })
         else if (event.type === 'cancelled') settle(resolve, null)
         else if (event.type === 'stake_proposed') propose(event.proposal)
+        else if (event.type === 'content_delta') streaming.value += event.delta ?? ''
+        else if (event.type === 'reasoning_delta') thinking.value += event.delta ?? ''
+        // A new answer starts over (a retried response phase).
+        else if (event.type === 'response_phase_start') streaming.value = ''
         else step(event)
       }
       // A refused or dropped socket leaves the run going on the server.
@@ -247,21 +261,37 @@ export const useChatStore = defineStore('chat', () => {
     const valid = () => started === epoch
     running.value = true
     steps.value = []
+    streaming.value = ''
+    thinking.value = ''
     error.value = null
     runId = null
     try {
-      const { run_id: id } = await useRhizome().chatRun({ prompt, history, preparation_token: preparationToken })
+      // Asking a node that cannot think would be refused, or dropped.
+      if (thinks.value === null) thinks.value = (await chatFeatures()).has('thinking')
+      if (!valid()) return
+      const { run_id: id } = await useRhizome().chatRun({
+        prompt,
+        // The model reads what was said, not how it was thought.
+        history: history.map(({ role, content }) => ({ role, content })),
+        preparation_token: preparationToken,
+        ...(thinks.value ? { enable_thinking: useSettingsStore().thinkFirst } : {})
+      })
       runId = id
       if (!valid()) return cancel(id)
       const answer = await follow(id, valid)
       // The run's proposals, also where its events did not arrive (polling).
       if (valid()) loadProposals()
       if (!valid() || answer === null) return
-      await save([...history, { role: 'user', content: prompt }, { role: 'assistant', content: answer }], id)
+      const reply = { role: 'assistant', content: answer, ...(thinks.value && thinking.value ? { thinking: thinking.value } : {}) }
+      await save([...history, { role: 'user', content: prompt }, reply], id)
     } catch (err) {
       if (valid()) fail(err)
     } finally {
-      if (valid()) running.value = false
+      if (valid()) {
+        running.value = false
+        streaming.value = ''
+        thinking.value = ''
+      }
     }
   }
 
@@ -353,6 +383,8 @@ export const useChatStore = defineStore('chat', () => {
     socket = null
     running.value = false
     steps.value = []
+    streaming.value = ''
+    thinking.value = ''
     await load()
     const last = messages.value.at(-1)
     if (last?.role !== 'user') return null
@@ -370,6 +402,9 @@ export const useChatStore = defineStore('chat', () => {
   function reset () {
     epoch++
     features = null
+    thinks.value = null
+    streaming.value = ''
+    thinking.value = ''
     proposals.value = []
     confirmsStakes.value = null
     deciding.value = {}
@@ -389,7 +424,7 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   return {
-    messages, revision, loaded, loading, running, steps, error, attached, attach, detach,
+    messages, revision, loaded, loading, running, steps, streaming, thinking, thinks, error, attached, attach, detach,
     proposals, confirmsStakes, deciding, proposalErrors,
     load, send, discuss, retry, stop, clear, reset, loadProposals, stakeProposal, discardProposal
   }

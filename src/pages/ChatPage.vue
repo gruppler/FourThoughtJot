@@ -47,6 +47,17 @@
           :data-test="`message-${message.role}`"
         >
           <div class="chat-page__who text-caption text-grey">{{ message.role === "user" ? t("You") : irisName }}</div>
+          <q-expansion-item
+            v-if="message.role === 'assistant' && message.thinking"
+            data-test="message-thinking"
+            dense
+            dense-toggle
+            class="chat-page__thinking text-caption"
+            :icon="icons.think"
+            :label="t('Thought first')"
+          >
+            <div class="chat-page__thinking-text jot-selectable text-grey">{{ message.thinking }}</div>
+          </q-expansion-item>
           <!-- eslint-disable-next-line vue/no-v-html -- sanitised by safeMarkdown -->
           <div v-if="message.role === 'assistant'" class="chat-page__markdown jot-selectable" v-html="render(message.content)" @click="follow" />
           <div v-else-if="threadPrompt(message.content)" data-test="thread-prompt" class="chat-page__text jot-selectable">
@@ -77,7 +88,20 @@
 
         <div v-if="chat.running" data-test="running" class="chat-page__message chat-page__message--assistant">
           <div class="chat-page__who text-caption text-grey">{{ irisName }}</div>
-          <div class="row items-center no-wrap q-gutter-sm">
+          <q-expansion-item
+            v-if="chat.thinking"
+            data-test="thinking"
+            dense
+            dense-toggle
+            class="chat-page__thinking text-caption"
+            :icon="icons.think"
+            :label="chat.streaming ? t('Thought first') : t('Thinking')"
+          >
+            <div class="chat-page__thinking-text jot-selectable text-grey">{{ chat.thinking }}</div>
+          </q-expansion-item>
+          <!-- eslint-disable-next-line vue/no-v-html -- sanitised by safeMarkdown -->
+          <div v-if="chat.streaming" data-test="streaming" class="chat-page__markdown chat-page__streaming jot-selectable" v-html="render(chat.streaming)" @click="follow" />
+          <div v-else class="row items-center no-wrap q-gutter-sm">
             <q-spinner-dots size="24px" color="primary" />
             <span data-test="step" class="text-caption text-grey ellipsis">{{ currentStep }}</span>
           </div>
@@ -209,6 +233,19 @@
         >
           <q-tooltip>{{ t("Commands") }}</q-tooltip>
         </q-btn>
+        <q-btn
+          v-if="chat.thinks"
+          data-test="chat-think"
+          round
+          flat
+          :color="settings.thinkFirst ? 'primary' : undefined"
+          :icon="icons.think"
+          :aria-label="t('thinkFirst', { name: irisName })"
+          :aria-pressed="String(settings.thinkFirst)"
+          @click="settings.setThinkFirst(!settings.thinkFirst)"
+        >
+          <q-tooltip>{{ t(settings.thinkFirst ? "thinkFirstOn" : "thinkFirstOff", { name: irisName }) }}</q-tooltip>
+        </q-btn>
         <q-input
           ref="input"
           v-model="draft"
@@ -263,6 +300,7 @@ import { useIrisName } from "src/composables/iris-name.js";
 import { useRouter } from "vue-router";
 import { useQuasar } from "quasar";
 import { useChatStore } from "stores/chat";
+import { useSettingsStore } from "stores/settings";
 import { useSessionStore } from "stores/session";
 import { safeMarkdown, thoughtRoute } from "src/utils/safe-markdown.js";
 
@@ -299,6 +337,7 @@ export default defineComponent({
     const router = useRouter();
     const $q = useQuasar();
     const chat = useChatStore();
+    const settings = useSettingsStore();
     const session = useSessionStore();
     const draft = ref("");
     // A message being typed would be lost to a reload for a new version.
@@ -460,6 +499,15 @@ export default defineComponent({
     const fill = (offset, height) => ({ height: `${height - offset}px` });
 
     watch(() => [chat.messages.length, chat.steps.length, chat.running, Boolean(chat.error), chat.proposals.length], scrollDown);
+    // The answer as it is written: followed only by a reader already at the
+    // bottom, so one reading further up keeps their place.
+    watch(
+      () => chat.streaming.length + chat.thinking.length,
+      () => {
+        const el = scroller.value;
+        if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 80) scrollDown();
+      },
+    );
 
     onMounted(() => {
       if (allowed.value && !chat.loaded && !chat.loading) chat.load().then(scrollDown);
@@ -490,6 +538,7 @@ export default defineComponent({
       t,
       icons: ICONS,
       chat,
+      settings,
       draft,
       scroller,
       allowed,
@@ -601,6 +650,15 @@ export default defineComponent({
 .chat-page__result {
   white-space: pre-wrap;
 }
+.chat-page__thinking {
+  margin: 0 -8px 4px;
+}
+.chat-page__thinking-text {
+  white-space: pre-wrap;
+  padding: 0 8px 8px;
+  max-height: 40vh;
+  overflow-y: auto;
+}
 .chat-page__composer {
   position: relative;
   z-index: 1;
@@ -614,6 +672,20 @@ export default defineComponent({
 </style>
 
 <style>
+/* A thought referred to in the speaker's own message sits on the page's
+   surface, not a tint of the bubble's colour, so its author, meters and date
+   read as they do in the feed whatever the theme colour. (Unscoped: the strip
+   is another component's root, and its own hover rule must lose.) */
+.chat-page__message--user .thought-strip {
+  background: var(--jot-surface);
+  color: rgba(0, 0, 0, 0.87);
+}
+.body--dark .chat-page__message--user .thought-strip {
+  color: #fff;
+}
+.chat-page__message--user .thought-strip.thought-reference:hover {
+  background: color-mix(in srgb, var(--jot-surface) 90%, #7f7f7f);
+}
 /* The command menu is teleported to the body, out of reach of scoped styles. */
 .chat-page__commands {
   border-radius: 8px;

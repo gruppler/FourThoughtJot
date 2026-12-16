@@ -12,7 +12,8 @@ const BOOLEANS = [true, false]
  * `'auto'`, `true` or `false`) and the tier and domain new thoughts start
  * with, and where the extension's Open Jot opens the app (`openIn`: the
  * browser's side panel, `'panel'`, or a new `'tab'`), and whether staking a
- * thought or casting a vote directly asks first (`confirmStakes`). Stored
+ * thought or casting a vote directly asks first (`confirmStakes`), and
+ * whether Iris thinks before answering where the node can (`thinkFirst`). Stored
  * fields that are not valid values are ignored on `load()`.
  */
 export const useSettingsStore = defineStore('settings', () => {
@@ -21,6 +22,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const defaultDomain = ref('cognicism')
   const openIn = ref('panel')
   const confirmStakes = ref(true)
+  const thinkFirst = ref(false)
 
   let loading = null
   // Fields set since the running `load()` started. Their values are newer than
@@ -29,7 +31,7 @@ export const useSettingsStore = defineStore('settings', () => {
 
   /** Writes the current settings. Best-effort: a storage failure is ignored. */
   function persist () {
-    const value = { dark: dark.value, defaultTier: defaultTier.value, defaultDomain: defaultDomain.value, openIn: openIn.value, confirmStakes: confirmStakes.value }
+    const value = { dark: dark.value, defaultTier: defaultTier.value, defaultDomain: defaultDomain.value, openIn: openIn.value, confirmStakes: confirmStakes.value, thinkFirst: thinkFirst.value }
     return getKV().set(KEYS.settings, value).then(() => {}, () => {})
   }
 
@@ -48,7 +50,8 @@ export const useSettingsStore = defineStore('settings', () => {
       [defaultTier, 'defaultTier', ALLOWED_TIERS],
       [defaultDomain, 'defaultDomain', ALLOWED_DOMAINS],
       [openIn, 'openIn', OPEN_IN],
-      [confirmStakes, 'confirmStakes', BOOLEANS]
+      [confirmStakes, 'confirmStakes', BOOLEANS],
+      [thinkFirst, 'thinkFirst', BOOLEANS]
     ]
     let applied = false
     for (const [field, key, allowed] of fields) {
@@ -125,5 +128,12 @@ export const useSettingsStore = defineStore('settings', () => {
     return persist()
   }
 
-  return { dark, defaultTier, defaultDomain, openIn, confirmStakes, load, setDark, setDefaults, setOpenIn, setConfirmStakes }
+  /** Sets whether Iris thinks before answering, where the node can. */
+  function setThinkFirst (value) {
+    thinkFirst.value = Boolean(value)
+    dirty.add('thinkFirst')
+    return persist()
+  }
+
+  return { dark, defaultTier, defaultDomain, openIn, confirmStakes, thinkFirst, load, setDark, setDefaults, setOpenIn, setConfirmStakes, setThinkFirst }
 })

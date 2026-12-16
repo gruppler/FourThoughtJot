@@ -119,11 +119,16 @@ export function createClient ({ transport, getCsrf, getEpoch = () => 0, refreshC
     }),
     // `confirm_stakes` makes Iris propose stakes for the speaker to confirm
     // instead of saving them (feature `stake_confirmation`); older nodes ignore it.
-    chatRun: ({ prompt, history, max_steps = 4, preparation_token, confirm_stakes = true }) => post('/api/chat/run', {
+    // `enable_thinking` (a boolean, feature `thinking`) asks the model to think first.
+    chatRun: ({ prompt, history, max_steps = 4, preparation_token, confirm_stakes = true, enable_thinking }) => post('/api/chat/run', {
       prompt,
       max_steps,
       ...(preparation_token ? { preparation_token } : {}),
-      agent_kwargs: { history, ...(confirm_stakes ? { confirm_stakes: true } : {}) }
+      agent_kwargs: {
+        history,
+        ...(confirm_stakes ? { confirm_stakes: true } : {}),
+        ...(typeof enable_thinking === 'boolean' ? { enable_thinking } : {})
+      }
     }),
     // Stakes Iris proposed in chat that await the speaker: `{ proposals }`.
     chatProposals: () => get('/api/chat/proposals'),

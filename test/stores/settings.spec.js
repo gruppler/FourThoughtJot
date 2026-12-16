@@ -7,14 +7,15 @@ import { useSettingsStore } from 'src/stores/settings.js'
 beforeEach(() => atNodeOrigin())
 afterEach(resetApp)
 
-const DEFAULTS = { dark: 'auto', defaultTier: 'local', defaultDomain: 'cognicism', openIn: 'panel', confirmStakes: true }
+const DEFAULTS = { dark: 'auto', defaultTier: 'local', defaultDomain: 'cognicism', openIn: 'panel', confirmStakes: true, thinkFirst: false }
 
 const state = (settings) => ({
   dark: settings.dark,
   defaultTier: settings.defaultTier,
   defaultDomain: settings.defaultDomain,
   openIn: settings.openIn,
-  confirmStakes: settings.confirmStakes
+  confirmStakes: settings.confirmStakes,
+  thinkFirst: settings.thinkFirst
 })
 
 /** A fresh Pinia, as after a page reload. */
@@ -39,7 +40,7 @@ describe('useSettingsStore', () => {
     await settings.load()
     await settings.setDark(true)
     await settings.setDefaults({ tier: 'global', domain: 'health' })
-    const stored = { dark: true, defaultTier: 'global', defaultDomain: 'health', openIn: 'panel', confirmStakes: true }
+    const stored = { dark: true, defaultTier: 'global', defaultDomain: 'health', openIn: 'panel', confirmStakes: true, thinkFirst: false }
     expect(await getKV().get(KEYS.settings)).toEqual(stored)
 
     const again = reload()
@@ -212,6 +213,19 @@ describe('useSettingsStore', () => {
       const settings = useSettingsStore()
       await settings.load()
       expect(settings.confirmStakes).toBe(true)
+    })
+  })
+
+  describe('setThinkFirst', () => {
+    it('does not by default, and remembers being told to', async () => {
+      const settings = useSettingsStore()
+      await settings.load()
+      expect(settings.thinkFirst).toBe(false)
+      await settings.setThinkFirst(true)
+      expect(await getKV().get(KEYS.settings)).toEqual({ ...DEFAULTS, thinkFirst: true })
+      const again = reload()
+      await again.load()
+      expect(again.thinkFirst).toBe(true)
     })
   })
 

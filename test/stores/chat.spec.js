@@ -4,6 +4,7 @@ import { server } from '../msw/server.js'
 import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, resetApp } from '../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
+import { useSettingsStore } from 'src/stores/settings.js'
 import { useChatStore } from 'src/stores/chat.js'
 
 beforeEach(() => {
@@ -111,6 +112,45 @@ describe('useChatStore', () => {
     await sent
     expect(sockets[0].closed).toBe(true)
     expect(chat.messages.at(-1)).toEqual({ role: 'assistant', content: '**Found** them' })
+  })
+
+  it('shows the answer and the thinking as they are written, and saves the thinking with the answer', async () => {
+    rhizome.state.chatAnswer = null
+    rhizome.state.features = ['thinking', 'response_stream']
+    rhizome.state.chats['spk-alice'] = { revision: 1, messages: [{ role: 'user', content: 'Before' }, { role: 'assistant', content: 'Reply', thinking: 'Earlier' }] }
+    const sockets = fakeSockets()
+    const chat = await signedIn()
+    useSettingsStore().thinkFirst = true
+    const sent = chat.send('How many trees?')
+    await vi.waitFor(() => expect(sockets).toHaveLength(1))
+    sockets[0].emit({ type: 'reasoning_delta', delta: 'Count ' })
+    sockets[0].emit({ type: 'reasoning_delta', delta: 'them.' })
+    sockets[0].emit({ type: 'response_phase_start' })
+    sockets[0].emit({ type: 'content_delta', delta: 'Three ' })
+    sockets[0].emit({ type: 'content_delta', delta: 'trees' })
+    expect([chat.thinking, chat.streaming]).toEqual(['Count them.', 'Three trees'])
+    sockets[0].emit({ type: 'completed', result: { response: 'Three trees.' } })
+    await sent
+    // The model reads what was said, and is asked to think first.
+    expect(rhizome.state.runKwargs.at(-1)).toEqual({
+      history: [{ role: 'user', content: 'Before' }, { role: 'assistant', content: 'Reply' }], confirm_stakes: true, enable_thinking: true })
+    expect(chat.messages.at(-1)).toEqual({ role: 'assistant', content: 'Three trees.', thinking: 'Count them.' })
+    expect([chat.thinking, chat.streaming]).toEqual(['', ''])
+  })
+
+  it('neither asks a node without thinking to think nor saves thinking there', async () => {
+    rhizome.state.chatAnswer = null
+    const sockets = fakeSockets()
+    const chat = await signedIn()
+    useSettingsStore().thinkFirst = true
+    const sent = chat.send('Hello')
+    await vi.waitFor(() => expect(sockets).toHaveLength(1))
+    sockets[0].emit({ type: 'reasoning_delta', delta: 'Hmm.' })
+    sockets[0].emit({ type: 'completed', result: { response: 'Hi.' } })
+    await sent
+    expect(chat.thinks).toBe(false)
+    expect(rhizome.state.runKwargs.at(-1)).not.toHaveProperty('enable_thinking')
+    expect(chat.messages.at(-1)).toEqual({ role: 'assistant', content: 'Hi.' })
   })
 
   it('falls back to polling when the socket drops', async () => {

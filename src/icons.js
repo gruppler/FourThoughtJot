@@ -64,6 +64,7 @@ export default {
   search: "mdi-magnify",
   settings: "mdi-cog",
   admin: "mdi-shield-account-outline",
+  think: "mdi-head-lightbulb-outline",
   statement: "mdi-chat-alert",
   update: "mdi-cached",
   valence: "mdi-plus-minus-variant",

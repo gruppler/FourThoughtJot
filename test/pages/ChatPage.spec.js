@@ -298,6 +298,53 @@ describe('ChatPage', () => {
     await vi.waitFor(() => expect(find(wrapper, 'message-assistant').text()).toContain('Got it'))
   })
 
+  it('writes the answer out as it comes, with its thinking folded above it', async () => {
+    rhizome.state.chatAnswer = null
+    rhizome.state.features = ['thinking', 'response_stream']
+    const sockets = []
+    vi.stubGlobal('WebSocket', class {
+      constructor () { sockets.push(this) }
+      emit (event) { this.onmessage?.({ data: JSON.stringify(event) }) }
+      close () {}
+    })
+    const { wrapper } = await mountChat()
+    await wrapper.find('textarea').setValue('How many trees?')
+    await find(wrapper, 'composer').trigger('submit')
+    await vi.waitFor(() => expect(sockets).toHaveLength(1))
+    sockets[0].emit({ type: 'reasoning_delta', delta: 'Count them.' })
+    await flushPromises()
+    expect(find(wrapper, 'thinking').text()).toContain('Thinking…')
+    expect(find(wrapper, 'step').exists()).toBe(true)
+    sockets[0].emit({ type: 'content_delta', delta: '**Three** trees' })
+    await flushPromises()
+    expect(find(wrapper, 'streaming').html()).toContain('<strong>Three</strong> trees')
+    expect(find(wrapper, 'step').exists()).toBe(false)
+    expect(find(wrapper, 'thinking').text()).toContain('Thought first')
+    sockets[0].emit({ type: 'completed', result: { response: '**Three** trees.' } })
+    await vi.waitFor(() => expect(find(wrapper, 'running').exists()).toBe(false))
+    const answer = findAll(wrapper, 'message-assistant').at(-1)
+    expect(answer.find('[data-test="message-thinking"]').text()).toContain('Thought first')
+    await answer.find('[data-test="message-thinking"] .q-item').trigger('click')
+    await vi.waitFor(() => expect(answer.find('.chat-page__thinking-text').text()).toBe('Count them.'))
+  })
+
+  it('has no thinking first where the node cannot think', async () => {
+    const { wrapper } = await mountChat()
+    await flushPromises()
+    expect(find(wrapper, 'chat-think').exists()).toBe(false)
+  })
+
+  it('offers thinking first where the node can think, and remembers it', async () => {
+    rhizome.state.features = ['thinking']
+    const { wrapper } = await mountChat()
+    await vi.waitFor(() => expect(find(wrapper, 'chat-think').exists()).toBe(true))
+    expect(find(wrapper, 'chat-think').attributes('aria-pressed')).toBe('false')
+    await find(wrapper, 'chat-think').trigger('click')
+    expect(find(wrapper, 'chat-think').attributes('aria-pressed')).toBe('true')
+    const { useSettingsStore } = await import('src/stores/settings.js')
+    expect(useSettingsStore().thinkFirst).toBe(true)
+  })
+
   it('offers a retry for a message left without an answer', async () => {
     rhizome.state.chats['spk-alice'] = { revision: 1, messages: [{ role: 'user', content: 'Still there?' }] }
     const { wrapper } = await mountChat()
