@@ -95,6 +95,33 @@ describe('ChatPage', () => {
       await vi.waitFor(() => expect(rhizome.state.chats['spk-alice'].messages).toEqual([...said('One'), ...said('Three')]))
     })
 
+    it('shows the thoughts an edited message refers to, and sends it with those removed or added', async () => {
+      const flood = rhizome.state.entries.find((e) => e.thought === 'Will it flood the town?')
+      const asked = `One\n\nThoughts I'm referring to:\n- [#7](/fourthought?thought=7) (question): "Why?"`
+      rhizome.state.chats['spk-alice'] = { revision: 1, messages: [{ role: 'user', content: asked }, { role: 'assistant', content: 'Because.' }] }
+      const { wrapper } = await mountChat()
+      await actionsOf(wrapper, 0).find('[data-test="message-edit-start"]').trigger('click')
+      const edit = () => wrapper.find('[data-test="message-edit"]')
+      expect(edit().findAll('[data-test="chat-reference"]')).toHaveLength(1)
+      await edit().find('[data-test="chat-reference-remove"]').trigger('click')
+      expect(edit().findAll('[data-test="chat-reference"]')).toHaveLength(0)
+      await find(wrapper, 'message-edit-attach').trigger('click')
+      await flushPromises()
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      await edit().find('[data-test="chat-reference-search"]').setValue('flood')
+      await vi.advanceTimersByTimeAsync(300)
+      vi.useRealTimers()
+      await vi.waitFor(() => expect(edit().findAll('[data-test="chat-reference-option"]').length).toBeGreaterThan(0))
+      await edit().find('[data-test="chat-reference-option"]').trigger('click')
+      await flushPromises()
+      expect(edit().findAll('[data-test="chat-reference"]')).toHaveLength(1)
+      // The composer's own attachments are untouched.
+      expect(useChatStore().attached).toEqual([])
+      await find(wrapper, 'message-edit-send').trigger('click')
+      await vi.waitFor(() => expect(rhizome.state.chats['spk-alice'].messages[0].content).toBe(
+        `One\n\nThoughts I'm referring to:\n- [#${flood.id}](/fourthought?thought=${flood.id}) (question): "Will it flood the town?"`))
+    })
+
     it('deletes a message with its answer, and undoes it', async () => {
       rhizome.state.chats['spk-alice'] = { revision: 1, messages: [...said('One'), ...said('Two')] }
       const { wrapper } = await mountChat()

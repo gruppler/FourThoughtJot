@@ -43,7 +43,7 @@
           v-for="(message, index) in chat.messages"
           :key="index"
           class="chat-page__message"
-          :class="`chat-page__message--${message.role}`"
+          :class="[`chat-page__message--${message.role}`, { 'chat-page__message--editing': editing === index }]"
           :data-test="`message-${message.role}`"
           :data-message-index="index"
         >
@@ -72,9 +72,24 @@
               @keydown.enter.exact.prevent="saveEdit(index)"
               @keydown.esc="editing = null"
             />
-            <div class="row justify-end q-gutter-x-xs">
+            <chat-references v-model:references="editReferences" v-model:open="editFinding" />
+            <div class="row items-center no-wrap q-gutter-x-xs">
+              <q-btn
+                data-test="message-edit-attach"
+                flat
+                round
+                dense
+                :color="editFinding ? 'primary' : undefined"
+                :icon="icons.reference"
+                :aria-label="t('referToThought', { name: irisName })"
+                :aria-expanded="String(editFinding)"
+                @click="editFinding = !editFinding"
+              >
+                <q-tooltip>{{ t("referToThought", { name: irisName }) }}</q-tooltip>
+              </q-btn>
+              <q-space />
               <q-btn data-test="message-edit-cancel" flat dense no-caps :label="t('Cancel')" @click="editing = null" />
-              <q-btn data-test="message-edit-send" unelevated dense no-caps color="white" text-color="dark" :label="t('Send')" :disable="!editDraft.trim()" @click="saveEdit(index)" />
+              <q-btn data-test="message-edit-send" unelevated dense no-caps color="primary" text-color="on-primary" :label="t('Send')" :disable="!editDraft.trim()" @click="saveEdit(index)" />
             </div>
           </div>
           <!-- eslint-disable-next-line vue/no-v-html -- sanitised by safeMarkdown -->
@@ -105,7 +120,7 @@
               flat
               round
               dense
-              size="sm"
+              :size="touch ? 'md' : 'sm'"
               :icon="icons.regenerate"
               :aria-label="t('Answer again')"
               @click="regenerate(index)"
@@ -118,7 +133,7 @@
               flat
               round
               dense
-              size="sm"
+              :size="touch ? 'md' : 'sm'"
               :icon="icons.edit"
               :aria-label="t('Edit and send again')"
               @click="startEdit(index)"
@@ -130,7 +145,7 @@
               flat
               round
               dense
-              size="sm"
+              :size="touch ? 'md' : 'sm'"
               :icon="icons.delete"
               :aria-label="message.role === 'user' ? t('Delete with its answer') : t('Delete')"
               @click="chat.remove(index)"
@@ -530,15 +545,20 @@ export default defineComponent({
     // thoughts it refers to, which stay with it.
     const editing = ref(null);
     const editDraft = ref("");
+    const editReferences = ref([]);
+    const editFinding = ref(false);
     function startEdit(index) {
+      const { text, references } = splitReferences(chat.messages[index].content);
       editing.value = index;
-      editDraft.value = splitReferences(chat.messages[index].content).text;
+      editDraft.value = text;
+      editReferences.value = references.map(({ id, peer_id, type, thought }) => ({ id, peer_id, type, thought }));
+      editFinding.value = false;
     }
     async function saveEdit(index) {
       const text = editDraft.value.trim();
       if (!text) return;
       editing.value = null;
-      if (await chat.edit(index, text)) scrollDown();
+      if (await chat.edit(index, text, editReferences.value)) scrollDown();
     }
     function regenerate(index) {
       chat.regenerate(index);
@@ -694,6 +714,9 @@ export default defineComponent({
       headerEl,
       editing,
       editDraft,
+      editReferences,
+      editFinding,
+      touch,
       startEdit,
       saveEdit,
       regenerate,
@@ -776,9 +799,21 @@ export default defineComponent({
   justify-content: flex-start;
   margin: 2px 0 -4px -6px;
 }
-/* Where a pointer can hover, the actions show just under the message it is
-   over, in the gap before the next one, so they take no room otherwise. */
-@media (hover: hover) {
+/* On touch screens the actions always show, with room for a finger. */
+@media (pointer: coarse), (hover: none) {
+  .chat-page__actions {
+    gap: 4px;
+    margin-top: 4px;
+    opacity: 1;
+  }
+  .chat-page__actions .q-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+/* With a mouse, the actions show just under the message pointed at, in the
+   gap before the next one, so they take no room otherwise. */
+@media (hover: hover) and (pointer: fine) {
   .chat-page__messages {
     gap: 28px;
     /* Room for the last message's actions above the composer. */
@@ -811,9 +846,20 @@ export default defineComponent({
   min-width: min(60vw, 420px);
   font-size: inherit;
 }
+/* A message being edited is a plain card, with room for its thoughts. */
+.chat-page__message--user.chat-page__message--editing {
+  --chat-ink: rgba(0, 0, 0, 0.87);
+  width: 88%;
+  background: var(--jot-surface);
+  color: var(--chat-ink);
+  border: 2px solid var(--q-primary);
+}
+.body--dark .chat-page__message--user.chat-page__message--editing {
+  --chat-ink: #fff;
+}
 .chat-page__edit :deep(.q-field__control),
 .chat-page__edit :deep(.q-field__native) {
-  color: var(--jot-on-primary);
+  color: var(--chat-ink);
   font-size: inherit;
   line-height: 1.5;
 }

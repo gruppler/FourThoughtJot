@@ -408,12 +408,13 @@ export const useChatStore = defineStore('chat', () => {
 
   /**
    * Sends `text` in place of message `index` (one of the speaker's), dropping
-   * what came after it. The thoughts it referred to stay with it.
+   * what came after it, referring to `references` (`{ id, peer_id, type,
+   * thought }`), or to the thoughts it referred to when not given.
    */
-  async function edit (index, text) {
+  async function edit (index, text, references) {
     const message = messages.value[index]
     if (running.value || message?.role !== 'user' || !String(text ?? '').trim()) return false
-    return resend(index, withReferences(text, splitReferences(message.content).references))
+    return resend(index, withReferences(text, references ?? splitReferences(message.content).references))
   }
 
   /**

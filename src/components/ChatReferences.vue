@@ -1,8 +1,8 @@
 <template>
   <div class="chat-references column no-wrap">
-    <div v-if="chat.attached.length" data-test="chat-references" class="chat-references__list column no-wrap">
+    <div v-if="list.length" data-test="chat-references" class="chat-references__list column no-wrap">
       <thought-reference
-        v-for="reference in chat.attached"
+        v-for="reference in list"
         :id="reference.id"
         :key="`${reference.peer_id ?? ''}:${reference.id}`"
         data-test="chat-reference"
@@ -18,7 +18,7 @@
             size="sm"
             :icon="icons.close"
             :aria-label="t('Remove')"
-            @click.stop="chat.detach(reference.id, reference.peer_id)"
+            @click.stop="detach(reference)"
             @keydown.enter.stop
             @keydown.space.stop
           >
@@ -77,7 +77,7 @@
 </template>
 
 <script>
-import { defineComponent, ref, watch } from "vue";
+import { computed, defineComponent, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useChatStore } from "stores/chat";
 import { useSessionStore } from "stores/session";
@@ -97,14 +97,18 @@ const LIMIT = 6;
  * and (while `open`) a search for more: words from a thought find the
  * speaker's matches on their node; a thought's id or Jot link finds that
  * one. Choosing a thought attaches it and closes the search.
+ *
+ * With `references` (v-model), it edits that list instead of the next
+ * message's: an earlier message being edited.
  */
 export default defineComponent({
   name: "ChatReferences",
   components: { ThoughtStrip, ThoughtReference },
   props: {
     open: { type: Boolean, default: false },
+    references: { type: Array, default: null },
   },
-  emits: ["update:open"],
+  emits: ["update:open", "update:references"],
   setup(props, { emit }) {
     const { t } = useI18n();
     const chat = useChatStore();
@@ -116,7 +120,9 @@ export default defineComponent({
     const failed = ref("");
     let asked = 0;
 
-    const attachedAlready = (entry) => chat.attached.some((r) => r.id === String(entry.id) && r.peer_id === (entry.peer_id ?? null));
+    const own = computed(() => props.references !== null);
+    const list = computed(() => (own.value ? props.references : chat.attached));
+    const attachedAlready = (entry) => list.value.some((r) => r.id === String(entry.id) && r.peer_id === (entry.peer_id ?? null));
 
     async function search(text) {
       const started = ++asked;
@@ -135,7 +141,7 @@ export default defineComponent({
           const { entry } = await useRhizome().reference(id);
           found = entry ? [entry] : [];
         } else {
-          const { entries } = await useRhizome().list({ q: value, limit: LIMIT + chat.attached.length });
+          const { entries } = await useRhizome().list({ q: value, limit: LIMIT + list.value.length });
           found = entries ?? [];
         }
         if (started !== asked) return;
@@ -157,8 +163,23 @@ export default defineComponent({
     }
 
     function choose(entry) {
-      chat.attach(entry);
+      if (!own.value) chat.attach(entry);
+      else if (!attachedAlready(entry)) {
+        // As the chat store keeps an attachment: a peer's thought by its stake id.
+        const reference = {
+          id: String(entry.peer_id ? entry.stake_id || entry.id : entry.id),
+          peer_id: entry.peer_id ?? null,
+          type: entry.type ?? null,
+          thought: String(entry.thought ?? ""),
+        };
+        emit("update:references", [...props.references, reference]);
+      }
       close();
+    }
+
+    function detach(reference) {
+      if (!own.value) return chat.detach(reference.id, reference.peer_id);
+      emit("update:references", props.references.filter((r) => !(r.id === reference.id && r.peer_id === reference.peer_id)));
     }
 
     const label = (text) => mentionText(String(text ?? ""), nameOf);
@@ -168,7 +189,7 @@ export default defineComponent({
     const openThought = (reference) =>
       router.push({ path: `/t/${encodeURIComponent(reference.id)}`, query: reference.peer_id ? { peer: reference.peer_id } : {} });
 
-    return { t, icons: ICONS, chat, query, results, searching, failed, close, choose, label, openThought };
+    return { t, icons: ICONS, chat, list, query, results, searching, failed, close, choose, detach, label, openThought };
   },
 });
 </script>
