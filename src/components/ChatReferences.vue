@@ -215,8 +215,12 @@ export default defineComponent({
 .chat-references__results {
   gap: 4px;
 }
+/* The search floats over the chat, so it brings its own surface. */
 .chat-references__picker {
   gap: 6px;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--jot-surface);
 }
 .chat-references__row {
   gap: 8px;

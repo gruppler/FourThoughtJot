@@ -1148,11 +1148,11 @@ export default defineComponent({
   max-height: 40vh;
   overflow-y: auto;
 }
+/* No surface of its own: the attached thoughts bring theirs, the composer its own. */
 .chat-page__bottom {
   position: sticky;
   bottom: var(--jot-footer-height, 0px);
   z-index: 2;
-  background: var(--jot-surface);
 }
 .chat-page__composer {
   position: relative;
