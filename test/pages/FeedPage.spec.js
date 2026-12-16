@@ -52,6 +52,25 @@ const fail = (route, status, error) =>
   server.use(...rhizome({ [route]: () => HttpResponse.json({ error }, { status }) }))
 
 describe('FeedPage', () => {
+  it('offers thoughts staked since the list loaded, and shows them on top when asked', async () => {
+    const { wrapper } = await mountFeed()
+    const first = cards(wrapper).length
+    expect(find(wrapper, 'show-new').exists()).toBe(false)
+    const top = rhizome.state.entries.reduce((x, y) => (x.id > y.id ? x : y))
+    rhizome.state.entries.push({ ...top, id: top.id + 100, thought: 'Fresh from elsewhere.', reply_to: null })
+    window.scrollTo = vi.fn()
+    await useFeedStore().checkNew()
+    await flushPromises()
+    expect(find(wrapper, 'show-new').text()).toBe('1 new thought')
+    expect(cards(wrapper)).toHaveLength(first)
+    await find(wrapper, 'show-new').trigger('click')
+    await flushPromises()
+    expect(cards(wrapper)).toHaveLength(first + 1)
+    expect(cards(wrapper)[0].props('entry').thought).toBe('Fresh from elsewhere.')
+    expect(window.scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' })
+    await vi.waitFor(() => expect(find(wrapper, 'show-new').exists()).toBe(false))
+  })
+
   it('is a q-page that lists the root thoughts and loads the peers', async () => {
     const { wrapper } = await mountFeed()
     expect(wrapper.find('.q-page').exists()).toBe(true)

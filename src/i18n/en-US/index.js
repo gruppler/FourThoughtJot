@@ -34,6 +34,8 @@ export default {
   Thinking: "Thinking…",
   messageIris: "Message {name}",
   referToThought: "Refer {name} to a thought",
+  newThoughts: "{count} new thought | {count} new thoughts",
+  newThoughtsMore: "{count}+ new thoughts",
   "Stake this thought?": "Stake this thought?",
   stakeAllConfirm: "Stake this thought? | Stake these {count} thoughts?",
   "Cast this vote?": "Cast this vote?",

@@ -761,3 +761,69 @@ describe('timeline', () => {
     expect(feed.range.min <= feed.range.max).toBe(true)
   })
 })
+
+describe('new thoughts', () => {
+  // A thought staked on the node after the list loaded, as someone else would.
+  function stakeElsewhere (thought) {
+    const top = rhizome.state.entries.reduce((a, b) => (a.id > b.id ? a : b))
+    const entry = { ...top, id: Math.max(...rhizome.state.entries.map((e) => e.id)) + 1, thought, reply_to: null, timestamp: new Date().toISOString() }
+    rhizome.state.entries.push(entry)
+    return entry
+  }
+
+  it('keeps newer thoughts waiting, then puts them on top', async () => {
+    const feed = await signedIn()
+    await feed.load()
+    const before = [...feed.ids]
+    await feed.checkNew()
+    expect(feed.waiting).toEqual([])
+
+    const one = stakeElsewhere('First news.')
+    const two = stakeElsewhere('Second news.')
+    await feed.checkNew()
+    expect(feed.waiting.map((e) => e.id)).toEqual([two.id, one.id])
+    expect(feed.waitingMore).toBe(false)
+    expect(feed.ids).toEqual(before)
+
+    await feed.showNew()
+    expect(feed.ids).toEqual([two.id, one.id, ...before])
+    expect(feed.waiting).toEqual([])
+  })
+
+  it('forgets waiting thoughts when the list loads again', async () => {
+    const feed = await signedIn()
+    await feed.load()
+    stakeElsewhere('News.')
+    await feed.checkNew()
+    expect(feed.waiting).toHaveLength(1)
+    await feed.setFilters({ type: 'question' })
+    expect(feed.waiting).toEqual([])
+  })
+
+  it('loads afresh when the whole first page is new', async () => {
+    const feed = await signedIn()
+    await feed.load()
+    const seen = new Set(feed.ids)
+    server.use(...rhizome({
+      'GET /api/fourthought/list': () => HttpResponse.json({ entries: [{ ...rhizome.state.entries[0], id: 900, reply_to: null }], next_cursor: null })
+    }))
+    await feed.checkNew()
+    expect(feed.waitingMore).toBe(true)
+    expect(feed.waiting.map((e) => e.id)).toEqual([900])
+    await feed.showNew()
+    expect(feed.ids).toEqual([900])
+    expect(seen.has(900)).toBe(false)
+  })
+
+  it('does not check a peer\'s search, or while offline', async () => {
+    const feed = await signedIn()
+    await feed.load()
+    const asked = requestsTo('/api/fourthought/list')
+    feed.offline = true
+    await feed.checkNew()
+    feed.offline = false
+    feed.filters = { ...feed.filters, source: { peer: 'peer-1' } }
+    await feed.checkNew()
+    expect(asked).toHaveLength(0)
+  })
+})

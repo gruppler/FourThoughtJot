@@ -17,6 +17,21 @@
           :label="t('Download these thoughts as CSV')"
         />
       </feed-filters>
+      <transition name="feed-page__new">
+        <div v-if="feed.waiting.length" class="feed-page__new row justify-center">
+          <q-btn
+            data-test="show-new"
+            rounded
+            unelevated
+            no-caps
+            color="primary"
+            text-color="on-primary"
+            :icon="icons.arrow_up"
+            :label="newLabel"
+            @click="showNew"
+          />
+        </div>
+      </transition>
     </div>
 
     <q-banner v-if="feed.offline" data-test="offline" rounded class="bg-warning text-dark" role="status">
@@ -103,6 +118,7 @@
 
 <script>
 import { computed, defineComponent, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useFeedListener } from "src/composables/feed-listener.js";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
 import { DEFAULT_FILTERS, useFeedStore } from "stores/feed";
@@ -207,6 +223,17 @@ export default defineComponent({
       if (route.path === "/" || route.path === COMPOSE_PATH) show(query);
     });
 
+    // New thoughts wait above the list until asked for, so it does not move while read.
+    useFeedListener();
+    const newLabel = computed(() => {
+      const count = feed.waiting.length;
+      return feed.waitingMore ? t("newThoughtsMore", { count }) : t("newThoughts", { count }, count);
+    });
+    async function showNew() {
+      await feed.showNew();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
     onMounted(() => {
       feed.loadPeers();
       show(route.query);
@@ -254,6 +281,8 @@ export default defineComponent({
     onBeforeUnmount(() => observer?.disconnect());
 
     return {
+      newLabel,
+      showNew,
       SKELETON_WIDTHS,
       t,
       icons: ICONS,
@@ -309,6 +338,25 @@ export default defineComponent({
 }
 .body--dark .feed-page__filters--stuck {
   box-shadow: 0 4px 6px -2px rgba(0, 0, 0, 0.6);
+}
+.feed-page__new {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 8px);
+  pointer-events: none;
+}
+.feed-page__new > * {
+  pointer-events: auto;
+}
+.feed-page__new-enter-active,
+.feed-page__new-leave-active {
+  transition: opacity 0.2s, transform 0.2s;
+}
+.feed-page__new-enter-from,
+.feed-page__new-leave-to {
+  opacity: 0;
+  transform: translateY(-8px);
 }
 .feed-page {
   max-width: 760px;

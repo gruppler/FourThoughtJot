@@ -48,6 +48,14 @@ export const useFeedStore = defineStore('feed', () => {
   const error = ref(null)
   const peers = ref([])
   /**
+   * Thoughts newer than the top of the list, found by `checkNew()` and not
+   * shown yet, newest first. `waitingMore` is set when the first page held
+   * nothing already shown, so there may be more than these.
+   */
+  const waiting = ref([])
+  const waitingMore = ref(false)
+  let checking = null
+  /**
    * Where the reader was in each list of filters, by `feedKey()`: the ids of
    * the thought at the top of the view and of the few after it (in case it is
    * gone), and how far below the filter bar its top edge was.
@@ -139,6 +147,8 @@ export const useFeedStore = defineStore('feed', () => {
   }
 
   function show (list, cursor) {
+    waiting.value = []
+    waitingMore.value = false
     ids.value = list.map((entry) => entry.id)
     byId.value = Object.fromEntries(list.map((entry) => [entry.id, entry]))
     nextCursor.value = cursor
@@ -229,6 +239,52 @@ export const useFeedStore = defineStore('feed', () => {
     }
   }
 
+  /**
+   * Asks the node for the first page again and keeps the thoughts above the
+   * first one already shown in `waiting`, leaving the list as it is. An empty
+   * list takes them at once. Not for a peer's search, nor while loading,
+   * offline or failed. Concurrent calls share one request. Never rejects.
+   */
+  function checkNew () {
+    if (filters.value.source?.peer || loading.value || offline.value || error.value) return Promise.resolve()
+    if (checking) return checking
+    const started = generation
+    checking = fetchPage(null).then((page) => {
+      if (started !== generation || loading.value) return
+      if (!ids.value.length) {
+        if (page.entries.length) show(page.entries, page.nextCursor)
+        return
+      }
+      const fresh = []
+      let overlap = false
+      for (const entry of page.entries) {
+        if (entry.id in byId.value) {
+          overlap = true
+          break
+        }
+        fresh.push(entry)
+      }
+      waiting.value = fresh
+      waitingMore.value = !overlap && fresh.length > 0
+    }, () => {}).finally(() => {
+      checking = null
+    })
+    return checking
+  }
+
+  /**
+   * Puts the waiting thoughts at the top of the list. When there may be more
+   * than those, loads page 1 afresh instead, so no thought is skipped.
+   */
+  function showNew () {
+    if (waitingMore.value) return load()
+    const fresh = waiting.value.filter((entry) => !(entry.id in byId.value))
+    for (const entry of fresh) byId.value[entry.id] = entry
+    ids.value.unshift(...fresh.map((entry) => entry.id))
+    waiting.value = []
+    return Promise.resolve()
+  }
+
   /** Repeats the request that set `error`: the next page, or else page 1. */
   function retry () {
     return moreFailed ? loadMore() : load()
@@ -314,11 +370,16 @@ export const useFeedStore = defineStore('feed', () => {
     error.value = null
     peers.value = []
     anchors.value = {}
+    checking = null
     rangeRun++
     range.value = null
   }
 
   return {
+    waiting,
+    waitingMore,
+    checkNew,
+    showNew,
     anchors,
     filters,
     ids,

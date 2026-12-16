@@ -43,6 +43,7 @@ export default {
   keyboard_arrow_left: "mdi-chevron-left",
   keyboard_arrow_right: "mdi-chevron-right",
   keyboard_arrow_up: "mdi-chevron-up",
+  arrow_up: "mdi-arrow-up",
   local: "mdi-home-group",
   link: "mdi-link-variant",
   share: "mdi-share-variant",
