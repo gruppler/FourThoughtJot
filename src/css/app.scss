@@ -231,9 +231,17 @@ body,
 // matching the page exactly.
 :root {
   --jot-page-background: #{$page-background};
+  // Opaque and plain, as Quasar's cards and menus: for what floats over the
+  // page (bars once they cast a shadow, lists that open over content).
+  --jot-surface: #fff;
 }
 .body--dark {
   --jot-page-background: #{$page-background-dark};
+  --jot-surface: #{$dark};
+}
+// Menus and popups never show the page through them.
+.q-menu {
+  background: var(--jot-surface);
 }
 .q-page-container {
   background: var(--jot-page-background);

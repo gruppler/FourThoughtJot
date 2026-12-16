@@ -315,6 +315,7 @@ export default defineComponent({
   transition: box-shadow 0.2s;
 }
 .thread-page__bar--stuck {
+  background: var(--jot-surface);
   box-shadow: 0 4px 6px -2px rgba(0, 0, 0, 0.2);
 }
 .body--dark .thread-page__bar--stuck {

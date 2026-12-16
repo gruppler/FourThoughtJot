@@ -334,6 +334,7 @@ export default defineComponent({
   height: 40px;
 }
 .feed-page__filters--stuck {
+  background: var(--jot-surface);
   box-shadow: 0 4px 6px -2px rgba(0, 0, 0, 0.2);
 }
 .body--dark .feed-page__filters--stuck {

@@ -516,6 +516,7 @@ export default defineComponent({
   padding-top: 8px;
   padding-bottom: 8px;
   gap: 8px;
+  background: var(--jot-surface);
   box-shadow: 0 4px 6px -2px rgba(0, 0, 0, 0.35);
 }
 .body--dark .chat-page__header {
@@ -554,7 +555,8 @@ export default defineComponent({
   max-height: 40vh;
   overflow-y: auto;
   border-radius: 8px;
-  background: var(--jot-card-background, rgba(127, 127, 127, 0.08));
+  background: var(--jot-surface);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
 }
 .chat-page__command {
   min-height: 36px;
@@ -602,7 +604,13 @@ export default defineComponent({
   white-space: pre-wrap;
 }
 .chat-page__composer {
+  position: relative;
+  z-index: 1;
   gap: 8px;
-  border-top: 1px solid rgba(127, 127, 127, 0.25);
+  background: var(--jot-surface);
+  box-shadow: 0 -4px 6px -2px rgba(0, 0, 0, 0.2);
+}
+.body--dark .chat-page__composer {
+  box-shadow: 0 -4px 6px -2px rgba(0, 0, 0, 0.6);
 }
 </style>
