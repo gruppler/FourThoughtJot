@@ -288,7 +288,7 @@ describe('ChatPage', () => {
     await wrapper.find('textarea').setValue('Hard question')
     await find(wrapper, 'composer').trigger('submit')
     await vi.waitFor(() => expect(find(wrapper, 'running').exists()).toBe(true))
-    expect(find(wrapper, 'step').text()).toBe('Thinking…')
+    expect(find(wrapper, 'step').text()).toBe('Working…')
     await vi.waitFor(() => expect(Object.keys(rhizome.state.chatRuns)).toHaveLength(1))
     Object.assign(Object.values(rhizome.state.chatRuns)[0], { status: 'failed', error: 'model unavailable' })
     await vi.waitFor(() => expect(find(wrapper, 'error').exists()).toBe(true), { timeout: 3000 })

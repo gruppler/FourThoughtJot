@@ -434,7 +434,8 @@ export default defineComponent({
 
     const currentStep = computed(() => {
       const last = chat.steps.at(-1);
-      return last ? last.description || last.tool : t("Thinking");
+      // Not "Thinking…": that names the model's own reasoning, shown apart.
+      return last ? last.description || last.tool : t("Working");
     });
     // A last message without an answer: its run failed, or the page was left
     // before the answer came.

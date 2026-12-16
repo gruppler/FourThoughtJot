@@ -19,7 +19,7 @@ test('a chat message is kept on the node, and the run reports its steps live', a
   await input.press('Enter')
   await expect(byTest(page, 'message-user')).toContainText('Hello from the e2e test')
   await expect(byTest(page, 'steps')).toBeVisible({ timeout: 30_000 })
-  await expect(byTest(page, 'step')).not.toHaveText('Thinking…')
+  await expect(byTest(page, 'step')).not.toHaveText('Working…')
   if (process.env.JOT_E2E_SHOT) await page.screenshot({ path: process.env.JOT_E2E_SHOT })
 
   await page.reload()

@@ -32,6 +32,7 @@ export default {
   Clear: "Clear",
   Send: "Send",
   Thinking: "Thinking…",
+  Working: "Working…",
   "Thought first": "Thought first",
   thinkFirst: "{name} thinks before answering",
   thinkFirstOn: "{name} thinks before answering. Slower, and only where the node's model can think",
