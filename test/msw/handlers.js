@@ -657,7 +657,7 @@ const defaults = {
     const runs = Object.entries(rhizome.state.chatRuns)
       .filter(([, run]) => run.speaker_id === acct.speaker.speaker_id)
       .map(([run_id, run]) => ({ run_id, status: run.status }))
-    const features = ['run_cancel', 'stake_confirmation', 'response_stream', 'thinking'].filter(has)
+    const features = ['run_cancel', 'stake_confirmation', 'response_stream', 'thinking', 'conversations'].filter(has)
     return HttpResponse.json({ runs, ...(features.length ? { features } : {}) })
   },
 

@@ -8,7 +8,7 @@
         flat
         dense
         no-caps
-        :icon="icons.reset"
+        :icon="chat.keepsChats ? icons.new_chat : icons.clear_chat"
         :label="t('New conversation')"
         :disable="chat.running"
         @click="setConfirming(true)"

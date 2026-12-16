@@ -55,6 +55,8 @@ export const useChatStore = defineStore('chat', () => {
   const thinking = ref('')
   // Whether the node thinks on request and keeps thinking with answers; null until known.
   const thinks = ref(null)
+  // Whether the node keeps past conversations (feature `conversations`), so a new one loses nothing.
+  const keepsChats = ref(false)
   const error = ref(null)
   // Stakes Iris proposed, awaiting the speaker (oldest first), and whether
   // the node asks at all: null until known, false where it stakes at once.
@@ -156,6 +158,7 @@ export const useChatStore = defineStore('chat', () => {
     const known = await chatFeatures()
     if (started !== epoch) return
     thinks.value = known.has('thinking')
+    keepsChats.value = known.has('conversations')
     confirmsStakes.value = known.has('stake_confirmation')
     if (!confirmsStakes.value) return
     try {
@@ -403,6 +406,7 @@ export const useChatStore = defineStore('chat', () => {
     epoch++
     features = null
     thinks.value = null
+    keepsChats.value = false
     streaming.value = ''
     thinking.value = ''
     proposals.value = []
@@ -424,7 +428,7 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   return {
-    messages, revision, loaded, loading, running, steps, streaming, thinking, thinks, error, attached, attach, detach,
+    messages, revision, loaded, loading, running, steps, streaming, thinking, thinks, keepsChats, error, attached, attach, detach,
     proposals, confirmsStakes, deciding, proposalErrors,
     load, send, discuss, retry, stop, clear, reset, loadProposals, stakeProposal, discardProposal
   }

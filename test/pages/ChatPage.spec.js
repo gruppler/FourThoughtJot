@@ -379,6 +379,18 @@ describe('ChatPage', () => {
     expect(findAll(wrapper, 'thread-prompt')).toHaveLength(0)
   })
 
+  it('shows New conversation as clearing where chats are not kept, and as adding where they are', async () => {
+    rhizome.state.chats['spk-alice'] = { revision: 1, messages: [{ role: 'user', content: 'Old' }] }
+    const lost = await mountChat()
+    await flushPromises()
+    expect(find(lost.wrapper, 'clear').find('.q-icon').classes()).toContain('mdi-delete-sweep-outline')
+    lost.wrapper.unmount()
+    useChatStore().reset()
+    rhizome.state.features = ['conversations']
+    const { wrapper } = await mountChat()
+    await vi.waitFor(() => expect(find(wrapper, 'clear').find('.q-icon').classes()).toContain('mdi-plus'))
+  })
+
   it('clears the conversation after confirming', async () => {
     rhizome.state.chats['spk-alice'] = { revision: 1, messages: [{ role: 'user', content: 'Old' }] }
     const { wrapper } = await mountChat()
