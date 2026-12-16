@@ -4,7 +4,7 @@ const routes = [
     component: () => import('layouts/AppLayout.vue'),
     children: [
       { path: '', component: () => import('pages/FeedPage.vue'), meta: { auth: true } },
-      { path: 'chat', component: () => import('pages/ChatPage.vue'), meta: { auth: true, chat: true } },
+      { path: 'chat', component: () => import('pages/ChatPage.vue'), meta: { auth: true, chat: true, placesItself: true } },
       { path: 't/:id', component: () => import('pages/ThreadPage.vue'), meta: { auth: true } },
       { path: 'compose', component: () => import('pages/FeedPage.vue'), meta: { auth: true } },
       { path: 'settings', component: () => import('pages/SettingsPage.vue'), meta: { auth: true } },

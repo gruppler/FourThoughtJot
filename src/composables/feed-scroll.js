@@ -139,6 +139,8 @@ export function feedScrollBehavior(feedPaths) {
   return (to, from, savedPosition) => {
     // A dialog opening or closing (only the hash changes) leaves the page where it is.
     if (to.path === from.path && JSON.stringify(to.query) === JSON.stringify(from.query) && to.hash !== from.hash) return false
+    // A page that puts the reader in place itself (the chat) is left to it.
+    if (to.meta?.placesItself) return false;
     if (feedPaths.includes(to.path)) {
       if (feedPaths.includes(from.path) && feedKey(to.query) === feedKey(from.query)) return false;
       if (useFeedStore().anchors[placeKey(to.query)] || storedPlace("feed", placeKey(to.query))) return false;

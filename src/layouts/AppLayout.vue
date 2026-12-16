@@ -1,6 +1,8 @@
 <template>
   <q-layout view="hHh LpR fFf">
     <q-header elevated class="text-on-primary">
+      <!-- Sticky parts of a page sit just inside the header and footer. -->
+      <q-resize-observer @resize="({ height }) => setBar('header', height)" />
       <q-toolbar>
         <q-avatar data-test="app-icon" size="36px" class="q-mr-sm">
           <img :src="appIcon" alt="" />
@@ -78,6 +80,7 @@
     </q-page-container>
 
     <q-footer v-if="!wide" bordered class="text-on-primary">
+      <q-resize-observer @resize="({ height }) => setBar('footer', height)" />
       <q-tabs dense align="justify" :aria-label="t('Navigation')">
         <q-route-tab
           v-for="item in nav"
@@ -94,7 +97,7 @@
 </template>
 
 <script>
-import { computed, defineComponent } from "vue";
+import { computed, defineComponent, watch } from "vue";
 import appIcon from "src/assets/app-icon.svg";
 import { useI18n } from "vue-i18n";
 import { useIrisName } from "src/composables/iris-name.js";
@@ -125,6 +128,11 @@ export default defineComponent({
     const { loggingOut, logout } = useLogout();
 
     const wide = computed(() => $q.screen.gt.xs);
+    // --jot-header-height and --jot-footer-height: what the fixed bars cover.
+    const setBar = (bar, height) => document.documentElement.style.setProperty(`--jot-${bar}-height`, `${height}px`);
+    watch(wide, (now) => {
+      if (now) setBar("footer", 0);
+    }, { immediate: true });
     const nav = computed(() => [
       { to: "/", icon: ICONS.feed, label: t("Feed") },
       ...(session.canChat ? [{ to: "/chat", icon: ICONS.chat, label: t("askIris", { name: irisName.value }) }] : []),
@@ -148,7 +156,7 @@ export default defineComponent({
     const chat = useChatStore();
     setBusy(() => composer.staking || composer.reviewing || chat.running || Boolean(route.hash));
 
-    return { t, irisName, appIcon, icons: ICONS, session, wide, nav, loggingOut, logout, nodeHost, update, applyUpdate };
+    return { t, irisName, appIcon, icons: ICONS, session, wide, setBar, nav, loggingOut, logout, nodeHost, update, applyUpdate };
   },
 });
 </script>

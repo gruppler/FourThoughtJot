@@ -1,6 +1,6 @@
 <template>
   <q-page class="chat-page column no-wrap" :style-fn="fill">
-    <div class="chat-page__header row items-center no-wrap q-px-md">
+    <div ref="headerEl" class="chat-page__header row items-center no-wrap q-px-md">
       <div class="col text-h6">{{ t("askIris", { name: irisName }) }}</div>
       <q-btn
         v-if="allowed && chat.messages.length"
@@ -31,7 +31,7 @@
     </div>
 
     <template v-else>
-      <div ref="scroller" class="chat-page__messages col q-px-md" data-test="messages" aria-live="polite" @scroll.passive="noteScroll">
+      <div ref="scroller" class="chat-page__messages q-px-md" data-test="messages" aria-live="polite">
         <div v-if="chat.loading && !chat.loaded" class="row justify-center q-pa-lg">
           <q-spinner size="28px" color="primary" />
         </div>
@@ -191,168 +191,171 @@
         </q-banner>
       </div>
 
-      <q-banner
-        v-if="chat.confirmsStakes === false"
-        data-test="unconfirmed"
-        dense
-        class="bg-warning text-dark q-mx-md"
-        role="status"
-      >
-        <template #avatar><q-icon :name="icons.info" /></template>
-        {{ t("irisStakesUnconfirmed", { name: irisName }) }}
-      </q-banner>
-
-      <div v-if="chat.removed" data-test="message-deleted" role="status" class="chat-page__undo row items-center no-wrap q-mx-md q-mt-sm q-px-sm">
-        <span class="col text-body2">{{ t("Deleted") }}</span>
-        <q-btn data-test="message-undo" flat dense no-caps color="primary" :icon="icons.undo" :label="t('Undo')" @click="chat.undoRemove()" />
-      </div>
-
-      <chat-references v-model:open="finding" class="q-px-md" :class="{ 'q-pt-sm': chat.attached.length || finding }" />
-      <form ref="composerEl" class="chat-page__composer row items-end no-wrap q-pa-md" data-test="composer" @submit.prevent="send">
-        <!-- Above the box, as wide as it: typing `/` keeps the input focused;
-             the `/` button puts the focus in the list instead. -->
-        <q-menu
-          v-if="composerEl"
-          :model-value="Boolean(commandList)"
-          :target="composerEl"
-          no-parent-event
-          :no-focus="!menuOpen"
-          :no-refocus="!menuOpen"
-          anchor="top left"
-          self="bottom left"
-          fit
-          :offset="[0, 4]"
-          max-height="40vh"
-          class="chat-page__commands"
-          @update:model-value="(shown) => shown || closeCommands()"
+      <!-- Kept in view at the bottom while the page scrolls. -->
+      <div class="chat-page__bottom">
+        <q-banner
+          v-if="chat.confirmsStakes === false"
+          data-test="unconfirmed"
+          dense
+          class="bg-warning text-dark q-mx-md"
+          role="status"
         >
-          <q-list
-            ref="commandsEl"
-            data-test="chat-commands"
-            role="listbox"
+          <template #avatar><q-icon :name="icons.info" /></template>
+          {{ t("irisStakesUnconfirmed", { name: irisName }) }}
+        </q-banner>
+
+        <div v-if="chat.removed" data-test="message-deleted" role="status" class="chat-page__undo row items-center no-wrap q-mx-md q-mt-sm q-px-sm">
+          <span class="col text-body2">{{ t("Deleted") }}</span>
+          <q-btn data-test="message-undo" flat dense no-caps color="primary" :icon="icons.undo" :label="t('Undo')" @click="chat.undoRemove()" />
+        </div>
+
+        <chat-references v-model:open="finding" class="q-px-md" :class="{ 'q-pt-sm': chat.attached.length || finding }" />
+        <form ref="composerEl" class="chat-page__composer row items-end no-wrap q-pa-md" data-test="composer" @submit.prevent="send">
+          <!-- Above the box, as wide as it: typing `/` keeps the input focused;
+               the `/` button puts the focus in the list instead. -->
+          <q-menu
+            v-if="composerEl"
+            :model-value="Boolean(commandList)"
+            :target="composerEl"
+            no-parent-event
+            :no-focus="!menuOpen"
+            :no-refocus="!menuOpen"
+            anchor="top left"
+            self="bottom left"
+            fit
+            :offset="[0, 4]"
+            max-height="40vh"
+            class="chat-page__commands"
+            @update:model-value="(shown) => shown || closeCommands()"
+          >
+            <q-list
+              ref="commandsEl"
+              data-test="chat-commands"
+              role="listbox"
+              :aria-label="t('Commands')"
+              :tabindex="menuOpen ? 0 : -1"
+              @keydown.down="moveCommand($event, 1)"
+              @keydown.up="moveCommand($event, -1)"
+              @keydown.enter.prevent="pickCommand"
+              @keydown.tab.exact="pickCommand"
+              @keydown.esc="closeCommands"
+            >
+              <q-item
+                v-for="(command, index) in commandList || []"
+                :key="command.name"
+                data-test="chat-command"
+                :dense="!narrow"
+                clickable
+                tabindex="-1"
+                role="option"
+                :active="index === commandIndex"
+                active-class="chat-page__command--active"
+                :aria-selected="String(index === commandIndex)"
+                @mousedown.prevent
+                @mouseenter="commandIndex = index"
+                @click="runCommand(command)"
+              >
+                <q-item-section avatar class="chat-page__command-icon"><q-icon :name="command.icon" size="20px" /></q-item-section>
+                <q-item-section>
+                  <!-- On a phone, roomy items with the help on its own line. -->
+                  <template v-if="narrow">
+                    <q-item-label class="text-weight-medium">/{{ command.name }}</q-item-label>
+                    <q-item-label caption>{{ commandHelp(command) }}</q-item-label>
+                  </template>
+                  <q-item-label v-else class="row no-wrap items-baseline">
+                    <span class="text-weight-medium q-mr-sm">/{{ command.name }}</span>
+                    <span class="text-caption text-grey-7 ellipsis">{{ commandHelp(command) }}</span>
+                  </q-item-label>
+                </q-item-section>
+              </q-item>
+              <q-item v-if="commandList && !commandList.length" data-test="chat-command-none" :dense="!narrow">
+                <q-item-section class="text-caption text-grey-7">{{ t("No commands match") }}</q-item-section>
+              </q-item>
+            </q-list>
+          </q-menu>
+          <q-btn
+            data-test="chat-reference-open"
+            round
+            flat
+            :color="finding ? 'primary' : undefined"
+            :icon="icons.reference"
+            :aria-label="t('referToThought', { name: irisName })"
+            :aria-expanded="String(finding)"
+            :disable="!chat.loaded"
+            @click="finding = !finding"
+          >
+            <q-tooltip>{{ t("referToThought", { name: irisName }) }}</q-tooltip>
+          </q-btn>
+          <q-btn
+            data-test="chat-commands-open"
+            round
+            flat
+            :color="commandList ? 'primary' : undefined"
+            icon="mdi-slash-forward-box"
             :aria-label="t('Commands')"
-            :tabindex="menuOpen ? 0 : -1"
+            :aria-expanded="String(Boolean(commandList))"
+            :disable="!chat.loaded"
+            @click="toggleCommands"
+          >
+            <q-tooltip>{{ t("Commands") }}</q-tooltip>
+          </q-btn>
+          <q-btn
+            v-if="chat.thinks"
+            data-test="chat-think"
+            round
+            flat
+            :color="settings.thinkFirst ? 'primary' : undefined"
+            :icon="icons.think"
+            :aria-label="t('thinkFirst', { name: irisName })"
+            :aria-pressed="String(settings.thinkFirst)"
+            @click="settings.setThinkFirst(!settings.thinkFirst)"
+          >
+            <q-tooltip>{{ t(settings.thinkFirst ? "thinkFirstOn" : "thinkFirstOff", { name: irisName }) }}</q-tooltip>
+          </q-btn>
+          <q-input
+            ref="input"
+            v-model="draft"
+            data-test="input"
+            class="col"
+            type="textarea"
+            autogrow
+            outlined
+            dense
+            :placeholder="t('messageIris', { name: irisName })"
+            :disable="!chat.loaded"
+            @keydown.enter.exact="enter"
             @keydown.down="moveCommand($event, 1)"
             @keydown.up="moveCommand($event, -1)"
-            @keydown.enter.prevent="pickCommand"
             @keydown.tab.exact="pickCommand"
             @keydown.esc="closeCommands"
+          />
+          <q-btn
+            v-if="chat.running"
+            data-test="stop"
+            round
+            color="negative"
+            text-color="white"
+            :icon="icons.stop"
+            :aria-label="t('Stop')"
+            @click="stop"
           >
-            <q-item
-              v-for="(command, index) in commandList || []"
-              :key="command.name"
-              data-test="chat-command"
-              :dense="!narrow"
-              clickable
-              tabindex="-1"
-              role="option"
-              :active="index === commandIndex"
-              active-class="chat-page__command--active"
-              :aria-selected="String(index === commandIndex)"
-              @mousedown.prevent
-              @mouseenter="commandIndex = index"
-              @click="runCommand(command)"
-            >
-              <q-item-section avatar class="chat-page__command-icon"><q-icon :name="command.icon" size="20px" /></q-item-section>
-              <q-item-section>
-                <!-- On a phone, roomy items with the help on its own line. -->
-                <template v-if="narrow">
-                  <q-item-label class="text-weight-medium">/{{ command.name }}</q-item-label>
-                  <q-item-label caption>{{ commandHelp(command) }}</q-item-label>
-                </template>
-                <q-item-label v-else class="row no-wrap items-baseline">
-                  <span class="text-weight-medium q-mr-sm">/{{ command.name }}</span>
-                  <span class="text-caption text-grey-7 ellipsis">{{ commandHelp(command) }}</span>
-                </q-item-label>
-              </q-item-section>
-            </q-item>
-            <q-item v-if="commandList && !commandList.length" data-test="chat-command-none" :dense="!narrow">
-              <q-item-section class="text-caption text-grey-7">{{ t("No commands match") }}</q-item-section>
-            </q-item>
-          </q-list>
-        </q-menu>
-        <q-btn
-          data-test="chat-reference-open"
-          round
-          flat
-          :color="finding ? 'primary' : undefined"
-          :icon="icons.reference"
-          :aria-label="t('referToThought', { name: irisName })"
-          :aria-expanded="String(finding)"
-          :disable="!chat.loaded"
-          @click="finding = !finding"
-        >
-          <q-tooltip>{{ t("referToThought", { name: irisName }) }}</q-tooltip>
-        </q-btn>
-        <q-btn
-          data-test="chat-commands-open"
-          round
-          flat
-          :color="commandList ? 'primary' : undefined"
-          icon="mdi-slash-forward-box"
-          :aria-label="t('Commands')"
-          :aria-expanded="String(Boolean(commandList))"
-          :disable="!chat.loaded"
-          @click="toggleCommands"
-        >
-          <q-tooltip>{{ t("Commands") }}</q-tooltip>
-        </q-btn>
-        <q-btn
-          v-if="chat.thinks"
-          data-test="chat-think"
-          round
-          flat
-          :color="settings.thinkFirst ? 'primary' : undefined"
-          :icon="icons.think"
-          :aria-label="t('thinkFirst', { name: irisName })"
-          :aria-pressed="String(settings.thinkFirst)"
-          @click="settings.setThinkFirst(!settings.thinkFirst)"
-        >
-          <q-tooltip>{{ t(settings.thinkFirst ? "thinkFirstOn" : "thinkFirstOff", { name: irisName }) }}</q-tooltip>
-        </q-btn>
-        <q-input
-          ref="input"
-          v-model="draft"
-          data-test="input"
-          class="col"
-          type="textarea"
-          autogrow
-          outlined
-          dense
-          :placeholder="t('messageIris', { name: irisName })"
-          :disable="!chat.loaded"
-          @keydown.enter.exact="enter"
-          @keydown.down="moveCommand($event, 1)"
-          @keydown.up="moveCommand($event, -1)"
-          @keydown.tab.exact="pickCommand"
-          @keydown.esc="closeCommands"
-        />
-        <q-btn
-          v-if="chat.running"
-          data-test="stop"
-          round
-          color="negative"
-          text-color="white"
-          :icon="icons.stop"
-          :aria-label="t('Stop')"
-          @click="stop"
-        >
-          <q-tooltip>{{ t("Stop and take the message back") }}</q-tooltip>
-        </q-btn>
-        <q-btn
-          v-else
-          data-test="send"
-          type="submit"
-          round
-          color="primary"
-          text-color="on-primary"
-          :icon="icons.send"
-          :aria-label="t('Send')"
-          :disable="!draft.trim() || !chat.loaded"
-        >
-          <q-tooltip>{{ t("Send") }}</q-tooltip>
-        </q-btn>
-      </form>
+            <q-tooltip>{{ t("Stop and take the message back") }}</q-tooltip>
+          </q-btn>
+          <q-btn
+            v-else
+            data-test="send"
+            type="submit"
+            round
+            color="primary"
+            text-color="on-primary"
+            :icon="icons.send"
+            :aria-label="t('Send')"
+            :disable="!draft.trim() || !chat.loaded"
+          >
+            <q-tooltip>{{ t("Send") }}</q-tooltip>
+          </q-btn>
+        </form>
+      </div>
     </template>
   </q-page>
 </template>
@@ -550,10 +553,16 @@ export default defineComponent({
     });
     onBeforeUnmount(() => clearTimeout(undoTimer));
 
+    // The page scrolls, not the messages: its own scrollbar, at its edge.
+    const headerEl = ref(null);
+    const page = () => document.scrollingElement ?? document.documentElement;
+    const nearBottom = (px) => page().scrollHeight - window.scrollY - window.innerHeight < px;
+    // The top of what can be read: just under the sticky header.
+    const viewTop = () => headerEl.value?.getBoundingClientRect().bottom ?? 0;
+
     async function scrollDown() {
       await nextTick();
-      const el = scroller.value;
-      if (el) el.scrollTop = el.scrollHeight;
+      window.scrollTo({ left: 0, top: page().scrollHeight });
     }
 
     // The reader's place in the conversation, by message, kept through
@@ -567,8 +576,8 @@ export default defineComponent({
     function placeNow() {
       const el = scroller.value;
       if (!el || !placed) return null;
-      if (el.scrollHeight - el.scrollTop - el.clientHeight < AT_BOTTOM_PX) return { bottom: true };
-      const top = el.getBoundingClientRect().top;
+      if (nearBottom(AT_BOTTOM_PX)) return { bottom: true };
+      const top = viewTop();
       const first = [...el.querySelectorAll("[data-message-index]")].find((item) => item.getBoundingClientRect().bottom > top);
       if (!first) return { bottom: true };
       return { index: Number(first.dataset.messageIndex), offset: first.getBoundingClientRect().top - top, count: chat.messages.length };
@@ -587,7 +596,7 @@ export default defineComponent({
       const place = storedPlace("chat", PLACE_KEY);
       // A conversation since cleared or replaced is not where they were.
       const item = place && place.count <= chat.messages.length ? el?.querySelector(`[data-message-index="${place.index}"]`) : null;
-      if (el && item) el.scrollTop += item.getBoundingClientRect().top - el.getBoundingClientRect().top - place.offset;
+      if (el && item) window.scrollBy({ left: 0, top: item.getBoundingClientRect().top - viewTop() - place.offset });
       else await scrollDown();
       placed = true;
     }
@@ -627,7 +636,8 @@ export default defineComponent({
     const { open: confirming, setOpen: setConfirming } = useRouteDialog("clear-chat");
     // The page is exactly the viewport's height, so only the messages scroll
     // and the composer stays at the bottom.
-    const fill = (offset, height) => ({ height: `${height - offset}px` });
+    // At least the window's height, so a short conversation keeps the composer at the bottom.
+    const fill = (offset, height) => ({ minHeight: `${height - offset}px` });
 
     watch(
       // A string, which changes only when one of them does (a new array would every time).
@@ -639,8 +649,7 @@ export default defineComponent({
     watch(
       () => chat.streaming.length + chat.thinking.length,
       () => {
-        const el = scroller.value;
-        if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 80) scrollDown();
+        if (nearBottom(80)) scrollDown();
       },
     );
 
@@ -648,7 +657,11 @@ export default defineComponent({
       if (allowed.value && !chat.loaded && !chat.loading) chat.load().then(placeReader);
       else if (chat.loaded) placeReader();
     });
-    onBeforeUnmount(() => clearTimeout(noting));
+    window.addEventListener("scroll", noteScroll, { passive: true });
+    onBeforeUnmount(() => {
+      clearTimeout(noting);
+      window.removeEventListener("scroll", noteScroll);
+    });
     watch(allowed, (now) => {
       // Known only after the page opened (a refresh): place the reader once it loads.
       if (now && !chat.loaded && !chat.loading) chat.load().then(placeReader);
@@ -678,7 +691,7 @@ export default defineComponent({
       settings,
       draft,
       scroller,
-      noteScroll,
+      headerEl,
       editing,
       editDraft,
       startEdit,
@@ -709,7 +722,8 @@ export default defineComponent({
   width: 100%;
 }
 .chat-page__messages {
-  overflow-y: auto;
+  /* Fills a short page, and grows with a long one: the page scrolls. */
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -722,8 +736,9 @@ export default defineComponent({
   max-width: 28em;
 }
 .chat-page__header {
-  position: relative;
-  z-index: 1;
+  position: sticky;
+  top: var(--jot-header-height, 50px);
+  z-index: 2;
   min-height: 56px;
   padding-top: 8px;
   padding-bottom: 8px;
@@ -766,6 +781,8 @@ export default defineComponent({
 @media (hover: hover) {
   .chat-page__messages {
     gap: 28px;
+    /* Room for the last message's actions above the composer. */
+    padding-bottom: 30px;
   }
   .chat-page__message {
     position: relative;
@@ -854,6 +871,12 @@ export default defineComponent({
   padding: 0 8px 8px;
   max-height: 40vh;
   overflow-y: auto;
+}
+.chat-page__bottom {
+  position: sticky;
+  bottom: var(--jot-footer-height, 0px);
+  z-index: 2;
+  background: var(--jot-surface);
 }
 .chat-page__composer {
   position: relative;
