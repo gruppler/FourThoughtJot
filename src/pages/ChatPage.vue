@@ -133,7 +133,20 @@
       </q-banner>
 
       <chat-references v-model:open="finding" class="q-px-md" :class="{ 'q-pt-sm': chat.attached.length || finding }" />
-      <div v-if="commandList" data-test="chat-commands" class="chat-page__commands q-mx-md q-mt-sm column no-wrap" role="listbox" :aria-label="t('Commands')">
+      <div
+        v-if="commandList"
+        ref="commandsEl"
+        data-test="chat-commands"
+        class="chat-page__commands q-mx-md q-mt-sm column no-wrap"
+        role="listbox"
+        :tabindex="menuOpen ? 0 : -1"
+        :aria-label="t('Commands')"
+        @keydown.down="moveCommand($event, 1)"
+        @keydown.up="moveCommand($event, -1)"
+        @keydown.enter.prevent="pickCommand"
+        @keydown.tab.exact="pickCommand"
+        @keydown.esc="closeCommands"
+      >
         <div
           v-for="(command, index) in commandList"
           :key="command.name"
@@ -173,8 +186,9 @@
           :color="commandList ? 'primary' : undefined"
           icon="mdi-slash-forward-box"
           :aria-label="t('Commands')"
+          :aria-expanded="String(Boolean(commandList))"
           :disable="!chat.loaded"
-          @click="openCommands"
+          @click="toggleCommands"
         >
           <q-tooltip>{{ t("Commands") }}</q-tooltip>
         </q-btn>
@@ -274,8 +288,13 @@ export default defineComponent({
 
     // Slash commands: typing `/` lists them, filtered by what follows.
     const commandIndex = ref(0);
+    // Opened by the `/` button: lists every command without touching the
+    // draft or raising a keyboard; the input takes focus once one is picked.
+    const menuOpen = ref(false);
+    const commandsEl = ref(null);
     const commandList = computed(() => {
-      const query = commandQuery(draft.value);
+      const typed = commandQuery(draft.value);
+      const query = typed ?? (menuOpen.value ? "" : null);
       if (query === null) return null;
       return matchCommands(query, { canStake: session.canStake, attached: chat.attached.length });
     });
@@ -288,15 +307,34 @@ export default defineComponent({
       await nextTick();
       input.value?.focus();
     }
-    function openCommands() {
-      if (!draft.value.trim()) draft.value = "/";
-      focusInput();
+    async function toggleCommands() {
+      if (commandList.value) {
+        closeCommands();
+        return;
+      }
+      menuOpen.value = true;
+      await nextTick();
+      commandsEl.value?.focus();
     }
     function closeCommands(event) {
       if (!commandList.value) return;
       event?.stopPropagation();
-      draft.value = "";
+      if (commandQuery(draft.value) !== null) draft.value = "";
+      menuOpen.value = false;
     }
+    // Typing goes back to the input's own `/` list.
+    watch(draft, () => {
+      menuOpen.value = false;
+    });
+    // A press anywhere outside the list and its button closes it.
+    function closeOutside(event) {
+      if (!menuOpen.value) return;
+      const target = event.target;
+      if (commandsEl.value?.contains(target) || target.closest?.('[data-test="chat-commands-open"]')) return;
+      menuOpen.value = false;
+    }
+    onMounted(() => document.addEventListener("pointerdown", closeOutside, true));
+    onBeforeUnmount(() => document.removeEventListener("pointerdown", closeOutside, true));
     function moveCommand(event, step) {
       const count = commandList.value?.length;
       if (!count) return;
@@ -310,6 +348,7 @@ export default defineComponent({
     }
     async function runCommand(command) {
       if (!command) return;
+      menuOpen.value = false;
       if (command.action === "clear") {
         draft.value = "";
         setConfirming(true);
@@ -418,7 +457,9 @@ export default defineComponent({
       commandList,
       commandIndex,
       commandHelp,
-      openCommands,
+      toggleCommands,
+      menuOpen,
+      commandsEl,
       closeCommands,
       moveCommand,
       pickCommand,

@@ -193,15 +193,51 @@ describe('ChatPage', () => {
 
     it('moves through them with the arrows, and Escape puts them away', async () => {
       const { wrapper } = await mountChat()
-      await find(wrapper, 'chat-commands-open').trigger('click')
       const input = wrapper.find('textarea')
-      expect(input.element.value).toBe('/')
+      await input.setValue('/')
       await input.trigger('keydown', { key: 'ArrowUp' })
       expect(find(wrapper, 'chat-command').attributes('aria-selected')).toBe('false')
       expect(findAll(wrapper, 'chat-command').at(-1).attributes('aria-selected')).toBe('true')
       await input.trigger('keydown', { key: 'Escape' })
       expect(input.element.value).toBe('')
       expect(find(wrapper, 'chat-commands').exists()).toBe(false)
+    })
+
+    it('opens from its button without typing a slash, and closes the way it opened', async () => {
+      const { wrapper } = await mountChat()
+      const input = wrapper.find('textarea')
+      const open = find(wrapper, 'chat-commands-open')
+      await open.trigger('click')
+      await flushPromises()
+      expect(input.element.value).toBe('')
+      expect(document.activeElement).not.toBe(input.element)
+      expect(document.activeElement).toBe(find(wrapper, 'chat-commands').element)
+      expect(open.attributes('aria-expanded')).toBe('true')
+      // The button again.
+      await open.trigger('click')
+      expect(find(wrapper, 'chat-commands').exists()).toBe(false)
+      // Escape, from the list.
+      await open.trigger('click')
+      await flushPromises()
+      await find(wrapper, 'chat-commands').trigger('keydown', { key: 'Escape' })
+      expect(find(wrapper, 'chat-commands').exists()).toBe(false)
+      // A press elsewhere.
+      await open.trigger('click')
+      await flushPromises()
+      document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+      await flushPromises()
+      expect(find(wrapper, 'chat-commands').exists()).toBe(false)
+      // Picking one, by keyboard, focuses the input with its prompt.
+      await open.trigger('click')
+      await flushPromises()
+      const list = find(wrapper, 'chat-commands')
+      await list.trigger('keydown', { key: 'ArrowDown' })
+      await list.trigger('keydown', { key: 'Enter' })
+      await flushPromises()
+      expect(input.element.value).toBe('What are the strongest arguments and evidence against my recent thoughts?')
+      expect(document.activeElement).toBe(input.element)
+      expect(find(wrapper, 'chat-commands').exists()).toBe(false)
+      wrapper.unmount()
     })
 
     it('words prompts for the attached thoughts, and integrates the referred thread', async () => {
