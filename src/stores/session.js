@@ -41,6 +41,11 @@ export const useSessionStore = defineStore('session', () => {
   const lastError = ref(null)
 
   const canStake = computed(() => access.value?.stake === true)
+  // As in Rhizome: the node's agent, and some model to run it on.
+  const canChat = computed(() => {
+    const a = access.value ?? {}
+    return a.use_agents === true && Boolean(a.use_local_models || a.use_paid_models || a.use_subscription_models)
+  })
   const displayName = computed(() => account.value?.speaker?.display_name ?? '')
   const speakerId = computed(() => speakerOf(account.value))
 
@@ -335,6 +340,7 @@ export const useSessionStore = defineStore('session', () => {
     status,
     lastError,
     canStake,
+    canChat,
     displayName,
     speakerId,
     init,

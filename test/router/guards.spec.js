@@ -15,7 +15,8 @@ const testRoutes = [
   { path: '/', component: Stub, meta: { auth: true } },
   { path: '/t/:id', component: Stub, meta: { auth: true } },
   { path: '/login', component: Stub },
-  { path: '/options', component: Stub }
+  { path: '/options', component: Stub },
+  { path: '/chat', component: Stub, meta: { auth: true, chat: true } }
 ]
 
 async function routerWithGuard () {
@@ -34,6 +35,20 @@ describe('authGuard', () => {
     const url = new URL(router.currentRoute.value.fullPath, 'http://app.test')
     expect(url.searchParams.get('next')).toBe('/t/5?peer=x')
     expect(router.resolve('/login?next=%2Ft%2F5%3Fpeer%3Dx').query).toEqual({ next: '/t/5?peer=x' })
+  })
+
+  it('sends an account without the agent from the chat to the feed', async () => {
+    rhizome.signIn('reader')
+    const router = await routerWithGuard()
+    await router.push('/chat')
+    expect(router.currentRoute.value.path).toBe('/')
+  })
+
+  it('lets an account with the agent into the chat', async () => {
+    rhizome.signIn('alice')
+    const router = await routerWithGuard()
+    await router.push('/chat')
+    expect(router.currentRoute.value.path).toBe('/chat')
   })
 
   it('lets an authenticated user through', async () => {

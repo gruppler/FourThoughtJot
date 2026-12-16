@@ -349,7 +349,7 @@ export default defineComponent({
     );
     // Rhizome shares only non-private thoughts, and only a staker may ask.
     const canShare = computed(() => props.entry.tier !== "private");
-    const canAskIris = computed(() => session.access?.use_agents === true);
+    const canAskIris = computed(() => session.canChat);
     const irisName = useIrisName();
 
     /** Points the next chat message at this thought and opens the chat. */

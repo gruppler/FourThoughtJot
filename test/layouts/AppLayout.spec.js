@@ -21,8 +21,8 @@ afterEach(resetApp)
 
 const Page = (name) => ({ name, render: () => h('p', { class: name }, name) })
 
-async function mountLayout ({ wide = false } = {}) {
-  rhizome.signIn('alice')
+async function mountLayout ({ wide = false, login = 'alice' } = {}) {
+  rhizome.signIn(login)
   await useSessionStore().init()
   const router = memoryRouter([
     {
@@ -104,6 +104,11 @@ describe('AppLayout', () => {
     await wrapper.find('[data-test="app-update-reload"]').trigger('click')
     expect(postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' })
     delete navigator.serviceWorker
+  })
+
+  it('has no agent tab for an account without the agent', async () => {
+    const { wrapper } = await mountLayout({ login: 'reader' })
+    expect(wrapper.findComponent(QFooter).findAllComponents(QRouteTab).map((tab) => tab.text())).toEqual(['Feed', 'Settings'])
   })
 
   it("names the agent tab after the node's agent", async () => {

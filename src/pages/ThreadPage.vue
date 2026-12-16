@@ -137,10 +137,7 @@ export default defineComponent({
     const chat = useChatStore();
     const session = useSessionStore();
     // As in Rhizome: agents, and some model to run them on.
-    const canDiscuss = computed(() => {
-      const access = session.access ?? {};
-      return access.use_agents === true && Boolean(access.use_local_models || access.use_paid_models || access.use_subscription_models);
-    });
+    const canDiscuss = computed(() => session.canChat);
 
     /**
      * Points the next chat message at this thread's thought and opens the

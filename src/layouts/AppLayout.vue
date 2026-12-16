@@ -127,7 +127,7 @@ export default defineComponent({
     const wide = computed(() => $q.screen.gt.xs);
     const nav = computed(() => [
       { to: "/", icon: ICONS.feed, label: t("Feed") },
-      { to: "/chat", icon: ICONS.chat, label: t("askIris", { name: irisName.value }) },
+      ...(session.canChat ? [{ to: "/chat", icon: ICONS.chat, label: t("askIris", { name: irisName.value }) }] : []),
       { to: "/settings", icon: ICONS.settings, label: t("Settings") },
     ]);
 
