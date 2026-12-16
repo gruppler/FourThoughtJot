@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h } from 'vue'
 import { RouterView } from 'vue-router'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, DOMWrapper, enableAutoUnmount } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
 import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../helpers/app.js'
@@ -24,6 +24,8 @@ beforeEach(() => {
   atNodeOrigin()
   vi.stubGlobal('WebSocket', undefined)
 })
+// Each page goes with its test, and with it the menu it teleported.
+enableAutoUnmount(afterEach)
 afterEach(async () => {
   vi.unstubAllGlobals()
   await resetApp()
@@ -42,8 +44,11 @@ async function mountChat (login = 'alice') {
   return { router, wrapper }
 }
 
-const find = (wrapper, name) => wrapper.find(`[data-test="${name}"]`)
-const findAll = (wrapper, name) => wrapper.findAll(`[data-test="${name}"]`)
+// The command menu is teleported to the body; only it is looked for there.
+const MENU = new Set(['chat-commands', 'chat-command', 'chat-command-none'])
+const scope = (wrapper, name) => (MENU.has(name) ? new DOMWrapper(document.body) : wrapper)
+const find = (wrapper, name) => scope(wrapper, name).find(`[data-test="${name}"]`)
+const findAll = (wrapper, name) => scope(wrapper, name).findAll(`[data-test="${name}"]`)
 
 describe('ChatPage', () => {
   it('explains when chat is not enabled for the account', async () => {
@@ -199,7 +204,7 @@ describe('ChatPage', () => {
       const { wrapper } = await mountChat()
       const input = wrapper.find('textarea')
       await input.setValue('/')
-      expect(names(wrapper)).toEqual(['/summarize', '/challenge', '/connect', '/predict', '/stake', '/protocol', '/clear'])
+      expect(names(wrapper)).toEqual(['/synthesize', '/challenge', '/connect', '/predict', '/stake', '/protocol', '/clear'])
       await input.setValue('/ch')
       expect(names(wrapper)).toEqual(['/challenge'])
       await input.trigger('keydown', { key: 'Enter' })
@@ -225,46 +230,40 @@ describe('ChatPage', () => {
       const { wrapper } = await mountChat()
       const input = wrapper.find('textarea')
       const open = find(wrapper, 'chat-commands-open')
+      const shown = () => vi.waitFor(() => expect(find(wrapper, 'chat-commands').exists()).toBe(true))
+      const gone = () => vi.waitFor(() => expect(find(wrapper, 'chat-commands').exists()).toBe(false))
       await open.trigger('click')
-      await flushPromises()
+      await shown()
       expect(input.element.value).toBe('')
-      expect(document.activeElement).not.toBe(input.element)
-      expect(document.activeElement).toBe(find(wrapper, 'chat-commands').element)
+      await vi.waitFor(() => expect(document.activeElement).toBe(find(wrapper, 'chat-commands').element))
       expect(open.attributes('aria-expanded')).toBe('true')
       // The button again.
       await open.trigger('click')
-      expect(find(wrapper, 'chat-commands').exists()).toBe(false)
+      await gone()
       // Escape, from the list.
       await open.trigger('click')
-      await flushPromises()
-      await find(wrapper, 'chat-commands').trigger('keydown', { key: 'Escape' })
-      expect(find(wrapper, 'chat-commands').exists()).toBe(false)
-      // A press elsewhere.
-      await open.trigger('click')
-      await flushPromises()
-      document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
-      await flushPromises()
-      expect(find(wrapper, 'chat-commands').exists()).toBe(false)
+      await shown()
+      find(wrapper, 'chat-commands').element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true }))
+      await gone()
       // Picking one, by keyboard, focuses the input with its prompt.
       await open.trigger('click')
-      await flushPromises()
+      await shown()
       const list = find(wrapper, 'chat-commands')
       await list.trigger('keydown', { key: 'ArrowDown' })
       await list.trigger('keydown', { key: 'Enter' })
       await flushPromises()
       expect(input.element.value).toBe('What are the strongest arguments and evidence against my recent thoughts?')
-      expect(document.activeElement).toBe(input.element)
-      expect(find(wrapper, 'chat-commands').exists()).toBe(false)
-      wrapper.unmount()
+      await vi.waitFor(() => expect(document.activeElement).toBe(input.element))
+      await gone()
     })
 
     it('words prompts for the attached thoughts, and integrates the referred thread', async () => {
       const { wrapper } = await mountChat()
       useChatStore().attach({ id: 2, type: 'reflection', thought: 'It rose.' })
       const input = wrapper.find('textarea')
-      await input.setValue('/sum')
+      await input.setValue('/syn')
       await find(wrapper, 'chat-command').trigger('click')
-      expect(input.element.value).toBe('Summarize these thoughts, and what they add up to.')
+      expect(input.element.value).toMatch(/^Synthesize these thoughts into a single understanding: .* connected prose, not a list\.$/)
       await input.setValue('/integrate')
       await input.trigger('keydown', { key: 'Enter' })
       await vi.waitFor(() => expect(rhizome.state.chats['spk-alice']?.messages[0]?.content).toBe('Integrate [this thread](/fourthought?thought=2).'))

@@ -120,39 +120,64 @@
       </q-banner>
 
       <chat-references v-model:open="finding" class="q-px-md" :class="{ 'q-pt-sm': chat.attached.length || finding }" />
-      <div
-        v-if="commandList"
-        ref="commandsEl"
-        data-test="chat-commands"
-        class="chat-page__commands q-mx-md q-mt-sm column no-wrap"
-        role="listbox"
-        :tabindex="menuOpen ? 0 : -1"
-        :aria-label="t('Commands')"
-        @keydown.down="moveCommand($event, 1)"
-        @keydown.up="moveCommand($event, -1)"
-        @keydown.enter.prevent="pickCommand"
-        @keydown.tab.exact="pickCommand"
-        @keydown.esc="closeCommands"
-      >
-        <div
-          v-for="(command, index) in commandList"
-          :key="command.name"
-          data-test="chat-command"
-          class="chat-page__command row items-center no-wrap q-px-sm"
-          :class="{ 'chat-page__command--active': index === commandIndex }"
-          role="option"
-          :aria-selected="String(index === commandIndex)"
-          @mousedown.prevent
-          @mouseenter="commandIndex = index"
-          @click="runCommand(command)"
+      <form ref="composerEl" class="chat-page__composer row items-end no-wrap q-pa-md" data-test="composer" @submit.prevent="send">
+        <!-- Above the box, as wide as it: typing `/` keeps the input focused;
+             the `/` button puts the focus in the list instead. -->
+        <q-menu
+          v-if="composerEl"
+          :model-value="Boolean(commandList)"
+          :target="composerEl"
+          no-parent-event
+          :no-focus="!menuOpen"
+          :no-refocus="!menuOpen"
+          anchor="top left"
+          self="bottom left"
+          fit
+          :offset="[0, 4]"
+          max-height="40vh"
+          class="chat-page__commands"
+          @update:model-value="(shown) => shown || closeCommands()"
         >
-          <q-icon :name="command.icon" size="20px" class="q-mr-sm" />
-          <span class="text-weight-medium q-mr-sm">/{{ command.name }}</span>
-          <span class="text-caption text-grey-7 ellipsis">{{ commandHelp(command) }}</span>
-        </div>
-        <div v-if="!commandList.length" data-test="chat-command-none" class="text-caption text-grey-7 q-pa-sm">{{ t("No commands match") }}</div>
-      </div>
-      <form class="chat-page__composer row items-end no-wrap q-pa-md" data-test="composer" @submit.prevent="send">
+          <q-list
+            ref="commandsEl"
+            data-test="chat-commands"
+            role="listbox"
+            :aria-label="t('Commands')"
+            :tabindex="menuOpen ? 0 : -1"
+            @keydown.down="moveCommand($event, 1)"
+            @keydown.up="moveCommand($event, -1)"
+            @keydown.enter.prevent="pickCommand"
+            @keydown.tab.exact="pickCommand"
+            @keydown.esc="closeCommands"
+          >
+            <q-item
+              v-for="(command, index) in commandList || []"
+              :key="command.name"
+              data-test="chat-command"
+              dense
+              clickable
+              tabindex="-1"
+              role="option"
+              :active="index === commandIndex"
+              active-class="chat-page__command--active"
+              :aria-selected="String(index === commandIndex)"
+              @mousedown.prevent
+              @mouseenter="commandIndex = index"
+              @click="runCommand(command)"
+            >
+              <q-item-section avatar class="chat-page__command-icon"><q-icon :name="command.icon" size="20px" /></q-item-section>
+              <q-item-section>
+                <q-item-label class="row no-wrap items-baseline">
+                  <span class="text-weight-medium q-mr-sm">/{{ command.name }}</span>
+                  <span class="text-caption text-grey-7 ellipsis">{{ commandHelp(command) }}</span>
+                </q-item-label>
+              </q-item-section>
+            </q-item>
+            <q-item v-if="commandList && !commandList.length" data-test="chat-command-none" dense>
+              <q-item-section class="text-caption text-grey-7">{{ t("No commands match") }}</q-item-section>
+            </q-item>
+          </q-list>
+        </q-menu>
         <q-btn
           data-test="chat-reference-open"
           round
@@ -279,6 +304,7 @@ export default defineComponent({
     // draft or raising a keyboard; the input takes focus once one is picked.
     const menuOpen = ref(false);
     const commandsEl = ref(null);
+    const composerEl = ref(null);
     const commandList = computed(() => {
       const typed = commandQuery(draft.value);
       const query = typed ?? (menuOpen.value ? "" : null);
@@ -301,7 +327,7 @@ export default defineComponent({
       }
       menuOpen.value = true;
       await nextTick();
-      commandsEl.value?.focus();
+      commandsEl.value?.$el?.focus();
     }
     function closeCommands(event) {
       if (!commandList.value) return;
@@ -313,15 +339,11 @@ export default defineComponent({
     watch(draft, () => {
       menuOpen.value = false;
     });
-    // A press anywhere outside the list and its button closes it.
-    function closeOutside(event) {
-      if (!menuOpen.value) return;
-      const target = event.target;
-      if (commandsEl.value?.contains(target) || target.closest?.('[data-test="chat-commands-open"]')) return;
-      menuOpen.value = false;
-    }
-    onMounted(() => document.addEventListener("pointerdown", closeOutside, true));
-    onBeforeUnmount(() => document.removeEventListener("pointerdown", closeOutside, true));
+    // The active command stays in view as the arrows move through a long list.
+    watch(commandIndex, async () => {
+      await nextTick();
+      commandsEl.value?.$el?.querySelector?.(".chat-page__command--active")?.scrollIntoView?.({ block: "nearest" });
+    });
     function moveCommand(event, step) {
       const count = commandList.value?.length;
       if (!count) return;
@@ -448,6 +470,7 @@ export default defineComponent({
       toggleCommands,
       menuOpen,
       commandsEl,
+      composerEl,
       closeCommands,
       moveCommand,
       pickCommand,
@@ -539,21 +562,6 @@ export default defineComponent({
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.chat-page__commands {
-  max-height: 40vh;
-  overflow-y: auto;
-  border-radius: 8px;
-  background: var(--jot-surface);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
-}
-.chat-page__command {
-  min-height: 36px;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.chat-page__command--active {
-  background: rgba(127, 127, 127, 0.18);
-}
 .chat-page__references {
   gap: 4px;
   margin-top: 6px;
@@ -593,5 +601,22 @@ export default defineComponent({
 }
 .body--dark .chat-page__composer {
   box-shadow: 0 -4px 6px -2px rgba(0, 0, 0, 0.6);
+}
+</style>
+
+<style>
+/* The command menu is teleported to the body, out of reach of scoped styles. */
+.chat-page__commands {
+  border-radius: 8px;
+}
+.chat-page__command--active {
+  color: inherit;
+  background: rgba(127, 127, 127, 0.18);
+}
+.chat-page__command-icon {
+  min-width: 36px;
+}
+.chat-page__commands .q-list:focus {
+  outline: none;
 }
 </style>
