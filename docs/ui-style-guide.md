@@ -24,7 +24,7 @@ The rules that make Jot feel calm and trustworthy, and why each one exists. Most
 - **The page scrolls, not a box inside it.** Long content scrolls with the window, so the scrollbar is at the window edge and Back can restore the position. Bars that must stay in view are `position: sticky` against `--jot-header-height` and `--jot-footer-height`, which `AppLayout` measures and keeps up to date.
 - **Room for reading.** Text that is read, such as Iris's answers, takes the full column width. Only the speaker's own chat messages are bubbles (at most 88%).
 - **Hold the size while loading.** Skeletons take the place and size of what they stand for (a reference strip, its caption, its scores), so nothing shifts when the real content arrives.
-- **Actions take no room until they need it.** With a mouse, row actions can be placed in the gap under their item. On touch screens they are always shown. Hidden-until-hover is only for `(hover: hover) and (pointer: fine)`.
+- **Actions stay visible, but quiet.** An item's actions (answer again, edit, delete) are always shown under it, at half strength until the item is pointed at or focused. Actions that appear only on hover disappear when the pointer moves toward them, and touch screens can't hover at all.
 - **Nest stacks with `jot-stack`.** It spaces with `gap` and no negative margins, so stacks nest without shifting their contents. `q-gutter-*` uses negative margins, which shift nested content sideways.
 - **Text is not selectable by default.** Taps and drags never highlight the interface. Text people may want to copy (thoughts, messages, answers) opts back in with `.jot-selectable`. Fields always allow selection.
 
