@@ -127,7 +127,7 @@
           </template>
           <div v-else class="chat-page__text jot-selectable">{{ message.content }}</div>
         </div>
-          <div v-if="!chat.running && editing !== index" data-test="message-actions" class="chat-page__actions row justify-end no-wrap">
+          <div v-if="!chat.running && editing !== index" data-test="message-actions" class="chat-page__actions row items-center justify-end no-wrap">
             <template v-if="message.versions?.length > 1">
               <q-btn
                 data-test="message-version-previous"
@@ -881,7 +881,7 @@ export default defineComponent({
 
 <style scoped>
 .chat-page {
-  max-width: 760px;
+  max-width: 900px;
   margin: 0 auto;
   width: 100%;
 }
@@ -941,6 +941,12 @@ export default defineComponent({
   align-self: flex-end;
   align-items: flex-end;
 }
+/* Iris's answers are read, not chatted: they take the whole width. */
+.chat-page__turn--assistant,
+.chat-page__message--assistant {
+  align-self: stretch;
+  max-width: 100%;
+}
 .chat-page__turn .chat-page__message {
   max-width: 100%;
 }
@@ -991,6 +997,7 @@ export default defineComponent({
 }
 .chat-page__version {
   min-width: 2.5em;
+  line-height: 1;
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
@@ -1012,10 +1019,6 @@ export default defineComponent({
 .chat-page__message--user .chat-page__who {
   color: inherit !important;
   opacity: 0.75;
-}
-.chat-page__message--assistant {
-  align-self: flex-start;
-  width: 88%;
 }
 .chat-page__text {
   white-space: pre-wrap;
