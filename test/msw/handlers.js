@@ -143,7 +143,6 @@ function notificationSettingsOf (acct) {
     replies: true,
     votes: true,
     mentions: true,
-    request_push: true,
     ...rhizome.state.notificationSettings[acct.speaker.speaker_id],
     push: { available: Boolean(key), public_key: key ?? null }
   }
@@ -410,8 +409,8 @@ const defaults = {
     if (!csrfOk(request)) return error(403, 'invalid CSRF token')
     const data = await body(request)
     const keys = Object.keys(data ?? {})
-    if (!keys.length || keys.some((k) => !['replies', 'votes', 'mentions', 'request_push'].includes(k) || typeof data[k] !== 'boolean')) {
-      return error(400, 'expected replies, votes, mentions or request_push as booleans')
+    if (!keys.length || keys.some((k) => !['replies', 'votes', 'mentions'].includes(k) || typeof data[k] !== 'boolean')) {
+      return error(400, 'expected replies, votes or mentions as booleans')
     }
     const id = acct.speaker.speaker_id
     rhizome.state.notificationSettings[id] = { ...rhizome.state.notificationSettings[id], ...data }

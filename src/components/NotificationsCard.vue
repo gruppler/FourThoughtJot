@@ -25,17 +25,6 @@
           @update:model-value="setPush"
         />
         <div data-test="push-help" class="text-caption text-grey-7">{{ pushHelp }}</div>
-        <q-toggle
-          v-if="store.requestPush !== null"
-          data-test="notify-request-push"
-          :model-value="store.requestPush"
-          :label="t('Alerts for feedback requests')"
-          :disable="store.saving || store.push !== 'on'"
-          @update:model-value="(value) => run(() => store.setRequestPush(value))"
-        />
-        <div v-if="store.requestPush !== null" data-test="request-push-help" class="text-caption text-grey-7">
-          {{ t("Requests always reach your inbox; this only stops their alerts.") }}
-        </div>
       </template>
 
       <div v-if="message" data-test="notifications-message" role="status" class="text-caption text-negative jot-selectable">
@@ -102,7 +91,7 @@ export default defineComponent({
 
     onMounted(() => run(() => store.load()));
 
-    return { t, store, options, pushHelp, message, run, setEvent, setPush };
+    return { t, store, options, pushHelp, message, setEvent, setPush };
   },
 });
 </script>

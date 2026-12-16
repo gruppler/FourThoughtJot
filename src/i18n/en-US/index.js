@@ -71,8 +71,6 @@ export default {
   "replies to my thoughts": "replies to my thoughts",
   "votes on my thoughts": "votes on my thoughts",
   "mentions me in a thought": "mentions me in a thought",
-  "Alerts for feedback requests": "Alerts for feedback requests",
-  "Requests always reach your inbox; this only stops their alerts.": "Requests always reach your inbox; this only stops their alerts.",
   "Alerts on this device": "Alerts on this device",
   "Notifications are blocked for Jot in this browser's site settings.": "Notifications are blocked for Jot in this browser's site settings.",
   "On iPhone and iPad, add Jot to your Home Screen to get alerts.": "On iPhone and iPad, add Jot to your Home Screen to get alerts.",
