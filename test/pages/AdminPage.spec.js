@@ -116,6 +116,46 @@ describe('AdminPage', () => {
     expect(find(again.wrapper, 'admin-feed-warning').text()).toContain('Pages have been turned away')
   })
 
+  describe('keeping the model loaded', () => {
+    const WARMTH = { choice: 'default', choices: ['default', '30m', '1h', '4h', 'always'], model: 'qwen-fictional:chat', loaded: false, expires_at: null }
+
+    it('is absent where the node does not offer it', async () => {
+      const { wrapper } = await mountAdmin()
+      expect(find(wrapper, 'admin-warmth').exists()).toBe(false)
+    })
+
+    it('loads the model now, and keeps it loaded as chosen', async () => {
+      rhizome.state.nodeSettings.model_warmth = { ...WARMTH }
+      const { wrapper } = await mountAdmin()
+      expect(find(wrapper, 'admin-warmth').text()).toContain("Keep Iris's model loaded")
+      expect(find(wrapper, 'admin-warmth-status').text()).toBe('Not loaded: the next answer waits for it to load')
+      await find(wrapper, 'admin-warmth-load').trigger('click')
+      await vi.waitFor(() => expect(find(wrapper, 'admin-warmth-status').text()).toBe('Loaded, until Ollama restarts'))
+      expect(rhizome.state.nodeSettings.model_warmth.choice).toBe('default')
+      expect(find(wrapper, 'admin-warmth-load').exists()).toBe(false)
+      wrapper.findComponent({ name: 'QSelect' }).vm.$emit('update:model-value', 'always')
+      await vi.waitFor(() => expect(rhizome.state.nodeSettings.model_warmth.choice).toBe('always'))
+    })
+
+    it('tells the time a loaded model goes, and when Ollama does not answer', async () => {
+      const soon = new Date(Date.now() + 30 * 60 * 1000)
+      rhizome.state.nodeSettings.model_warmth = { ...WARMTH, choice: '30m', loaded: true, expires_at: soon.toISOString() }
+      const { wrapper } = await mountAdmin()
+      expect(find(wrapper, 'admin-warmth-status').text()).toBe(`Loaded until ${soon.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`)
+      wrapper.unmount()
+      rhizome.state.nodeSettings.model_warmth = { ...WARMTH, loaded: null }
+      const again = await mountAdmin()
+      expect(find(again.wrapper, 'admin-warmth-status').text()).toBe('Ollama is not answering')
+    })
+
+    it('explains itself outside Local Models mode', async () => {
+      rhizome.state.nodeSettings.model_warmth = { ...WARMTH, model: null, loaded: null }
+      const { wrapper } = await mountAdmin()
+      expect(find(wrapper, 'admin-warmth-none').text()).toContain('Only in Local Models mode')
+      expect(find(wrapper, 'admin-warmth-choice').exists()).toBe(false)
+    })
+  })
+
   it('marks the notification it was opened from read', async () => {
     rhizome.state.feedback['spk-operator'] = {
       incoming: [{ id: 'n-1', direction: 'in', status: 'unread', event: 'connection', action: 'decide', note: '', created_at: 1, sender: { node_id: 'rhizome:willow', name: 'Willow' }, target: { node_id: 'rhizome:willow', thought: '' } }],

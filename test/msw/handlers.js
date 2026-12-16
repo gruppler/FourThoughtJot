@@ -761,6 +761,11 @@ const defaults = {
       if (!Number.isInteger(limit) || limit < 0 || limit > max) return error(400, `the limit can be at most ${max}; raise --threads to allow more`)
       settings.feed = { ...settings.feed, limit }
     }
+    if ('model_keep_alive' in changes) {
+      if (!settings.model_warmth?.choices.includes(changes.model_keep_alive)) return error(400, 'model_keep_alive must be one of default, 30m, 1h, 4h, always')
+      // Saving loads the model.
+      settings.model_warmth = { ...settings.model_warmth, choice: changes.model_keep_alive, loaded: true, expires_at: '2318-01-01T00:00:00Z' }
+    }
     if ('name' in changes) settings.name = changes.name
     if ('iris_name' in changes) settings.iris_name = changes.iris_name
     if ('broadcasting' in changes) settings.broadcasting = changes.broadcasting

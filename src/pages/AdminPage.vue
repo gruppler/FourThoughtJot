@@ -195,6 +195,40 @@
       </q-card-section>
     </q-card>
 
+    <q-card v-if="warmth" flat bordered data-test="admin-warmth">
+      <q-card-section class="jot-stack">
+        <div class="text-subtitle1">{{ t("Keep {name}'s model loaded", { name: settings.iris_name || 'Iris' }) }}</div>
+        <div class="text-caption text-grey-7">{{ t("warmthHelp", { name: settings.iris_name || 'Iris' }) }}</div>
+        <template v-if="warmth.model">
+          <q-select
+            :model-value="warmth.choice"
+            data-test="admin-warmth-choice"
+            :options="warmthOptions"
+            emit-value
+            map-options
+            outlined
+            dense
+            :label="warmth.model"
+            :loading="saving === 'warmth'"
+            @update:model-value="(choice) => save('warmth', { model_keep_alive: choice })"
+          />
+          <div class="row items-center no-wrap admin-page__row">
+            <div data-test="admin-warmth-status" class="col text-body2" :class="{ 'text-grey-7': !warmth.loaded }">{{ warmthStatus }}</div>
+            <q-btn
+              v-if="warmth.loaded === false"
+              data-test="admin-warmth-load"
+              outline
+              no-caps
+              :label="t('Load now')"
+              :loading="saving === 'warmth'"
+              @click="save('warmth', { model_keep_alive: warmth.choice })"
+            />
+          </div>
+        </template>
+        <div v-else data-test="admin-warmth-none" class="text-body2 text-grey-7">{{ t("warmthNotLocal", { name: settings.iris_name || 'Iris' }) }}</div>
+      </q-card-section>
+    </q-card>
+
     <q-dialog :model-value="Boolean(disconnecting)" @update:model-value="(open) => open || (disconnecting = null)">
       <q-card data-test="admin-disconnect-confirm" style="min-width: min(360px, 90vw)">
         <q-card-section class="text-subtitle1">
@@ -332,6 +366,30 @@ export default defineComponent({
     }
 
     const feed = computed(() => settings.value?.feed ?? null);
+    // Keeping the local model loaded: present on nodes that offer it.
+    const warmth = computed(() => settings.value?.model_warmth ?? null);
+    const WARMTH_LABELS = {
+      default: "Ollama's default: 5 minutes after use",
+      "30m": "30 minutes after use",
+      "1h": "1 hour after use",
+      "4h": "4 hours after use",
+      always: "Always",
+    };
+    const warmthOptions = computed(() =>
+      (warmth.value?.choices ?? Object.keys(WARMTH_LABELS)).map((value) => ({ value, label: t(WARMTH_LABELS[value] ?? value) })),
+    );
+    const warmthStatus = computed(() => {
+      const state = warmth.value;
+      if (!state?.model) return "";
+      if (state.loaded === null) return t("Ollama is not answering");
+      if (!state.loaded) return t("Not loaded: the next answer waits for it to load");
+      const until = state.expires_at ? new Date(state.expires_at) : null;
+      // Ollama gives a date centuries ahead for a model it keeps loaded.
+      if (!until || Number.isNaN(until.getTime()) || until.getTime() - Date.now() > 365 * 24 * 3600 * 1000) {
+        return t("Loaded, until Ollama restarts");
+      }
+      return t("Loaded until {time}", { time: until.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) });
+    });
     const feedMax = computed(() =>
       feed.value?.threads != null ? Math.max(0, feed.value.threads - feed.value.reserved_threads) : null);
     const feedWarning = computed(() => {
@@ -362,7 +420,7 @@ export default defineComponent({
 
     return {
       t, route, settings, requests, peers, failed, status, saving, deciding, disconnecting, nodeName, irisName,
-      feed, feedLimit, feedMax, feedWarning, save, decide, disconnect,
+      feed, feedLimit, feedMax, feedWarning, warmth, warmthOptions, warmthStatus, save, decide, disconnect,
     };
   },
 });
