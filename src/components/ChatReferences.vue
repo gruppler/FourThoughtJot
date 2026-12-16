@@ -1,6 +1,6 @@
 <template>
-  <div class="chat-references column">
-    <div v-if="chat.attached.length" data-test="chat-references" class="chat-references__list column">
+  <div class="chat-references column no-wrap">
+    <div v-if="chat.attached.length" data-test="chat-references" class="chat-references__list column no-wrap">
       <thought-strip
         v-for="reference in chat.attached"
         :key="`${reference.peer_id ?? ''}:${reference.id}`"
@@ -26,7 +26,7 @@
     </div>
 
     <q-slide-transition>
-      <div v-if="open" data-test="chat-reference-picker" class="chat-references__picker column">
+      <div v-if="open" data-test="chat-reference-picker" class="chat-references__picker column no-wrap">
         <div class="row items-start no-wrap chat-references__row">
           <q-input
             v-model="query"
@@ -50,7 +50,7 @@
         <div v-else-if="query.trim() && !results.length" data-test="chat-reference-none" class="text-caption text-grey-7 q-px-sm">
           {{ t("No thoughts found") }}
         </div>
-        <div v-else class="chat-references__results column" role="listbox" :aria-label="t('Find a thought')">
+        <div v-else class="chat-references__results column no-wrap" role="listbox" :aria-label="t('Find a thought')">
           <thought-strip
             v-for="entry in results"
             :key="`${entry.peer_id ?? ''}:${entry.id}`"
