@@ -2,7 +2,7 @@
   <div class="thought-strip row no-wrap" :class="full ? 'items-start' : 'items-center'" :style="{ borderLeftColor: edge }">
     <q-icon v-if="icon" class="thought-strip__icon" :class="{ 'thought-strip__icon--top': full }" :name="icon" size="18px" />
     <div class="col thought-strip__body">
-      <div v-if="caption" class="text-caption text-grey-7 ellipsis">{{ caption }}</div>
+      <div v-if="caption || $slots.caption" class="text-caption text-grey-7 ellipsis"><slot name="caption">{{ caption }}</slot></div>
       <div
         class="thought-strip__text jot-selectable"
         :class="{ 'thought-strip__text--one': oneLine && !full, 'thought-strip__text--full': full }"

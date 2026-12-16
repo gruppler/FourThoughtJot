@@ -74,8 +74,9 @@
           v-for="item in references"
           :id="item.id"
           :key="String(item.id)"
-          :entry="item.entry ?? null"
+          :entry="item.loading ? undefined : item.entry ?? null"
           :reason="item.reason || ''"
+          :loading="Boolean(item.loading)"
           @open="$emit('open-reference', item.id)"
         />
       </div>

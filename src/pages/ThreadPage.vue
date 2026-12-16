@@ -190,8 +190,12 @@ export default defineComponent({
     );
 
     // Each cited thought once it is read: its entry, or that it is unavailable.
+    // A reference not read yet holds its place as a skeleton, so the card does not grow when it comes.
     const referencesOf = (entry) =>
-      (entry.references ?? []).map((id) => ({ id, ...thread.references[String(id)] })).filter((item) => item.entry || item.unavailable);
+      (entry.references ?? []).map((id) => {
+        const read = thread.references[String(id)];
+        return read?.entry || read?.unavailable ? { id, ...read } : { id, loading: true };
+      });
     const queuedUnder = (entry) => queuedReplies.value.filter((item) => same(item.parentId, entry.id));
     const sendingUnder = (entry) => sending.value !== null && same(sending.value.parentId, entry.id);
 

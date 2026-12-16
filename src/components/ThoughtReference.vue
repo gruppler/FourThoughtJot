@@ -14,8 +14,13 @@
     @keydown.enter.stop="toggle"
     @keydown.space.stop.prevent="toggle"
   >
-    <template v-if="unavailable">{{ t("Reference unavailable") }}</template>
+    <!-- Read with the rest of its thread: a line of the same height until it comes. -->
+    <q-skeleton v-if="loading" data-test="reference-pending" type="text" width="70%" />
+    <template v-else-if="unavailable">{{ t("Reference unavailable") }}</template>
     <template v-else>{{ plain(shown?.thought) || `#${id}` }}</template>
+    <template v-if="expanded && !known && !unavailable" #caption>
+      <q-skeleton type="text" width="35%" class="thought-reference__caption-skeleton" />
+    </template>
     <template v-if="unavailable && expanded" #footer>
       <div data-test="reference-why" class="text-caption thought-reference__why jot-selectable">
         {{ whyUnavailable }}
@@ -39,8 +44,11 @@
         </span>
       </div>
     </template>
+    <!-- The size of what it waits for, so the strip does not grow when that comes. -->
     <template v-else-if="expanded" #footer>
-      <q-skeleton data-test="reference-loading" type="text" width="50%" />
+      <div data-test="reference-loading" class="thought-reference__meta row items-center no-wrap">
+        <q-skeleton type="text" class="col thought-reference__meta-skeleton" />
+      </div>
     </template>
     <template #actions>
       <q-btn
@@ -91,7 +99,9 @@ const STAKE = /^fourthought:stake:([^:]+):(.+)$/;
  * `entry` is the thought as read, or null when it could not be (`reason`
  * then says why, if the node did). Without an `entry`, `preview` (`{ type,
  * thought }`) is shown, and the thought is read from the node (through
- * `peerId` when set) the first time it unfolds.
+ * `peerId` when set) the first time it unfolds. While it waits, skeletons
+ * hold the place of what is still to come, so the strip keeps its size;
+ * `loading` draws the whole strip as one, for a page still reading it.
  */
 export default defineComponent({
   name: "ThoughtReference",
@@ -102,6 +112,8 @@ export default defineComponent({
     entry: { type: Object, default: undefined },
     reason: { type: String, default: "" },
     preview: { type: Object, default: null },
+    // Still being read by the page (with its thread): drawn as a skeleton, and not unfolded.
+    loading: { type: Boolean, default: false },
   },
   emits: ["open"],
   setup(props) {
@@ -127,6 +139,7 @@ export default defineComponent({
       }
     }
     function toggle() {
+      if (props.loading) return;
       expanded.value = !expanded.value;
       if (expanded.value) load();
     }
@@ -187,6 +200,13 @@ export default defineComponent({
   gap: 12px;
   margin-top: 6px;
   max-width: 320px;
+}
+.thought-reference__meta-skeleton {
+  height: 20px;
+}
+.thought-reference__caption-skeleton {
+  display: inline-block;
+  vertical-align: middle;
 }
 .thought-reference__time {
   flex: 0 0 auto;

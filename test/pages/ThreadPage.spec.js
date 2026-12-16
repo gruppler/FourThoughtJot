@@ -414,6 +414,49 @@ describe('ThreadPage', () => {
       expect(router.currentRoute.value.fullPath).toBe('/t/3')
     })
 
+    it('holds a reference\'s place with a skeleton until it is read', async () => {
+      rhizome.state.entries[1].references = [404]
+      let release
+      server.use(...rhizome({
+        'GET /api/fourthought/reference': () => new Promise((resolve) => {
+          release = () => resolve(HttpResponse.json({ error: 'Thought not found' }, { status: 404 }))
+        })
+      }))
+      const { wrapper } = await mountThread('/t/1')
+      await vi.waitFor(() => expect(release).toBeTypeOf('function'))
+      const pending = find(wrapper, 'reference')
+      expect(pending.find('[data-test="reference-pending"]').exists()).toBe(true)
+      // Not unfolded while it waits.
+      await pending.trigger('click')
+      expect(pending.attributes('aria-expanded')).toBe('false')
+      release()
+      await vi.waitFor(() => expect(find(wrapper, 'reference-unavailable').exists()).toBe(true))
+      expect(find(wrapper, 'reference-pending').exists()).toBe(false)
+    })
+
+    it('keeps an unfolding reference\'s size while it is read', async () => {
+      const { default: ThoughtReference } = await import('src/components/ThoughtReference.vue')
+      let release
+      server.use(...rhizome({
+        'GET /api/fourthought/reference': () => new Promise((resolve) => {
+          release = () => resolve(HttpResponse.json({ error: 'Thought not found' }, { status: 404 }))
+        })
+      }))
+      rhizome.signIn('alice')
+      await useSessionStore().init()
+      const strip = mount(ThoughtReference, {
+        props: { id: '7', preview: { type: 'prediction', thought: 'Rain by Friday.' } },
+        global: { plugins: plugins(memoryRouter([{ path: '/', component: { render: () => null } }])) }
+      })
+      await strip.trigger('click')
+      await vi.waitFor(() => expect(release).toBeTypeOf('function'))
+      expect(strip.find('[data-test="reference-loading"]').classes()).toContain('thought-reference__meta')
+      expect(strip.find('.thought-reference__caption-skeleton').exists()).toBe(true)
+      release()
+      await vi.waitFor(() => expect(strip.find('[data-test="reference-loading"]').exists()).toBe(false))
+      strip.unmount()
+    })
+
     it('opens portable references through the peer, and local ones without it', async () => {
       addRemoteThread()
       const { router, wrapper } = await mountThread(`/t/${encodeURIComponent(REMOTE)}?peer=${PEER}`)
