@@ -154,7 +154,7 @@
               v-for="(command, index) in commandList || []"
               :key="command.name"
               data-test="chat-command"
-              dense
+              :dense="!narrow"
               clickable
               tabindex="-1"
               role="option"
@@ -167,13 +167,18 @@
             >
               <q-item-section avatar class="chat-page__command-icon"><q-icon :name="command.icon" size="20px" /></q-item-section>
               <q-item-section>
-                <q-item-label class="row no-wrap items-baseline">
+                <!-- On a phone, roomy items with the help on its own line. -->
+                <template v-if="narrow">
+                  <q-item-label class="text-weight-medium">/{{ command.name }}</q-item-label>
+                  <q-item-label caption>{{ commandHelp(command) }}</q-item-label>
+                </template>
+                <q-item-label v-else class="row no-wrap items-baseline">
                   <span class="text-weight-medium q-mr-sm">/{{ command.name }}</span>
                   <span class="text-caption text-grey-7 ellipsis">{{ commandHelp(command) }}</span>
                 </q-item-label>
               </q-item-section>
             </q-item>
-            <q-item v-if="commandList && !commandList.length" data-test="chat-command-none" dense>
+            <q-item v-if="commandList && !commandList.length" data-test="chat-command-none" :dense="!narrow">
               <q-item-section class="text-caption text-grey-7">{{ t("No commands match") }}</q-item-section>
             </q-item>
           </q-list>
@@ -256,6 +261,7 @@ import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, w
 import { useI18n } from "vue-i18n";
 import { useIrisName } from "src/composables/iris-name.js";
 import { useRouter } from "vue-router";
+import { useQuasar } from "quasar";
 import { useChatStore } from "stores/chat";
 import { useSessionStore } from "stores/session";
 import { safeMarkdown, thoughtRoute } from "src/utils/safe-markdown.js";
@@ -291,6 +297,7 @@ export default defineComponent({
     const { t } = useI18n();
     const irisName = useIrisName();
     const router = useRouter();
+    const $q = useQuasar();
     const chat = useChatStore();
     const session = useSessionStore();
     const draft = ref("");
@@ -305,6 +312,7 @@ export default defineComponent({
     const menuOpen = ref(false);
     const commandsEl = ref(null);
     const composerEl = ref(null);
+    const narrow = computed(() => $q.screen.lt.sm);
     const commandList = computed(() => {
       const typed = commandQuery(draft.value);
       const query = typed ?? (menuOpen.value ? "" : null);
@@ -471,6 +479,7 @@ export default defineComponent({
       menuOpen,
       commandsEl,
       composerEl,
+      narrow,
       closeCommands,
       moveCommand,
       pickCommand,
