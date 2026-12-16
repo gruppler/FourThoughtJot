@@ -194,6 +194,17 @@ textarea,
   user-select: text;
 }
 
+// Which theme the browser draws its own parts in: the window's scrollbar
+// track, form controls, autofill. Dark mode is a class on <body>, but the
+// page's scrollbar belongs to <html>, so it is set from there; without it
+// the track shows the light theme's white under a dark page.
+:root {
+  color-scheme: light;
+}
+:root:has(> body.body--dark) {
+  color-scheme: dark;
+}
+
 // One scrollbar everywhere: the page's and every scrolling panel's (such as a
 // dialog's list) are the same thin grey bar on a clear track, in both themes.
 html,
