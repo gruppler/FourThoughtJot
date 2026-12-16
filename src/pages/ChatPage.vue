@@ -42,10 +42,14 @@
         <div
           v-for="(message, index) in chat.messages"
           :key="index"
+          class="chat-page__turn"
+          :class="[`chat-page__turn--${message.role}`, { 'chat-page__turn--editing': editing === index }]"
+          :data-message-index="index"
+        >
+        <div
           class="chat-page__message"
           :class="[`chat-page__message--${message.role}`, { 'chat-page__message--editing': editing === index }]"
           :data-test="`message-${message.role}`"
-          :data-message-index="index"
         >
           <div class="chat-page__who text-caption text-grey">{{ message.role === "user" ? t("You") : irisName }}</div>
           <q-expansion-item
@@ -113,6 +117,7 @@
             </div>
           </template>
           <div v-else class="chat-page__text jot-selectable">{{ message.content }}</div>
+        </div>
           <div v-if="!chat.running && editing !== index" data-test="message-actions" class="chat-page__actions row justify-end no-wrap">
             <q-btn
               v-if="message.role === 'assistant' && chat.messages[index - 1]?.role === 'user'"
@@ -120,7 +125,7 @@
               flat
               round
               dense
-              :size="touch ? 'md' : 'sm'"
+              :size="touch ? 'md' : '12px'"
               :icon="icons.regenerate"
               :aria-label="t('Answer again')"
               @click="regenerate(index)"
@@ -133,7 +138,7 @@
               flat
               round
               dense
-              :size="touch ? 'md' : 'sm'"
+              :size="touch ? 'md' : '12px'"
               :icon="icons.edit"
               :aria-label="t('Edit and send again')"
               @click="startEdit(index)"
@@ -145,7 +150,7 @@
               flat
               round
               dense
-              :size="touch ? 'md' : 'sm'"
+              :size="touch ? 'md' : '12px'"
               :icon="icons.delete"
               :aria-label="message.role === 'user' ? t('Delete with its answer') : t('Delete')"
               @click="chat.remove(index)"
@@ -789,57 +794,42 @@ export default defineComponent({
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+/* A message and, under it, what can be done with it. */
+.chat-page__turn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: 88%;
+}
+.chat-page__turn--user {
+  align-self: flex-end;
+  align-items: flex-end;
+}
+.chat-page__turn .chat-page__message {
+  max-width: 100%;
+}
+.chat-page__turn--editing {
+  width: 88%;
+}
+/* Always there, but quiet until wanted. */
 .chat-page__actions {
-  margin: 2px -6px -4px 0;
-  color: inherit;
-  opacity: 0.85;
+  margin: 0 -4px;
+  opacity: 0.5;
   transition: opacity 0.15s;
 }
-.chat-page__message--assistant .chat-page__actions {
-  justify-content: flex-start;
-  margin: 2px 0 -4px -6px;
+.chat-page__turn:hover .chat-page__actions,
+.chat-page__actions:focus-within {
+  opacity: 1;
 }
-/* On touch screens the actions always show, with room for a finger. */
+/* On touch screens, room for a finger. */
 @media (pointer: coarse), (hover: none) {
   .chat-page__actions {
     gap: 4px;
-    margin-top: 4px;
-    opacity: 1;
+    margin-top: 2px;
   }
   .chat-page__actions .q-btn {
     min-width: 44px;
     min-height: 44px;
-  }
-}
-/* With a mouse, the actions show just under the message pointed at, in the
-   gap before the next one, so they take no room otherwise. */
-@media (hover: hover) and (pointer: fine) {
-  .chat-page__messages {
-    gap: 28px;
-    /* Room for the last message's actions above the composer. */
-    padding-bottom: 30px;
-  }
-  .chat-page__message {
-    position: relative;
-  }
-  .chat-page__actions {
-    position: absolute;
-    right: 4px;
-    bottom: -26px;
-    margin: 0;
-    opacity: 0;
-    pointer-events: none;
-    color: #8a8a8a;
-  }
-  .chat-page__message--assistant .chat-page__actions {
-    right: auto;
-    left: -6px;
-    margin: 0;
-  }
-  .chat-page__message:hover .chat-page__actions,
-  .chat-page__actions:focus-within {
-    opacity: 1;
-    pointer-events: auto;
   }
 }
 .chat-page__edit {
@@ -849,7 +839,7 @@ export default defineComponent({
 /* A message being edited is a plain card, with room for its thoughts. */
 .chat-page__message--user.chat-page__message--editing {
   --chat-ink: rgba(0, 0, 0, 0.87);
-  width: 88%;
+  width: 100%;
   background: var(--jot-surface);
   color: var(--chat-ink);
   border: 2px solid var(--q-primary);
