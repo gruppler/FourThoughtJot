@@ -104,7 +104,7 @@ $type-inks-dark: (
 }
 
 .q-tooltip.q-tooltip--style {
-  background: rgba(0, 0, 0, 0.82);
+  background: #2b2b2b;
   color: #fff;
   // Quasar's 10px is too small to read.
   font-size: 0.875rem;
@@ -219,11 +219,11 @@ body,
   height: 8px;
 }
 ::-webkit-scrollbar-track {
-  background: transparent;
+  background: transparent; /* translucent-ok: on the scrollbar track, no content */
 }
 ::-webkit-scrollbar-thumb {
   border-radius: 4px;
-  background: rgba(127, 127, 127, 0.55);
+  background: rgba(127, 127, 127, 0.55); /* translucent-ok: on the scrollbar thumb, no content */
 }
 
 // The textured page, also used by the sticky bars that sit on it (the feed's
@@ -234,10 +234,20 @@ body,
   // Opaque and plain, as Quasar's cards and menus: for what floats over the
   // page (bars once they cast a shadow, lists that open over content).
   --jot-surface: #fff;
+  // The surface lightly shaded, and more for hover: still opaque. The page's
+  // texture never shows through content. A translucent background is only
+  // for something already on an opaque surface (a card, menu or dialog), and
+  // says so: test/style/opaque-surfaces.spec.js holds every one to a
+  // `translucent-ok:` note naming what it sits on.
+  --jot-surface-tint: color-mix(in srgb, var(--jot-surface) 92%, #7f7f7f);
+  --jot-surface-hover: color-mix(in srgb, var(--jot-surface) 84%, #7f7f7f);
 }
 .body--dark {
   --jot-page-background: #{$page-background-dark};
   --jot-surface: #{$dark};
+  // Declared again: a custom property's var() resolves where it is declared.
+  --jot-surface-tint: color-mix(in srgb, var(--jot-surface) 92%, #7f7f7f);
+  --jot-surface-hover: color-mix(in srgb, var(--jot-surface) 84%, #7f7f7f);
 }
 // Menus and popups never show the page through them.
 .q-menu {

@@ -50,7 +50,7 @@ export default defineComponent({
   min-width: 12px;
   height: 6px;
   border-radius: 3px;
-  background: rgba(127, 127, 127, 0.3);
+  background: rgba(127, 127, 127, 0.3); /* translucent-ok: on a card or reference strip, both opaque */
 }
 .score-meter__track--striped {
   background: repeating-linear-gradient(

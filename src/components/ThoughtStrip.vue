@@ -58,7 +58,7 @@ export default defineComponent({
   padding: 4px 4px 4px 10px;
   border-left: 4px solid;
   border-radius: 4px;
-  background: rgba(127, 127, 127, 0.08);
+  background: var(--jot-surface-tint);
 }
 .thought-strip__icon {
   opacity: 0.7;

@@ -192,6 +192,6 @@ export default defineComponent({
 }
 .chat-references__option:hover,
 .chat-references__option:focus-visible {
-  background: rgba(127, 127, 127, 0.14);
+  background: var(--jot-surface-hover);
 }
 </style>

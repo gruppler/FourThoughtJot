@@ -536,7 +536,7 @@ $card-types: (
   font-weight: 500;
   // In the thought's own type colour, as a readable ink.
   color: var(--card-ink, var(--jot-primary-ink));
-  background: rgba(127, 127, 127, 0.14);
+  background: rgba(127, 127, 127, 0.14); /* translucent-ok: on the card */
 }
 .thought-card__mention--link {
   text-decoration: none;

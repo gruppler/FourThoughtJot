@@ -380,7 +380,7 @@ export default defineComponent({
   gap: 4px;
 }
 .admin-page__highlight {
-  background: rgba(var(--jot-primary-rgb, 25, 118, 210), 0.1);
+  background: rgba(var(--jot-primary-rgb, 25, 118, 210), 0.1); /* translucent-ok: on the requests card */
   border-radius: 6px;
 }
 </style>

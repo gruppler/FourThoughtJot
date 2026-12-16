@@ -220,7 +220,7 @@ export default defineComponent({
   inset: 6px 0 auto;
   height: 2px;
   border-radius: 1px;
-  background: rgba(127, 127, 127, 0.35);
+  background: rgba(127, 127, 127, 0.35); /* translucent-ok: on the vote dialog */
 }
 .vote-breakdown__track--centred::after {
   content: "";
@@ -229,7 +229,7 @@ export default defineComponent({
   top: 2px;
   width: 1px;
   height: 10px;
-  background: rgba(127, 127, 127, 0.6);
+  background: rgba(127, 127, 127, 0.6); /* translucent-ok: on the vote dialog */
 }
 .vote-breakdown__mark {
   position: absolute;

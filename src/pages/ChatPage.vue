@@ -639,7 +639,7 @@ export default defineComponent({
   overflow-x: auto;
   padding: 8px 10px;
   border-radius: 6px;
-  background: rgba(127, 127, 127, 0.14);
+  background: var(--jot-surface-hover);
 }
 .chat-page__markdown :deep(code) {
   font-size: 0.9em;
@@ -692,7 +692,7 @@ export default defineComponent({
 }
 .chat-page__command--active {
   color: inherit;
-  background: rgba(127, 127, 127, 0.18);
+  background: rgba(127, 127, 127, 0.18); /* translucent-ok: on the command menu */
 }
 .chat-page__command-icon {
   min-width: 36px;

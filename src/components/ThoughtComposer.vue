@@ -686,10 +686,10 @@ export default defineComponent({
   border-radius: 4px;
 }
 .thought-composer__split {
-  background: rgba(127, 127, 127, 0.12);
+  background: rgba(127, 127, 127, 0.12); /* translucent-ok: on the compose dialog */
 }
 .thought-composer__confirm {
-  background: rgba(193, 0, 21, 0.08);
+  background: rgba(193, 0, 21, 0.08); /* translucent-ok: on the compose dialog */
 }
 .thought-composer__confirm-list {
   gap: 4px;

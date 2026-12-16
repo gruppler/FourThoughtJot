@@ -177,7 +177,7 @@ export default defineComponent({
 
 <style scoped lang="scss">
 .thought-reference:hover {
-  background: rgba(127, 127, 127, 0.14);
+  background: var(--jot-surface-hover);
 }
 .thought-reference:focus-visible {
   outline: 2px solid var(--jot-primary-ink);

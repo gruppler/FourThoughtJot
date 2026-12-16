@@ -248,7 +248,7 @@ export default defineComponent({
   padding: 6px 8px;
   border-left: 3px solid rgba(127, 127, 127, 0.4);
   border-radius: 4px;
-  background: rgba(127, 127, 127, 0.08);
+  background: rgba(127, 127, 127, 0.08); /* translucent-ok: on the notifications menu */
 }
 .notifications-menu__thought {
   display: -webkit-box;
@@ -260,6 +260,6 @@ export default defineComponent({
   gap: 6px;
 }
 .notifications-menu__unread {
-  background: rgba(var(--jot-primary-rgb, 25, 118, 210), 0.08);
+  background: rgba(var(--jot-primary-rgb, 25, 118, 210), 0.08); /* translucent-ok: on the notifications menu */
 }
 </style>

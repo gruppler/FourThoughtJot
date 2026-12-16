@@ -92,10 +92,9 @@ export default defineComponent({
   border: 1px solid rgba(0, 0, 0, 0.12);
   border-top: 0;
   border-radius: 0 0 8px 8px;
-  background: rgba(250, 250, 250, 0.9);
+  background: var(--jot-surface-tint);
 }
 .body--dark .inline-actions__tray {
   border-color: rgba(255, 255, 255, 0.28);
-  background: rgba(32, 32, 32, 0.9);
 }
 </style>

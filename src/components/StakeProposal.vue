@@ -199,7 +199,7 @@ export default defineComponent({
   border: 1px solid rgba(127, 127, 127, 0.3);
   border-left: 4px solid;
   border-radius: 8px;
-  background: rgba(127, 127, 127, 0.06);
+  background: var(--jot-surface-tint);
 }
 .stake-proposal__text {
   margin-top: 4px;
