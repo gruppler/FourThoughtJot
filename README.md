@@ -258,6 +258,8 @@ Rhizome keeps its data in `$HOME/.rhizome`. For a throwaway node, set `HOME` to 
 
 Other commands: `yarn lint`, `yarn format`.
 
+Before changing the interface, read the [UI style guide](docs/ui-style-guide.md). It lists the rules for surfaces, layout, touch, motion, feedback, navigation, and copy, and why each exists.
+
 ## Testing
 
 ### Unit and component tests
