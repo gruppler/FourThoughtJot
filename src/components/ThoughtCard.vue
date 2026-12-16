@@ -626,8 +626,7 @@ $card-types: (
   padding: 0 3px;
   border-radius: 4px;
   font-weight: 500;
-  // In the thought's own type colour, as a readable ink.
-  color: var(--card-ink, var(--jot-primary-ink));
+  color: var(--jot-primary-ink);
   background: rgba(127, 127, 127, 0.14);
 }
 .thought-card__mention--link {

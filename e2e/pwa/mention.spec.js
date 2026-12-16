@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { byTest, card, login, node, openCompose, pick, unique } from '../helpers.js'
+import { byTest, card, login, node, openCompose, unique } from '../helpers.js'
 
 /** The signed-in speaker's name as the node shows it to others. */
 async function speakerName (page) {
@@ -24,8 +24,6 @@ test('@ picks a speaker on this node, who is notified of the mention', async ({ 
   await expect(option).toBeVisible()
   await option.click()
   await expect(field).toHaveValue(`${text} cc @${adminName} `)
-  // A question, so its type ink differs from the primary the composer leaves.
-  await pick(dialog, 'type', 'Question')
   await byTest(dialog, 'stake').click()
   await expect(dialog).toBeHidden()
 
@@ -33,16 +31,6 @@ test('@ picks a speaker on this node, who is notified of the mention', async ({ 
   const mention = byTest(card(memberPage, text), 'mention')
   await expect(mention).toHaveText(`@${adminName}`)
   await expect(mention).toHaveAttribute('href', /speaker=/)
-  // In the thought's type ink, not the app's primary.
-  const [color, ink] = await mention.evaluate((el) => {
-    const probe = document.createElement('span')
-    probe.style.color = getComputedStyle(el.closest('.thought-card')).getPropertyValue('--card-ink')
-    el.after(probe)
-    const colors = [getComputedStyle(el).color, getComputedStyle(probe).color]
-    probe.remove()
-    return colors
-  })
-  expect(color).toBe(ink)
   await member.close()
 
   await page.goto(node().appUrl)

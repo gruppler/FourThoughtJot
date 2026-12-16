@@ -57,8 +57,7 @@ $type-inks-dark: (
   .body--dark .text-#{$name}-ink {
     color: map.get($type-inks-dark, $name) !important;
   }
-  // A thought's type as a readable line: a ThoughtCard's keyboard focus ring
-  // and the @mentions in its text,
+  // A thought's type as a readable line: a ThoughtCard's keyboard focus ring,
   // and the "your vote" circles of its VoteBreakdown.
   .thought-card--#{$name},
   .vote-breakdown--#{$name} {
