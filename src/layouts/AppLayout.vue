@@ -80,6 +80,7 @@
 import { computed, defineComponent } from "vue";
 import appIcon from "src/assets/app-icon.svg";
 import { useI18n } from "vue-i18n";
+import { useIrisName } from "src/composables/iris-name.js";
 import { useQuasar } from "quasar";
 import { useSessionStore } from "stores/session";
 import { useLogout } from "src/composables/logout.js";
@@ -97,6 +98,7 @@ export default defineComponent({
   components: { OutboxBadge, NotificationsButton },
   setup() {
     const { t } = useI18n();
+    const irisName = useIrisName();
     const $q = useQuasar();
     const session = useSessionStore();
     const { loggingOut, logout } = useLogout();
@@ -104,7 +106,7 @@ export default defineComponent({
     const wide = computed(() => $q.screen.gt.xs);
     const nav = computed(() => [
       { to: "/", icon: ICONS.feed, label: t("Feed") },
-      { to: "/chat", icon: ICONS.chat, label: t("Ask Iris") },
+      { to: "/chat", icon: ICONS.chat, label: t("askIris", { name: irisName.value }) },
       { to: "/settings", icon: ICONS.settings, label: t("Settings") },
     ]);
 
@@ -117,7 +119,7 @@ export default defineComponent({
       }
     });
 
-    return { t, appIcon, icons: ICONS, session, wide, nav, loggingOut, logout, nodeHost };
+    return { t, irisName, appIcon, icons: ICONS, session, wide, nav, loggingOut, logout, nodeHost };
   },
 });
 </script>

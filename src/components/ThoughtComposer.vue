@@ -306,6 +306,7 @@
 <script>
 import { computed, defineComponent, nextTick, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { useIrisName } from "src/composables/iris-name.js";
 import { useComposerStore } from "stores/composer";
 import { useSessionStore } from "stores/session";
 import ThoughtSliders from "components/ThoughtSliders.vue";
@@ -398,7 +399,7 @@ export default defineComponent({
 
     // As in Rhizome: review needs a model this account may use, and for a
     // private thought, leave for outside models unless local ones are allowed.
-    const irisName = "Iris";
+    const irisName = useIrisName();
     const reviewOffered = computed(() => {
       const access = session.access ?? {};
       const models = access.use_subscription_models || access.use_local_models || access.use_paid_models;
@@ -465,7 +466,7 @@ export default defineComponent({
         pendingReview.value = result;
         setReviewOpen(true);
       } catch (err) {
-        composer.fieldErrors = { form: t("irisFailed", { name: irisName, error: err.message }) };
+        composer.fieldErrors = { form: t("irisFailed", { name: irisName.value, error: err.message }) };
       }
     }
 

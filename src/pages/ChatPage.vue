@@ -1,7 +1,7 @@
 <template>
   <q-page class="chat-page column no-wrap" :style-fn="fill">
     <div class="chat-page__header row items-center no-wrap q-px-md">
-      <div class="col text-h6">{{ t("Ask Iris") }}</div>
+      <div class="col text-h6">{{ t("askIris", { name: irisName }) }}</div>
       <q-btn
         v-if="allowed && chat.messages.length"
         data-test="clear"
@@ -27,7 +27,7 @@
     </q-dialog>
 
     <div v-if="!allowed" data-test="not-allowed" class="q-pa-md text-grey">
-      {{ t("Iris is not enabled for this account") }}
+      {{ t("irisNotEnabled", { name: irisName }) }}
     </div>
 
     <template v-else>
@@ -36,7 +36,7 @@
           <q-spinner size="28px" color="primary" />
         </div>
         <div v-else-if="chat.loaded && !chat.messages.length && !chat.running" data-test="empty" class="chat-page__empty text-grey">
-          {{ t("chatEmpty") }}
+          {{ t("chatEmpty", { name: irisName }) }}
         </div>
 
         <div
@@ -46,7 +46,7 @@
           :class="`chat-page__message--${message.role}`"
           :data-test="`message-${message.role}`"
         >
-          <div class="chat-page__who text-caption text-grey">{{ message.role === "user" ? t("You") : "Iris" }}</div>
+          <div class="chat-page__who text-caption text-grey">{{ message.role === "user" ? t("You") : irisName }}</div>
           <!-- eslint-disable-next-line vue/no-v-html -- sanitised by safeMarkdown -->
           <div v-if="message.role === 'assistant'" class="chat-page__markdown jot-selectable" v-html="render(message.content)" @click="follow" />
           <div v-else-if="threadPrompt(message.content)" data-test="thread-prompt" class="chat-page__text jot-selectable">
@@ -57,12 +57,12 @@
         </div>
 
         <div v-if="chat.proposals.length" data-test="proposals" class="chat-page__proposals column q-gutter-y-sm">
-          <div class="text-caption text-grey">{{ t("proposalsWaiting", chat.proposals.length) }}</div>
+          <div class="text-caption text-grey">{{ t("proposalsWaiting", { name: irisName, count: chat.proposals.length }, chat.proposals.length) }}</div>
           <stake-proposal v-for="proposal in chat.proposals" :key="proposal.id" :proposal="proposal" />
         </div>
 
         <div v-if="chat.running" data-test="running" class="chat-page__message chat-page__message--assistant">
-          <div class="chat-page__who text-caption text-grey">Iris</div>
+          <div class="chat-page__who text-caption text-grey">{{ irisName }}</div>
           <div class="row items-center no-wrap q-gutter-sm">
             <q-spinner-dots size="24px" color="primary" />
             <span data-test="step" class="text-caption text-grey ellipsis">{{ currentStep }}</span>
@@ -85,7 +85,7 @@
         </div>
 
         <div v-if="unanswered" data-test="unanswered" class="row items-center no-wrap q-gutter-sm text-caption text-grey">
-          <span>{{ t("Iris hasn't answered this yet") }}</span>
+          <span>{{ t("irisNotAnswered", { name: irisName }) }}</span>
           <q-btn data-test="retry" flat dense no-caps color="primary" :label="t('Retry')" @click="chat.retry()" />
         </div>
 
@@ -102,7 +102,7 @@
         role="status"
       >
         <template #avatar><q-icon :name="icons.info" /></template>
-        {{ t("irisStakesUnconfirmed") }}
+        {{ t("irisStakesUnconfirmed", { name: irisName }) }}
       </q-banner>
 
       <form class="chat-page__composer row items-end no-wrap q-pa-md" data-test="composer" @submit.prevent="send">
@@ -115,7 +115,7 @@
           autogrow
           outlined
           dense
-          :placeholder="t('Message Iris')"
+          :placeholder="t('messageIris', { name: irisName })"
           :disable="!chat.loaded"
           @keydown.enter.exact="enter"
         />
@@ -152,6 +152,7 @@
 <script>
 import { computed, defineComponent, nextTick, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { useIrisName } from "src/composables/iris-name.js";
 import { useRouter } from "vue-router";
 import { useChatStore } from "stores/chat";
 import { useSessionStore } from "stores/session";
@@ -181,6 +182,7 @@ export default defineComponent({
   components: { StakeProposal },
   setup() {
     const { t } = useI18n();
+    const irisName = useIrisName();
     const router = useRouter();
     const chat = useChatStore();
     const session = useSessionStore();
@@ -200,9 +202,9 @@ export default defineComponent({
       const error = chat.error;
       if (!error) return "";
       if (error.kind === "conflict") return t("chatConflict");
-      if (error.kind === "forbidden") return error.message || t("Iris is not enabled for this account");
+      if (error.kind === "forbidden") return error.message || t("irisNotEnabled", { name: irisName.value });
       if (error.kind === "network") return t("chatOffline");
-      return error.message || t("chatFailed");
+      return error.message || t("chatFailed", { name: irisName.value });
     });
 
     const render = (text) => safeMarkdown(text);
@@ -259,6 +261,7 @@ export default defineComponent({
     });
 
     return {
+      irisName,
       t,
       icons: ICONS,
       chat,

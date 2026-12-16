@@ -102,6 +102,7 @@
 <script>
 import { computed, defineComponent, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import { useIrisName } from "src/composables/iris-name.js";
 import { useChatStore } from "stores/chat";
 import { ALLOWED_TYPES } from "src/constants/fourthought.js";
 import { TYPE_HEX, typeColor } from "src/utils/type-color.js";
@@ -128,6 +129,7 @@ export default defineComponent({
   },
   setup(props) {
     const { t } = useI18n();
+    const irisName = useIrisName();
     const chat = useChatStore();
     const editing = ref(false);
     const edits = ref({});
@@ -150,7 +152,7 @@ export default defineComponent({
     const label = (value) => (value ? t(capitalize(String(value))) : "");
     const heading = computed(() =>
       [
-        props.proposal.author === "speaker" ? t("Iris proposes, as you") : t("Iris proposes"),
+        props.proposal.author === "speaker" ? t("irisProposesAsYou", { name: irisName.value }) : t("irisProposes", { name: irisName.value }),
         label(current.value.type),
         label(props.proposal.domain),
         label(props.proposal.tier),
@@ -186,7 +188,7 @@ export default defineComponent({
       await chat.stakeProposal(props.proposal.id, Object.keys(changed).length ? changed : undefined);
     }
 
-    return { t, icons: ICONS, chat, editing, current, set, colors, edge, busy, failure, heading, typeOptions, scores, stake };
+    return { t, irisName, icons: ICONS, chat, editing, current, set, colors, edge, busy, failure, heading, typeOptions, scores, stake };
   },
 });
 </script>

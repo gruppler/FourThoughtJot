@@ -7,6 +7,7 @@ import { rhizome } from './msw/handlers.js'
 import { uninstallWebExt } from './fakes/webext.js'
 import { FakeBroadcastChannel } from './fakes/broadcast-channel.js'
 import { closeSessionChannel } from 'src/services/session-sync.js'
+import { forgetIrisNames } from 'src/composables/iris-name.js'
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
 
@@ -23,6 +24,8 @@ afterEach(() => {
   if (pinia?.state.value.composer) useComposerStore(pinia).cancelPersist()
   server.resetHandlers()
   rhizome.reset()
+  // After the fake node's reset, so a page still mounted re-reads the seed name.
+  forgetIrisNames()
   uninstallWebExt()
   closeSessionChannel()
   FakeBroadcastChannel.reset()

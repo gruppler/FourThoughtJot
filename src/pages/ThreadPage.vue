@@ -10,12 +10,12 @@
           outline
           color="grey-7"
           :icon="icons.chat"
-          :aria-label="t('Discuss with Iris')"
+          :aria-label="t('discussWithIris', { name: irisName })"
           :loading="discussing"
           :disable="!hasNodes || chat.running"
           @click="discuss"
         >
-          <q-tooltip>{{ t("Discuss with Iris") }}: {{ t("Bring this thread into your current conversation") }}</q-tooltip>
+          <q-tooltip>{{ t("discussWithIris", { name: irisName }) }}: {{ t("Bring this thread into your current conversation") }}</q-tooltip>
         </q-btn>
         <export-button
           v-if="hasNodes"
@@ -96,6 +96,7 @@
 <script>
 import { computed, defineComponent, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { useIrisName } from "src/composables/iris-name.js";
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from "vue-router";
 import { saveThreadPlace } from "src/composables/thread-scroll.js";
 import { useThreadStore } from "stores/thread";
@@ -131,6 +132,7 @@ export default defineComponent({
   setup() {
     const SKELETON_WIDTHS = ["60%", "85%", "45%"];
     const { t } = useI18n();
+    const irisName = useIrisName();
     const route = useRoute();
     const router = useRouter();
     const thread = useThreadStore();
@@ -154,7 +156,7 @@ export default defineComponent({
       const started = await chat.discuss(thread.focusId, thread.peerId);
       discussing.value = false;
       if (started) router.push("/chat");
-      else discussError.value = chat.error?.message || t("chatFailed");
+      else discussError.value = chat.error?.message || t("chatFailed", { name: irisName.value });
     }
 
     // A request from Notifications (`?feedback=`) says what was asked, while it is still open.
@@ -265,6 +267,7 @@ export default defineComponent({
     const activeOf = (entry) => (isReplying(entry) ? "reply" : isVoting(entry) ? "vote" : null);
 
     return {
+      irisName,
       SKELETON_WIDTHS,
       activeOf,
       stuck,

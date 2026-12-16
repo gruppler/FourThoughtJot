@@ -85,6 +85,12 @@ describe('AppLayout', () => {
     expect(router.currentRoute.value.path).toBe('/settings')
   })
 
+  it("names the agent tab after the node's agent", async () => {
+    rhizome.state.irisName = 'Sage'
+    const { wrapper } = await mountLayout()
+    await vi.waitFor(() => expect(wrapper.findComponent(QFooter).findAllComponents(QRouteTab)[1].text()).toBe('Ask Sage'))
+  })
+
   it('uses a mini side rail on wide screens', async () => {
     const { router, wrapper } = await mountLayout({ wide: true })
     expect(wrapper.findComponent(QFooter).exists()).toBe(false)
