@@ -305,6 +305,7 @@ import { useSettingsStore } from "stores/settings";
 import { storePlace, storedPlace } from "src/utils/places.js";
 import { useSessionStore } from "stores/session";
 import { safeMarkdown, thoughtRoute } from "src/utils/safe-markdown.js";
+import { unnumberThoughts } from "src/utils/unnumber-thoughts.js";
 
 // Rhizome's "Discuss in chat" prompt, which its chat shows as a link to the thread.
 const THREAD_PROMPT = /^Integrate \[this thread\]\((\/fourthought\?thought=[A-Za-z0-9%_.~-]+(?:&node=[A-Za-z0-9%_.~-]+)?)\)\.$/;
@@ -449,7 +450,8 @@ export default defineComponent({
       return error.message || t("chatFailed", { name: irisName.value });
     });
 
-    const render = (text) => safeMarkdown(text);
+    // Iris sometimes names a thought by a number the reader never sees.
+    const render = (text) => safeMarkdown(unnumberThoughts(text));
 
     function follow(event) {
       const link = event.target.closest?.("a[data-route]");
