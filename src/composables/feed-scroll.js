@@ -4,6 +4,7 @@ import { useFeedStore } from "stores/feed";
 import { filtersFromQuery, queryFromFilters } from "src/utils/feed-query.js";
 import { anchorOf, barBottom, scrollFor } from "src/utils/scroll-anchor.js";
 import { isThreadPath, threadReturn } from "src/composables/thread-scroll.js";
+import { storePlace, storedPlace } from "src/utils/places.js";
 
 /** How many more pages a return may load to find the thought it left at the top. */
 export const MAX_RESTORE_PAGES = 5;
@@ -23,7 +24,8 @@ const idOf = (el) => el.dataset.entryId;
  * thought at the top of the view; coming back to that list scrolls it to the
  * same spot under the filter bar, loading up to `MAX_RESTORE_PAGES` more
  * pages if it was further down than the list now holds. A reader at the very
- * top is left at the top, where any new thoughts appear.
+ * top is left at the top, where any new thoughts appear. Places outlast a
+ * refresh of the tab (src/utils/places.js).
  *
  * `bar` is the sticky filter bar's element ref: what sits under it is
  * hidden, so it marks the top of the view. `feedPaths` are the routes that
@@ -39,13 +41,11 @@ export function useFeedScroll({ bar, route, feedPaths }) {
 
   function save(query) {
     const key = feedKey(query);
-    if (window.scrollY < 1) {
-      delete feed.anchors[key];
-      return;
-    }
-    const anchor = anchorOf(items(), viewTop(), idOf, FALLBACK_IDS);
+    const anchor = window.scrollY < 1 ? null : anchorOf(items(), viewTop(), idOf, FALLBACK_IDS);
     if (anchor) feed.anchors[key] = anchor;
     else delete feed.anchors[key];
+    // Kept through a refresh, too.
+    storePlace("feed", key, anchor);
   }
 
   const settled = () =>
@@ -65,7 +65,7 @@ export function useFeedScroll({ bar, route, feedPaths }) {
   let run = 0;
   async function restore(query) {
     const mine = ++run;
-    const anchor = feed.anchors[feedKey(query)];
+    const anchor = feed.anchors[feedKey(query)] ?? storedPlace("feed", feedKey(query));
     if (!anchor) return;
     restoring.value = true;
     try {
@@ -120,7 +120,7 @@ export function feedScrollBehavior(feedPaths) {
     if (to.path === from.path && JSON.stringify(to.query) === JSON.stringify(from.query) && to.hash !== from.hash) return false
     if (feedPaths.includes(to.path)) {
       if (feedPaths.includes(from.path) && feedKey(to.query) === feedKey(from.query)) return false;
-      if (useFeedStore().anchors[feedKey(to.query)]) return false;
+      if (useFeedStore().anchors[feedKey(to.query)] || storedPlace("feed", feedKey(to.query))) return false;
     }
     // Back or Forward to a thread waits for it, then finds its place by thought.
     if (savedPosition && isThreadPath(to.path)) return threadReturn(to, savedPosition);

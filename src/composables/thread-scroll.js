@@ -1,6 +1,7 @@
 import { nextTick, watch } from 'vue'
 import { useThreadStore } from 'stores/thread'
 import { anchorOf, barBottom, scrollFor } from 'src/utils/scroll-anchor.js'
+import { storePlace, storedPlace } from 'src/utils/places.js'
 
 /** How long a return waits for its thread before falling back on the browser's position. */
 export const RESTORE_WAIT_MS = 5000
@@ -17,6 +18,8 @@ export function saveThreadPlace (from) {
   const place = window.scrollY < 1 ? null : anchorOf(nodes(), viewTop(), idOf)
   if (place) places.set(keyOf(from), place)
   else places.delete(keyOf(from))
+  // Kept through a refresh, too.
+  storePlace('thread', keyOf(from), place)
 }
 
 /** Forgets every thread's place (a session ending). */
@@ -49,7 +52,7 @@ function shown (to) {
  * browser's saved position. Without a saved place, the top.
  */
 export async function threadReturn (to, savedPosition) {
-  const place = places.get(keyOf(to))
+  const place = places.get(keyOf(to)) ?? storedPlace('thread', keyOf(to))
   if (!place) return savedPosition ?? { left: 0, top: 0 }
   await shown(to)
   await nextTick()

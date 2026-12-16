@@ -9,6 +9,7 @@ import { useNotificationsStore } from 'src/stores/notifications.js'
 import { useSpeakerGroupsStore } from 'src/stores/speaker-groups.js'
 import { useCapabilitiesStore } from 'src/stores/capabilities.js'
 import { forgetThreadPlaces } from 'src/composables/thread-scroll.js'
+import { forgetPlaces } from 'src/utils/places.js'
 import { useMentionableStore } from 'src/stores/mentionable.js'
 import { useNotificationSettingsStore } from 'src/stores/notification-settings.js'
 
@@ -56,7 +57,11 @@ export function resetOnSessionChange () {
       if (name === 'forgetLocal') composer.forgetAccount()
     }),
     watch(() => session.status, (status, previous) => {
-      if (previous === 'authenticated' && status !== 'authenticated') reset()
+      if (previous === 'authenticated' && status !== 'authenticated') {
+        reset()
+        // A refresh keeps the reader's places; signing out does not.
+        forgetPlaces()
+      }
     }, { flush: 'sync' }),
     watch(() => session.account?.speaker?.speaker_id, (id) => {
       reset()
