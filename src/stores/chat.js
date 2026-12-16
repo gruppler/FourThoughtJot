@@ -3,7 +3,20 @@ import { ref } from 'vue'
 import { useRhizome } from 'src/services/rhizome/index.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { useSettingsStore } from 'src/stores/settings.js'
-import { withReferences } from 'src/utils/chat-references.js'
+import { splitReferences, withReferences } from 'src/utils/chat-references.js'
+
+// "Integrate [this thread](…)": a request the node prepares, never sent as plain text.
+const THREAD_REQUEST = /^Integrate \[this thread\]\(\/fourthought\?thought=([^)&\s]+)(?:&node=([^)\s]+))?\)\.$/
+const BARE_STAKE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?::[1-9][0-9]*)?$/i
+
+/** The thread an "Integrate this thread" message asks about (`{ id, peerId }`), or null. */
+export function threadRequest (content) {
+  const match = THREAD_REQUEST.exec(String(content ?? ''))
+  if (!match) return null
+  let id = decodeURIComponent(match[1])
+  if (BARE_STAKE.test(id)) id = `fourthought:stake:${id}`
+  return { id, peerId: match[2] ? decodeURIComponent(match[2]) : null }
+}
 
 const POLL_MS = 1000
 
@@ -42,6 +55,8 @@ function socketUrl (id) {
  */
 export const useChatStore = defineStore('chat', () => {
   const messages = ref([])
+  // The conversation before the last deletion, while it can be undone.
+  const removed = ref(null)
   // Thoughts the next message refers to: `{ id, peer_id, type, thought }`.
   const attached = ref([])
   const revision = ref(null)
@@ -303,6 +318,7 @@ export const useChatStore = defineStore('chat', () => {
     if (!String(text ?? '').trim() || running.value) return false
     const prompt = withReferences(text, attached.value)
     const history = messages.value
+    removed.value = null
     running.value = true
     const saved = await save([...history, { role: 'user', content: prompt }])
     if (!saved) {
@@ -364,6 +380,65 @@ export const useChatStore = defineStore('chat', () => {
     return true
   }
 
+  /**
+   * Asks `prompt` again as message `index`, dropping that message and all
+   * after it. A thread integration is prepared by the node again. Resolves
+   * whether the run started.
+   */
+  async function resend (index, prompt) {
+    const history = messages.value.slice(0, index)
+    removed.value = null
+    const thread = threadRequest(prompt)
+    running.value = true
+    const saved = await save(thread ? history : [...history, { role: 'user', content: prompt }])
+    running.value = false
+    if (!saved) return false
+    if (thread) return discuss(thread.id, thread.peerId)
+    running.value = true
+    run(prompt, history)
+    return true
+  }
+
+  /** Answers the question before answer `index` again, in place of that answer and what follows. */
+  async function regenerate (index) {
+    const question = messages.value[index - 1]
+    if (running.value || messages.value[index]?.role !== 'assistant' || question?.role !== 'user') return false
+    return resend(index - 1, question.content)
+  }
+
+  /**
+   * Sends `text` in place of message `index` (one of the speaker's), dropping
+   * what came after it. The thoughts it referred to stay with it.
+   */
+  async function edit (index, text) {
+    const message = messages.value[index]
+    if (running.value || message?.role !== 'user' || !String(text ?? '').trim()) return false
+    return resend(index, withReferences(text, splitReferences(message.content).references))
+  }
+
+  /**
+   * Deletes message `index`: one of the speaker's goes with the answer to it.
+   * `undoRemove()` puts the conversation back as it was. Resolves whether
+   * it was deleted.
+   */
+  async function remove (index) {
+    const before = messages.value
+    const message = before[index]
+    if (running.value || !message) return false
+    const count = message.role === 'user' && before[index + 1]?.role === 'assistant' ? 2 : 1
+    const saved = await save([...before.slice(0, index), ...before.slice(index + count)])
+    if (saved) removed.value = before
+    return saved
+  }
+
+  /** Puts back what the last `remove()` deleted. */
+  async function undoRemove () {
+    const before = removed.value
+    if (running.value || !before) return false
+    removed.value = null
+    return save(before)
+  }
+
   /** Runs the conversation's last message again, when it has no answer. */
   async function retry () {
     const last = messages.value.at(-1)
@@ -399,6 +474,7 @@ export const useChatStore = defineStore('chat', () => {
     if (running.value) return false
     error.value = null
     steps.value = []
+    removed.value = null
     return save([])
   }
 
@@ -417,6 +493,7 @@ export const useChatStore = defineStore('chat', () => {
     try { socket?.close() } catch {}
     socket = null
     messages.value = []
+    removed.value = null
     revision.value = null
     speakerId.value = null
     loaded.value = false
@@ -430,6 +507,7 @@ export const useChatStore = defineStore('chat', () => {
   return {
     messages, revision, loaded, loading, running, steps, streaming, thinking, thinks, keepsChats, error, attached, attach, detach,
     proposals, confirmsStakes, deciding, proposalErrors,
-    load, send, discuss, retry, stop, clear, reset, loadProposals, stakeProposal, discardProposal
+    load, send, discuss, retry, stop, clear, reset, loadProposals, stakeProposal, discardProposal,
+    removed, regenerate, edit, remove, undoRemove
   }
 })

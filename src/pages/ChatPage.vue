@@ -59,8 +59,26 @@
           >
             <div class="chat-page__thinking-text jot-selectable text-grey">{{ message.thinking }}</div>
           </q-expansion-item>
+          <div v-if="editing === index" data-test="message-edit" class="column q-gutter-y-xs">
+            <q-input
+              v-model="editDraft"
+              data-test="message-edit-input"
+              autogrow
+              autofocus
+              dense
+              borderless
+              class="chat-page__edit"
+              :aria-label="t('Edit your message')"
+              @keydown.enter.exact.prevent="saveEdit(index)"
+              @keydown.esc="editing = null"
+            />
+            <div class="row justify-end q-gutter-x-xs">
+              <q-btn data-test="message-edit-cancel" flat dense no-caps :label="t('Cancel')" @click="editing = null" />
+              <q-btn data-test="message-edit-send" unelevated dense no-caps color="white" text-color="dark" :label="t('Send')" :disable="!editDraft.trim()" @click="saveEdit(index)" />
+            </div>
+          </div>
           <!-- eslint-disable-next-line vue/no-v-html -- sanitised by safeMarkdown -->
-          <div v-if="message.role === 'assistant'" class="chat-page__markdown jot-selectable" v-html="render(message.content)" @click="follow" />
+          <div v-else-if="message.role === 'assistant'" class="chat-page__markdown jot-selectable" v-html="render(message.content)" @click="follow" />
           <div v-else-if="threadPrompt(message.content)" data-test="thread-prompt" class="chat-page__text jot-selectable">
             {{ t("Integrate") }}
             <router-link :to="threadPrompt(message.content)">{{ t("this thread") }}</router-link>.
@@ -80,6 +98,46 @@
             </div>
           </template>
           <div v-else class="chat-page__text jot-selectable">{{ message.content }}</div>
+          <div v-if="!chat.running && editing !== index" data-test="message-actions" class="chat-page__actions row justify-end no-wrap">
+            <q-btn
+              v-if="message.role === 'assistant' && chat.messages[index - 1]?.role === 'user'"
+              data-test="message-regenerate"
+              flat
+              round
+              dense
+              size="sm"
+              :icon="icons.regenerate"
+              :aria-label="t('Answer again')"
+              @click="regenerate(index)"
+            >
+              <q-tooltip>{{ t("Answer again") }}</q-tooltip>
+            </q-btn>
+            <q-btn
+              v-if="message.role === 'user' && !threadPrompt(message.content)"
+              data-test="message-edit-start"
+              flat
+              round
+              dense
+              size="sm"
+              :icon="icons.edit"
+              :aria-label="t('Edit and send again')"
+              @click="startEdit(index)"
+            >
+              <q-tooltip>{{ t("Edit and send again") }}</q-tooltip>
+            </q-btn>
+            <q-btn
+              data-test="message-delete"
+              flat
+              round
+              dense
+              size="sm"
+              :icon="icons.delete"
+              :aria-label="message.role === 'user' ? t('Delete with its answer') : t('Delete')"
+              @click="chat.remove(index)"
+            >
+              <q-tooltip>{{ message.role === "user" ? t("Delete with its answer") : t("Delete") }}</q-tooltip>
+            </q-btn>
+          </div>
         </div>
 
         <div v-if="chat.proposals.length" data-test="proposals" class="chat-page__proposals column q-gutter-y-sm">
@@ -143,6 +201,11 @@
         <template #avatar><q-icon :name="icons.info" /></template>
         {{ t("irisStakesUnconfirmed", { name: irisName }) }}
       </q-banner>
+
+      <div v-if="chat.removed" data-test="message-deleted" role="status" class="chat-page__undo row items-center no-wrap q-mx-md q-mt-sm q-px-sm">
+        <span class="col text-body2">{{ t("Deleted") }}</span>
+        <q-btn data-test="message-undo" flat dense no-caps color="primary" :icon="icons.undo" :label="t('Undo')" @click="chat.undoRemove()" />
+      </div>
 
       <chat-references v-model:open="finding" class="q-px-md" :class="{ 'q-pt-sm': chat.attached.length || finding }" />
       <form ref="composerEl" class="chat-page__composer row items-end no-wrap q-pa-md" data-test="composer" @submit.prevent="send">
@@ -460,6 +523,33 @@ export default defineComponent({
       router.push(link.getAttribute("data-route"));
     }
 
+    // Editing one of the speaker's messages in place: its text without the
+    // thoughts it refers to, which stay with it.
+    const editing = ref(null);
+    const editDraft = ref("");
+    function startEdit(index) {
+      editing.value = index;
+      editDraft.value = splitReferences(chat.messages[index].content).text;
+    }
+    async function saveEdit(index) {
+      const text = editDraft.value.trim();
+      if (!text) return;
+      editing.value = null;
+      if (await chat.edit(index, text)) scrollDown();
+    }
+    function regenerate(index) {
+      chat.regenerate(index);
+      scrollDown();
+    }
+    // A deletion can be undone for a while, then the offer goes.
+    const UNDO_MS = 10000;
+    let undoTimer = null;
+    watch(() => chat.removed, (removed) => {
+      clearTimeout(undoTimer);
+      if (removed) undoTimer = setTimeout(() => { chat.removed = null; }, UNDO_MS);
+    });
+    onBeforeUnmount(() => clearTimeout(undoTimer));
+
     async function scrollDown() {
       await nextTick();
       const el = scroller.value;
@@ -589,6 +679,11 @@ export default defineComponent({
       draft,
       scroller,
       noteScroll,
+      editing,
+      editDraft,
+      startEdit,
+      saveEdit,
+      regenerate,
       allowed,
       currentStep,
       unanswered,
@@ -655,6 +750,59 @@ export default defineComponent({
   font-weight: 500;
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+.chat-page__actions {
+  margin: 2px -6px -4px 0;
+  color: inherit;
+  opacity: 0.85;
+  transition: opacity 0.15s;
+}
+.chat-page__message--assistant .chat-page__actions {
+  justify-content: flex-start;
+  margin: 2px 0 -4px -6px;
+}
+/* Where a pointer can hover, the actions show just under the message it is
+   over, in the gap before the next one, so they take no room otherwise. */
+@media (hover: hover) {
+  .chat-page__messages {
+    gap: 28px;
+  }
+  .chat-page__message {
+    position: relative;
+  }
+  .chat-page__actions {
+    position: absolute;
+    right: 4px;
+    bottom: -26px;
+    margin: 0;
+    opacity: 0;
+    pointer-events: none;
+    color: #8a8a8a;
+  }
+  .chat-page__message--assistant .chat-page__actions {
+    right: auto;
+    left: -6px;
+    margin: 0;
+  }
+  .chat-page__message:hover .chat-page__actions,
+  .chat-page__actions:focus-within {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+.chat-page__edit {
+  min-width: min(60vw, 420px);
+  font-size: inherit;
+}
+.chat-page__edit :deep(.q-field__control),
+.chat-page__edit :deep(.q-field__native) {
+  color: var(--jot-on-primary);
+  font-size: inherit;
+  line-height: 1.5;
+}
+.chat-page__undo {
+  background: var(--jot-surface-tint);
+  border-radius: 8px;
 }
 .chat-page__message--user .chat-page__who {
   color: inherit !important;

@@ -68,6 +68,8 @@ export default {
   // A new conversation where the old one is kept, and where it is lost.
   new_chat: "mdi-plus",
   clear_chat: "mdi-delete-sweep-outline",
+  regenerate: "mdi-refresh",
+  undo: "mdi-undo",
   statement: "mdi-chat-alert",
   update: "mdi-cached",
   valence: "mdi-plus-minus-variant",

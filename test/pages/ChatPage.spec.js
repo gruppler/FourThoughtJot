@@ -57,6 +57,58 @@ describe('ChatPage', () => {
     expect(find(wrapper, 'composer').exists()).toBe(false)
   })
 
+  describe('retry, edit and delete', () => {
+    const said = (text) => [{ role: 'user', content: text }, { role: 'assistant', content: `You said: ${text}` }]
+    const actionsOf = (wrapper, i) => wrapper.findAll('[data-message-index]')[i]
+
+    it('offers answering again on answers, editing on my messages, and deleting on both', async () => {
+      rhizome.state.chats['spk-alice'] = { revision: 1, messages: [...said('One'), { role: 'user', content: 'Integrate [this thread](/fourthought?thought=1).' }] }
+      const { wrapper } = await mountChat()
+      const has = (i, what) => actionsOf(wrapper, i).find(`[data-test="message-${what}"]`).exists()
+      expect([has(0, 'edit-start'), has(0, 'regenerate'), has(0, 'delete')]).toEqual([true, false, true])
+      expect([has(1, 'edit-start'), has(1, 'regenerate'), has(1, 'delete')]).toEqual([false, true, true])
+      // A thread integration is asked again, not edited.
+      expect([has(2, 'edit-start'), has(2, 'delete')]).toEqual([false, true])
+    })
+
+    it('answers again in place of the answer', async () => {
+      rhizome.state.chats['spk-alice'] = { revision: 1, messages: [...said('One'), ...said('Two')] }
+      rhizome.state.chatAnswer = (prompt) => `Again: ${prompt}`
+      const { wrapper } = await mountChat()
+      await actionsOf(wrapper, 1).find('[data-test="message-regenerate"]').trigger('click')
+      await vi.waitFor(() => expect(rhizome.state.chats['spk-alice'].messages).toEqual([{ role: 'user', content: 'One' }, { role: 'assistant', content: 'Again: One' }]))
+      await flushPromises()
+      expect(wrapper.findAll('[data-message-index]')).toHaveLength(2)
+    })
+
+    it('edits my message in place and sends it, or keeps it on cancel', async () => {
+      rhizome.state.chats['spk-alice'] = { revision: 1, messages: [...said('One'), ...said('Two')] }
+      const { wrapper } = await mountChat()
+      await actionsOf(wrapper, 0).find('[data-test="message-edit-start"]').trigger('click')
+      expect(wrapper.find('[data-test="message-edit"] textarea').element.value).toBe('One')
+      await find(wrapper, 'message-edit-cancel').trigger('click')
+      expect(find(wrapper, 'message-edit').exists()).toBe(false)
+      expect(rhizome.state.chats['spk-alice'].messages).toHaveLength(4)
+      await actionsOf(wrapper, 2).find('[data-test="message-edit-start"]').trigger('click')
+      await wrapper.find('[data-test="message-edit"] textarea').setValue('Three')
+      await find(wrapper, 'message-edit-send').trigger('click')
+      await vi.waitFor(() => expect(rhizome.state.chats['spk-alice'].messages).toEqual([...said('One'), ...said('Three')]))
+    })
+
+    it('deletes a message with its answer, and undoes it', async () => {
+      rhizome.state.chats['spk-alice'] = { revision: 1, messages: [...said('One'), ...said('Two')] }
+      const { wrapper } = await mountChat()
+      await actionsOf(wrapper, 0).find('[data-test="message-delete"]').trigger('click')
+      await flushPromises()
+      expect(rhizome.state.chats['spk-alice'].messages).toEqual(said('Two'))
+      expect(find(wrapper, 'message-deleted').text()).toContain('Deleted')
+      await find(wrapper, 'message-undo').trigger('click')
+      await flushPromises()
+      expect(rhizome.state.chats['spk-alice'].messages).toEqual([...said('One'), ...said('Two')])
+      expect(find(wrapper, 'message-deleted').exists()).toBe(false)
+    })
+  })
+
   it('invites a first message in an empty conversation', async () => {
     const { wrapper } = await mountChat()
     expect(find(wrapper, 'empty').text()).toContain('Ask Iris')

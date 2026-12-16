@@ -320,3 +320,68 @@ describe('stake proposals', () => {
   })
 })
 
+
+describe('retry, edit and delete', () => {
+  const said = (text) => [{ role: 'user', content: text }, { role: 'assistant', content: `You said: ${text}` }]
+
+  async function talked (...texts) {
+    rhizome.state.chats['spk-alice'] = { revision: 1, messages: texts.flatMap(said) }
+    const chat = await signedIn()
+    await chat.load()
+    return chat
+  }
+
+  it('answers a question again, dropping that answer and what followed', async () => {
+    const chat = await talked('One', 'Two')
+    rhizome.state.chatAnswer = (prompt) => `Again: ${prompt}`
+    const runs = requestsTo('POST', '/api/chat/run')
+    expect(await chat.regenerate(1)).toBe(true)
+    await vi.waitFor(() => expect(chat.running).toBe(false))
+    expect(runs[0]).toMatchObject({ prompt: 'One', agent_kwargs: { history: [] } })
+    expect(chat.messages).toEqual([{ role: 'user', content: 'One' }, { role: 'assistant', content: 'Again: One' }])
+    expect(rhizome.state.chats['spk-alice'].messages).toEqual(chat.messages)
+    // Only an answer that follows a question.
+    expect(await chat.regenerate(0)).toBe(false)
+  })
+
+  it('asks the node to prepare a thread again when retrying its integration', async () => {
+    const chat = await signedIn()
+    await chat.discuss('fourthought:stake:x', 'peer-1')
+    await vi.waitFor(() => expect(chat.running).toBe(false))
+    const runs = requestsTo('POST', '/api/chat/run')
+    expect(await chat.regenerate(1)).toBe(true)
+    await vi.waitFor(() => expect(chat.running).toBe(false))
+    expect(runs[0].preparation_token).toBeTruthy()
+    expect(chat.messages).toHaveLength(2)
+    expect(chat.messages[0].content).toBe('Integrate [this thread](/fourthought?thought=fourthought%3Astake%3Ax&node=peer-1).')
+  })
+
+  it('sends an edited question in place of the old one, keeping its thoughts', async () => {
+    const chat = await talked('One', 'Two')
+    const withThought = `Three\n\nThoughts I'm referring to:\n- [#7](/fourthought?thought=7) (question): "Why?"`
+    rhizome.state.chats['spk-alice'].messages[2].content = withThought
+    await chat.load()
+    expect(await chat.edit(2, 'Four')).toBe(true)
+    await vi.waitFor(() => expect(chat.running).toBe(false))
+    const asked = `Four\n\nThoughts I'm referring to:\n- [#7](/fourthought?thought=7) (question): "Why?"`
+    expect(chat.messages).toEqual([...said('One'), { role: 'user', content: asked }, { role: 'assistant', content: `You said: ${asked}` }])
+    expect(await chat.edit(1, 'Not mine')).toBe(false)
+    expect(await chat.edit(0, '  ')).toBe(false)
+  })
+
+  it('deletes a question with its answer, or an answer alone, and undoes it', async () => {
+    const chat = await talked('One', 'Two')
+    expect(await chat.remove(0)).toBe(true)
+    expect(chat.messages).toEqual(said('Two'))
+    expect(await chat.undoRemove()).toBe(true)
+    expect(chat.messages).toEqual([...said('One'), ...said('Two')])
+    expect(chat.removed).toBeNull()
+    expect(await chat.remove(3)).toBe(true)
+    expect(chat.messages).toEqual([...said('One'), { role: 'user', content: 'Two' }])
+    expect(rhizome.state.chats['spk-alice'].messages).toEqual(chat.messages)
+    // Sending moves on: there is nothing to undo.
+    await chat.send('Three')
+    expect(chat.removed).toBeNull()
+    expect(await chat.undoRemove()).toBe(false)
+  })
+})
