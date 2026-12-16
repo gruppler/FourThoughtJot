@@ -600,16 +600,50 @@ describe('ChatPage stake proposals', () => {
     expect(rhizome.state.entries).toHaveLength(before + 1)
   })
 
-  it('stakes the edited text and type', async () => {
+  it('stakes the edited text, type, domain and tier', async () => {
     rhizome.state.proposals.push(proposal())
     const { wrapper } = await mountChat()
     await find(wrapper, 'proposal-edit').trigger('click')
     await find(wrapper, 'proposal-input').setValue('  The river may crest on Friday.  ')
-    const statement = find(wrapper, 'proposal-type').findAll('button').find((b) => b.text() === 'Statement')
+    const statement = find(wrapper, 'proposal-type').findAll('button').find((b) => b.text().includes('Statement'))
+    expect(statement.find('.q-icon').exists()).toBe(true)
     await statement.trigger('click')
+    await find(wrapper, 'proposal-domain-tier').find('[data-tier="private"]').trigger('click')
     await find(wrapper, 'proposal-stake').trigger('click')
     await flushPromises()
-    expect(rhizome.state.entries.at(-1)).toMatchObject({ thought: 'The river may crest on Friday.', type: 'statement', verity: 0.7 })
+    expect(rhizome.state.entries.at(-1)).toMatchObject({ thought: 'The river may crest on Friday.', type: 'statement', tier: 'private', verity: 0.7 })
+    // What Iris proposed is kept beside what was staked.
+    expect(rhizome.state.proposals[0]).toMatchObject({ edited: true, original: { thought: 'The river will crest on Friday.', type: 'prediction', tier: 'local' } })
+  })
+
+  it('shows what a proposal replies to and refers to, and holds a reply until its parent is staked', async () => {
+    const river = rhizome.state.entries.find((e) => e.thought === 'The river is rising.')
+    rhizome.state.proposals.push(
+      proposal({ reply_to: river.id, references: [river.id, 2] }),
+      proposal({ id: 'p2', thought: 'So the town should prepare.', type: 'statement', reply_to: 'proposal:p1', references: [] })
+    )
+    const { wrapper } = await mountChat()
+    const cards = () => findAll(wrapper, 'proposal')
+    expect(cards()[0].find('[data-test="proposal-parent"]').text()).toContain('The river is rising.')
+    // Its parent shows once; the other reference beneath.
+    await vi.waitFor(() => expect(cards()[0].findAll('[data-test="proposal-reference"]').map((r) => r.text())).toEqual([expect.stringContaining('It rose a metre overnight.')]))
+    // The reply sits under its parent, waiting for it.
+    expect(cards()[1].attributes('data-depth')).toBe('1')
+    expect(cards()[1].find('[data-test="proposal-replies-to-proposal"]').text()).toContain('The river will crest on Friday.')
+    expect(cards()[1].find('[data-test="proposal-stake"]').attributes('disabled')).toBeDefined()
+    expect(cards()[1].find('[data-test="proposal-waits"]').exists()).toBe(true)
+    // A reply is no more visible than its parent.
+    await cards()[1].find('[data-test="proposal-edit"]').trigger('click')
+    expect(cards()[1].find('[data-tier="global"]').attributes('disabled')).toBeDefined()
+    await cards()[1].find('[data-test="proposal-edit"]').trigger('click')
+    await cards()[0].find('[data-test="proposal-stake"]').trigger('click')
+    await vi.waitFor(() => expect(cards()).toHaveLength(1))
+    const parent = rhizome.state.entries.at(-1)
+    await vi.waitFor(() => expect(cards()[0].find('[data-test="proposal-parent"]').exists()).toBe(true))
+    expect(cards()[0].attributes('data-depth')).toBe('0')
+    await cards()[0].find('[data-test="proposal-stake"]').trigger('click')
+    await flushPromises()
+    expect(rhizome.state.entries.at(-1)).toMatchObject({ thought: 'So the town should prepare.', reply_to: parent.id })
   })
 
   it('keeps a proposal the node refused, with its reason', async () => {

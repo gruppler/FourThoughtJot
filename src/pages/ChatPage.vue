@@ -261,7 +261,13 @@
 
         <div v-if="chat.proposals.length" data-test="proposals" class="chat-page__proposals column q-gutter-y-sm">
           <div class="text-caption text-grey">{{ t("proposalsWaiting", { name: irisName, count: chat.proposals.length }, chat.proposals.length) }}</div>
-          <stake-proposal v-for="proposal in chat.proposals" :key="proposal.id" :proposal="proposal" />
+          <stake-proposal
+            v-for="{ proposal, depth } in chat.proposalTree"
+            :key="proposal.id"
+            :proposal="proposal"
+            :style="depth ? { marginLeft: `${Math.min(depth, 3) * 20}px` } : undefined"
+            :data-depth="depth"
+          />
         </div>
 
         <div v-if="chat.running" data-test="running" class="chat-page__message chat-page__message--assistant">

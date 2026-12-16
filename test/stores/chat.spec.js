@@ -304,6 +304,42 @@ describe('stake proposals', () => {
     await vi.waitFor(() => expect(chat.proposals).toEqual([{ ...proposed, status: 'pending' }]))
   })
 
+  it('follows Iris revising and withdrawing proposals as she answers', async () => {
+    rhizome.state.chatAnswer = null
+    rhizome.state.features = ['stake_confirmation']
+    const sockets = fakeSockets()
+    const chat = await signedIn()
+    await vi.waitFor(() => expect(chat.confirmsStakes).toBe(true))
+    chat.send('Stake these')
+    await vi.waitFor(() => expect(sockets).toHaveLength(1))
+    const one = { id: 'p1', author: 'agent', thought: 'One.', type: 'statement', verity: 0.6, valence: 0 }
+    const two = { id: 'p2', author: 'agent', thought: 'Two.', type: 'statement', verity: 0.6, valence: 0, reply_to: 'proposal:p1' }
+    sockets[0].emit({ type: 'stake_proposed', proposal: one })
+    sockets[0].emit({ type: 'stake_proposed', proposal: two })
+    expect(chat.proposalTree.map(({ proposal, depth }) => [proposal.id, depth])).toEqual([['p1', 0], ['p2', 1]])
+    sockets[0].emit({ type: 'proposal_revised', proposal: { ...one, thought: 'One, better.' } })
+    expect(chat.proposals.map((p) => p.thought)).toEqual(['One, better.', 'Two.'])
+    sockets[0].emit({ type: 'proposal_withdrawn', id: 'p1' })
+    expect(chat.proposals.map((p) => p.id)).toEqual(['p2'])
+    // Its parent gone, the reply stands on its own.
+    expect(chat.proposalTree.map(({ depth }) => depth)).toEqual([0])
+  })
+
+  it('keeps a proposal the node holds back for its parent, with the reason', async () => {
+    rhizome.state.features = ['stake_confirmation']
+    rhizome.state.proposals.push(
+      { id: 'p1', owner: 'spk-alice', status: 'pending', author: 'agent', thought: 'A.', type: 'statement', reply_to: null, references: [] },
+      { id: 'p2', owner: 'spk-alice', status: 'pending', author: 'agent', thought: 'B.', type: 'statement', reply_to: 'proposal:p1', references: [] })
+    const chat = await signedIn()
+    await vi.waitFor(() => expect(chat.proposals).toHaveLength(2))
+    expect(await chat.stakeProposal('p2')).toBeNull()
+    expect(chat.proposals.map((p) => p.id)).toEqual(['p1', 'p2'])
+    expect(chat.proposalErrors.p2).toBe('Stake the proposal it replies to first')
+    // Staking the parent links the reply to the new stake.
+    const entry = await chat.stakeProposal('p1')
+    await vi.waitFor(() => expect(chat.proposals[0].reply_to).toBe(entry.id))
+  })
+
   it("drops one staked or discarded elsewhere, and knows a node that doesn't ask", async () => {
     rhizome.state.features = ['stake_confirmation']
     rhizome.state.proposals.push({ id: 'p1', owner: 'spk-alice', status: 'pending', author: 'agent', thought: 'A.', type: 'statement' })

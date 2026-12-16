@@ -691,17 +691,31 @@ const defaults = {
     if (!proposal) return error(404, 'proposal not found')
     if (proposal.status !== 'pending') return error(409, `proposal already ${proposal.status}`)
     const { action, edits = {} } = await body(request)
+    // Like Rhizome (`proposal_links`): links to a proposal are rewritten when it is staked, dropped when it goes.
+    const link = `proposal:${proposal.id}`
+    const relink = (to) => {
+      for (const other of rhizome.state.proposals) {
+        if (other.owner !== proposal.owner || other.status !== 'pending') continue
+        if (other.reply_to === link) other.reply_to = to
+        if (other.references?.includes(link)) other.references = to === null ? other.references.filter((r) => r !== link) : other.references.map((r) => (r === link ? to : r))
+      }
+    }
     if (action === 'discard') {
       proposal.status = 'discarded'
+      relink(null)
       return HttpResponse.json({ proposal })
     }
+    const parent = String(proposal.reply_to ?? '').startsWith('proposal:')
+      ? rhizome.state.proposals.find((p) => `proposal:${p.id}` === proposal.reply_to && p.status === 'pending')
+      : null
+    if (parent) return HttpResponse.json({ error: 'Stake the proposal it replies to first', proposal }, { status: 409 })
     const fields = { ...proposal, ...edits }
     if (!String(fields.thought ?? '').trim()) return error(400, 'thought is required')
     const entry = {
       id: rhizome.state.nextId++,
       timestamp: new Date().toISOString(),
-      reply_to: null,
-      references: [],
+      reply_to: proposal.reply_to ?? null,
+      references: (proposal.references ?? []).filter((r) => !String(r).startsWith('proposal:')),
       thought: fields.thought,
       type: fields.type,
       domain: fields.domain,
@@ -712,7 +726,9 @@ const defaults = {
       username: proposal.author === 'speaker' ? acct.speaker.display_name : 'Iris'
     }
     rhizome.state.entries.push(entry)
-    Object.assign(proposal, { status: 'staked', staked_id: entry.id })
+    const original = Object.fromEntries(Object.keys(edits).filter((key) => edits[key] !== proposal[key]).map((key) => [key, proposal[key]]))
+    Object.assign(proposal, fields, { status: 'staked', staked_id: entry.id, edited: Object.keys(original).length > 0, original: Object.keys(original).length ? original : null })
+    relink(entry.id)
     return HttpResponse.json({ proposal, entry })
   },
 

@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRhizome } from 'src/services/rhizome/index.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { useSettingsStore } from 'src/stores/settings.js'
@@ -21,6 +21,13 @@ export function threadRequest (content) {
 // The most answers kept for one question.
 export const MAX_VERSIONS = 20
 const POLL_MS = 1000
+
+// A link from one proposal to another not yet staked: `proposal:<id>`.
+const PROPOSAL_LINK = /^proposal:(.+)$/
+/** The proposal `link` (a reply_to or reference) names, or null. */
+export const linkedProposal = (link) => PROPOSAL_LINK.exec(String(link ?? ''))?.[1] ?? null
+const linksTo = (proposal, id) =>
+  linkedProposal(proposal.reply_to) === id || (proposal.references ?? []).some((ref) => linkedProposal(ref) === id)
 
 const failure = (err) => ({ kind: err?.kind ?? 'server', status: err?.status ?? 0, message: err?.message ?? String(err) })
 
@@ -186,9 +193,47 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
+  /**
+   * The proposals in reading order, `{ proposal, depth }`: each after the one
+   * it replies to (when that one waits too), one level further in.
+   */
+  const proposalTree = computed(() => {
+    const waiting = new Map(proposals.value.map((p) => [p.id, p]))
+    const parentOf = (p) => {
+      const id = linkedProposal(p.reply_to)
+      return id && id !== p.id && waiting.has(id) ? id : null
+    }
+    const children = new Map()
+    for (const p of proposals.value) {
+      const parent = parentOf(p)
+      if (parent) children.set(parent, [...(children.get(parent) ?? []), p])
+    }
+    const out = []
+    const seen = new Set()
+    const walk = (p, depth) => {
+      if (seen.has(p.id)) return
+      seen.add(p.id)
+      out.push({ proposal: p, depth })
+      for (const child of children.get(p.id) ?? []) walk(child, depth + 1)
+    }
+    for (const p of proposals.value) if (!parentOf(p)) walk(p, 0)
+    // A loop of replies (which the node refuses) still shows each once.
+    for (const p of proposals.value) walk(p, 0)
+    return out
+  })
+
   function propose (proposal) {
     if (!proposal?.id || proposals.value.some((p) => p.id === proposal.id)) return
     proposals.value = [...proposals.value, proposal]
+  }
+
+  // Iris revised a proposal in place (same id), or withdrew it.
+  function revised (proposal) {
+    if (!proposal?.id) return
+    proposals.value = proposals.value.map((p) => (p.id === proposal.id ? proposal : p))
+  }
+  function withdrawn (id) {
+    proposals.value = proposals.value.filter((p) => p.id !== id)
   }
 
   async function decide (id, act) {
@@ -201,13 +246,19 @@ export const useChatStore = defineStore('chat', () => {
       const data = await act()
       if (started !== epoch) return null
       proposals.value = proposals.value.filter((p) => p.id !== id)
+      // Proposals linked to it were rewritten on the node (to the stake, or unlinked).
+      if (proposals.value.some((p) => linksTo(p, id))) loadProposals()
       return data
     } catch (err) {
       if (started !== epoch) return null
       if (err?.kind === 'auth') useSessionStore().expire()
+      const still = err?.status === 409 && err?.data?.proposal?.status === 'pending' ? err.data.proposal : null
       // Already staked or discarded elsewhere: it no longer waits here.
-      if (err?.status === 404 || err?.status === 409) proposals.value = proposals.value.filter((p) => p.id !== id)
-      else proposalErrors.value = { ...proposalErrors.value, [id]: err?.message || 'Could not save' }
+      if (!still && (err?.status === 404 || err?.status === 409)) proposals.value = proposals.value.filter((p) => p.id !== id)
+      else {
+        if (still) revised(still)
+        proposalErrors.value = { ...proposalErrors.value, [id]: err?.message || 'Could not save' }
+      }
       return null
     } finally {
       if (started === epoch) {
@@ -258,6 +309,8 @@ export const useChatStore = defineStore('chat', () => {
         else if (event.type === 'failed') settle(reject, { kind: 'server', message: event.error || 'The run failed' })
         else if (event.type === 'cancelled') settle(resolve, null)
         else if (event.type === 'stake_proposed') propose(event.proposal)
+        else if (event.type === 'proposal_revised') revised(event.proposal)
+        else if (event.type === 'proposal_withdrawn') withdrawn(event.id)
         else if (event.type === 'content_delta') streaming.value += event.delta ?? ''
         else if (event.type === 'reasoning_delta') thinking.value += event.delta ?? ''
         // A new answer starts over (a retried response phase).
@@ -548,7 +601,7 @@ export const useChatStore = defineStore('chat', () => {
 
   return {
     messages, revision, loaded, loading, running, steps, streaming, thinking, thinks, keepsChats, error, attached, attach, detach,
-    proposals, confirmsStakes, deciding, proposalErrors,
+    proposals, proposalTree, confirmsStakes, deciding, proposalErrors,
     load, send, discuss, retry, stop, clear, reset, loadProposals, stakeProposal, discardProposal,
     removed, regenerate, showVersion, edit, remove, undoRemove
   }

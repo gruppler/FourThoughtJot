@@ -11,6 +11,14 @@
       <div class="col text-caption text-grey-7 ellipsis" data-test="proposal-heading">{{ heading }}</div>
     </div>
 
+    <div v-if="parentProposal" data-test="proposal-replies-to-proposal" class="stake-proposal__link text-caption">
+      {{ t("Replies to your proposal") }}: “{{ parentProposal.thought }}”
+    </div>
+    <div v-else-if="parentId" data-test="proposal-replies-to" class="stake-proposal__links column no-wrap">
+      <div class="text-caption text-grey-7">{{ t("Replies to") }}</div>
+      <thought-reference :id="parentId" :entry="entryOf(parentId)" :loading="entryOf(parentId) === undefined" data-test="proposal-parent" @open="open(parentId)" />
+    </div>
+
     <template v-if="!editing">
       <div class="stake-proposal__text jot-selectable" data-test="proposal-thought">{{ current.thought }}</div>
       <div class="row items-center no-wrap q-gutter-x-md stake-proposal__meters">
@@ -27,19 +35,16 @@
       </div>
     </template>
 
-    <div v-else class="column q-gutter-sm q-mt-xs" data-test="proposal-editor">
-      <q-btn-toggle
-        data-test="proposal-type"
-        class="jot-segmented"
-        :model-value="current.type"
-        :options="typeOptions"
-        :toggle-color="colors.color"
-        :toggle-text-color="colors.textColor"
-        unelevated
-        no-caps
-        spread
-        dense
-        @update:model-value="(type) => set({ type })"
+    <div v-else class="jot-stack stake-proposal__editor q-mt-xs" data-test="proposal-editor">
+      <type-picker data-test="proposal-type" :model-value="current.type" @update:model-value="(type) => set({ type })" />
+      <domain-tier-picker
+        data-test="proposal-domain-tier"
+        :domain="current.domain"
+        :tier="current.tier"
+        :type="current.type"
+        :tier-limit="tierLimit"
+        @update:domain="(domain) => set({ domain })"
+        @update:tier="(tier) => set({ tier })"
       />
       <q-input
         data-test="proposal-input"
@@ -60,6 +65,26 @@
         @update:verity="(verity) => set({ verity })"
         @update:valence="(valence) => set({ valence })"
       />
+    </div>
+
+    <div v-if="referenceIds.length || referencedProposals.length" data-test="proposal-references" class="stake-proposal__links column no-wrap">
+      <div class="text-caption text-grey-7">{{ t("Refers to") }}</div>
+      <thought-reference
+        v-for="id in referenceIds"
+        :id="id"
+        :key="id"
+        :entry="entryOf(id)"
+        :loading="entryOf(id) === undefined"
+        data-test="proposal-reference"
+        @open="open(id)"
+      />
+      <div v-for="other in referencedProposals" :key="other.id" data-test="proposal-reference-proposal" class="stake-proposal__link text-caption">
+        {{ t("Your proposal") }}: “{{ other.thought }}”
+      </div>
+    </div>
+
+    <div v-if="waitsFor" data-test="proposal-waits" class="text-caption text-grey-7 q-mt-xs">
+      {{ t("Stake the proposal it replies to first") }}
     </div>
 
     <div v-if="failure" data-test="proposal-error" class="text-negative text-caption q-mt-xs jot-selectable" role="alert">
@@ -92,7 +117,7 @@
         :text-color="colors.textColor"
         :label="t('Stake')"
         :loading="busy"
-        :disable="!current.thought.trim()"
+        :disable="!current.thought.trim() || Boolean(waitsFor)"
         @click="stake"
       />
     </div>
@@ -100,30 +125,38 @@
 </template>
 
 <script>
-import { computed, defineComponent, ref } from "vue";
+import { computed, defineComponent, ref, watch } from "vue";
+import { useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 import { useIrisName } from "src/composables/iris-name.js";
-import { useChatStore } from "stores/chat";
+import { linkedProposal, useChatStore } from "stores/chat";
+import { useRhizome } from "src/services/rhizome/index.js";
 import { ALLOWED_TYPES } from "src/constants/fourthought.js";
 import { TYPE_HEX, typeColor } from "src/utils/type-color.js";
 import ICONS from "src/icons.js";
 import ScoreMeter from "components/ScoreMeter.vue";
 import ThoughtSliders from "components/ThoughtSliders.vue";
+import ThoughtReference from "components/ThoughtReference.vue";
+import TypePicker from "components/TypePicker.vue";
+import DomainTierPicker, { tierAllowed } from "components/DomainTierPicker.vue";
 
 const capitalize = (word) => word[0].toUpperCase() + word.slice(1);
-const EDITABLE = ["thought", "type", "verity", "valence"];
+const EDITABLE = ["thought", "type", "domain", "tier", "verity", "valence"];
 const percent = (fraction) => `${Math.round(fraction * 1000) / 10}%`;
 const number = (value, fallback) => (typeof value === "number" && Number.isFinite(value) ? value : fallback);
 
 /**
  * A stake Iris proposed in chat, waiting for the speaker: who it would be
- * staked as, its type, text and scores. Edit changes the type, text and
- * scores before staking; Stake saves it through the node, Discard drops it.
- * Nothing is saved until Stake.
+ * staked as, its type, text and scores, and the thoughts it replies to and
+ * refers to (as reference strips, or the proposal it names). Edit changes the
+ * type, domain, tier, text and scores before staking, a reply's tier held to
+ * its parent's; Stake saves it through the node, Discard drops it. A reply
+ * to another proposal waits until that one is staked. Nothing is saved until
+ * Stake.
  */
 export default defineComponent({
   name: "StakeProposal",
-  components: { ScoreMeter, ThoughtSliders },
+  components: { ScoreMeter, ThoughtSliders, ThoughtReference, TypePicker, DomainTierPicker },
   props: {
     proposal: { type: Object, required: true },
   },
@@ -137,6 +170,8 @@ export default defineComponent({
     const current = computed(() => ({
       thought: props.proposal.thought ?? "",
       type: props.proposal.type,
+      domain: props.proposal.domain,
+      tier: props.proposal.tier,
       verity: number(props.proposal.verity, 0.5),
       valence: number(props.proposal.valence, 0),
       ...edits.value,
@@ -154,13 +189,55 @@ export default defineComponent({
       [
         props.proposal.author === "speaker" ? t("irisProposesAsYou", { name: irisName.value }) : t("irisProposes", { name: irisName.value }),
         label(current.value.type),
-        label(props.proposal.domain),
-        label(props.proposal.tier),
+        label(current.value.domain),
+        label(current.value.tier),
       ]
         .filter(Boolean)
         .join(" · ")
     );
-    const typeOptions = computed(() => ALLOWED_TYPES.map((value) => ({ value, label: t(capitalize(value)) })));
+
+    // What it replies to and refers to: a thought on the ledger, or another proposal still waiting.
+    const router = useRouter();
+    const open = (id) => router.push(`/t/${encodeURIComponent(id)}`);
+    const waitingProposal = (id) => (id ? chat.proposals.find((p) => p.id === id) ?? null : null);
+    const parentProposal = computed(() => waitingProposal(linkedProposal(props.proposal.reply_to)));
+    const parentId = computed(() => {
+      const to = props.proposal.reply_to;
+      return to == null || linkedProposal(to) ? null : String(to);
+    });
+    // A reference to the thought it replies to shows once, as its parent.
+    const referenceIds = computed(() =>
+      [...new Set((props.proposal.references ?? []).filter((ref) => !linkedProposal(ref)).map(String))].filter((id) => id !== parentId.value)
+    );
+    const referencedProposals = computed(() =>
+      (props.proposal.references ?? []).map((ref) => waitingProposal(linkedProposal(ref))).filter(Boolean)
+    );
+    const waitsFor = computed(() => parentProposal.value);
+
+    // The thoughts it links to, read once each so their words show (`null`: unavailable).
+    const read = ref({});
+    watch(
+      () => [parentId.value, ...referenceIds.value].filter(Boolean),
+      (ids) => {
+        for (const id of ids) {
+          if (id in read.value) continue;
+          read.value = { ...read.value, [id]: undefined };
+          useRhizome()
+            .reference(id)
+            .then(
+              ({ entry }) => (read.value = { ...read.value, [id]: entry ?? null }),
+              () => (read.value = { ...read.value, [id]: null })
+            );
+        }
+      },
+      { immediate: true }
+    );
+    const entryOf = (id) => read.value[id];
+    // A reply is no more visible than its parent: the waiting proposal's tier, or the thought's.
+    const tierLimit = computed(() => parentProposal.value?.tier ?? (parentId.value ? entryOf(parentId.value)?.tier : null) ?? null);
+    watch(tierLimit, (limit) => {
+      if (limit && !tierAllowed(current.value.tier, limit)) set({ tier: limit });
+    });
 
     const scores = computed(() => {
       const { type, verity, valence } = current.value;
@@ -188,7 +265,30 @@ export default defineComponent({
       await chat.stakeProposal(props.proposal.id, Object.keys(changed).length ? changed : undefined);
     }
 
-    return { t, irisName, icons: ICONS, chat, editing, current, set, colors, edge, busy, failure, heading, typeOptions, scores, stake };
+    return {
+      t,
+      irisName,
+      icons: ICONS,
+      chat,
+      editing,
+      current,
+      set,
+      colors,
+      edge,
+      busy,
+      failure,
+      heading,
+      scores,
+      stake,
+      open,
+      parentProposal,
+      parentId,
+      referenceIds,
+      referencedProposals,
+      waitsFor,
+      tierLimit,
+      entryOf,
+    };
   },
 });
 </script>
@@ -205,6 +305,18 @@ export default defineComponent({
   margin-top: 4px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.stake-proposal__links {
+  gap: 4px;
+  margin-top: 6px;
+}
+.stake-proposal__link {
+  margin-top: 4px;
+  color: var(--card-ink, inherit);
+  overflow-wrap: anywhere;
+}
+.stake-proposal__editor {
+  gap: 10px;
 }
 .stake-proposal__meters {
   margin-top: 8px;
