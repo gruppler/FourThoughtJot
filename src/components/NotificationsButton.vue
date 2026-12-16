@@ -13,9 +13,11 @@
     <q-menu anchor="bottom right" self="top right" class="notifications-menu" @show="shown">
       <q-list data-test="notifications-list" separator style="width: min(380px, 92vw)">
         <q-item-label header>{{ t("Notifications") }}</q-item-label>
-        <q-item v-if="!notifications.visible.length" data-test="notifications-empty">
-          <q-item-section class="text-grey">{{ t("No notifications yet.") }}</q-item-section>
-        </q-item>
+        <div v-if="!notifications.visible.length" data-test="notifications-empty" class="notifications-menu__empty column items-center text-center">
+          <q-icon :name="icons.notificationsNone" size="40px" class="notifications-menu__empty-icon" />
+          <div class="text-body2 text-weight-medium">{{ t("No notifications yet.") }}</div>
+          <div class="text-caption notifications-menu__hint">{{ t("Replies, mentions and feedback requests will show up here.") }}</div>
+        </div>
         <q-item
           v-for="item in notifications.visible"
           :key="item.id"
@@ -180,6 +182,17 @@ export default defineComponent({
 </script>
 
 <style scoped>
+.notifications-menu__empty {
+  gap: 4px;
+  padding: 20px 24px 24px;
+}
+.notifications-menu__hint {
+  opacity: 0.7;
+}
+.notifications-menu__empty-icon {
+  opacity: 0.45;
+  margin-bottom: 4px;
+}
 .notifications-menu__preview {
   padding: 6px 8px;
   border-left: 3px solid rgba(127, 127, 127, 0.4);

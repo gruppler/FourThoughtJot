@@ -333,7 +333,7 @@ export default defineComponent({
     const referencesOf = (content) => splitReferences(content);
     const scroller = ref(null);
 
-    const allowed = computed(() => session.access?.use_agents === true);
+    const allowed = computed(() => session.canChat);
 
     const currentStep = computed(() => {
       const last = chat.steps.at(-1);
@@ -490,6 +490,12 @@ export default defineComponent({
   color: var(--jot-on-primary);
   border-radius: 14px 14px 4px 14px;
   padding: 8px 12px;
+}
+.chat-page__message--user a {
+  color: inherit;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .chat-page__message--user .chat-page__who {
   color: inherit !important;

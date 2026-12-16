@@ -4,6 +4,7 @@ export default {
   more: "mdi-dots-vertical",
   notifications: "mdi-bell-outline",
   notificationsUnread: "mdi-bell-badge",
+  notificationsNone: "mdi-bell-sleep-outline",
   reference: "mdi-format-quote-close",
   unavailable: "mdi-link-variant-off",
   requestFeedback: "mdi-account-question-outline",

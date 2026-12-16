@@ -130,6 +130,7 @@ export default {
   "Bring this thread into your current conversation": "Bring this thread into your current conversation",
   referToThread: "Refer {name} to this thread",
   "A new version of Jot is ready": "A new version of Jot is ready",
+  "Replies, mentions and feedback requests will show up here.": "Replies, mentions and feedback requests will show up here.",
   Reload: "Reload",
   "Adds it to the thoughts your next message refers to": "Adds it to the thoughts your next message refers to",
   Commands: "Commands",
