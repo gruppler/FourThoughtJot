@@ -163,7 +163,8 @@
           {{ t("feedUsage", { listening: feed.listening, limit: feed.limit, accounts: feed.accounts }, feed.accounts) }}
         </div>
         <div class="text-caption text-grey-7">
-          {{ t("feedHistory", { peak: feed.peak, refused: feed.refused, threads: feed.threads ?? "?" }) }}
+          {{ t("feedHistory", { peak: feed.peak, refused: feed.refused }) }}<template v-if="feed.threads">
+            · {{ t("{threads} server threads", { threads: feed.threads }) }}</template>
         </div>
         <q-banner v-if="feedWarning" data-test="admin-feed-warning" dense rounded :class="feed.refused ? 'bg-negative text-white' : 'bg-warning'">
           {{ feedWarning }}
@@ -369,7 +370,8 @@ export default defineComponent({
 
 <style scoped>
 .admin-page {
-  max-width: 720px;
+  max-width: 560px;
+  margin: 0 auto;
 }
 .admin-page__row {
   gap: 8px;
