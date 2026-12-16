@@ -259,17 +259,6 @@
           />
         </div>
 
-        <div v-if="chat.proposals.length" data-test="proposals" class="chat-page__proposals column q-gutter-y-sm">
-          <div class="text-caption text-grey">{{ t("proposalsWaiting", { name: irisName, count: chat.proposals.length }, chat.proposals.length) }}</div>
-          <stake-proposal
-            v-for="{ proposal, depth } in chat.proposalTree"
-            :key="proposal.id"
-            :proposal="proposal"
-            :style="depth ? { marginLeft: `${Math.min(depth, 3) * 20}px` } : undefined"
-            :data-depth="depth"
-          />
-        </div>
-
         <div v-if="chat.running" data-test="running" class="chat-page__message chat-page__message--assistant">
           <div class="chat-page__who text-caption text-grey">{{ irisName }}</div>
           <q-expansion-item
@@ -306,6 +295,18 @@
           </q-expansion-item>
         </div>
 
+        <!-- Below the answer being written, as below the finished one: what it proposed. -->
+        <div v-if="chat.proposals.length" data-test="proposals" class="chat-page__proposals column q-gutter-y-sm">
+          <div class="text-caption text-grey">{{ t("proposalsWaiting", { name: irisName, count: chat.proposals.length }, chat.proposals.length) }}</div>
+          <stake-proposal
+            v-for="{ proposal, depth } in chat.proposalTree"
+            :key="proposal.id"
+            :proposal="proposal"
+            :style="depth ? { marginLeft: `${Math.min(depth, 3) * 20}px` } : undefined"
+            :data-depth="depth"
+          />
+        </div>
+
         <div v-if="unanswered" data-test="unanswered" class="row items-center no-wrap q-gutter-sm text-caption text-grey">
           <span>{{ t("irisNotAnswered", { name: irisName }) }}</span>
           <q-btn data-test="retry" flat dense no-caps color="primary" :label="t('Retry')" @click="chat.retry()" />
@@ -318,6 +319,18 @@
 
       <!-- Kept in view at the bottom while the page scrolls. -->
       <div class="chat-page__bottom">
+        <!-- A deletion can be undone for a while; the toast floats above the bar, over the chat. -->
+        <div class="chat-page__toast">
+          <undo-toast
+            data-test="message-deleted"
+            :model-value="Boolean(chat.removed)"
+            :offer="chat.removed"
+            :message="t('Deleted')"
+            :duration="UNDO_MS"
+            @undo="chat.undoRemove()"
+            @update:model-value="(open) => { if (!open) chat.removed = null; }"
+          />
+        </div>
         <q-banner
           v-if="chat.confirmsStakes === false"
           data-test="unconfirmed"
@@ -329,10 +342,6 @@
           {{ t("irisStakesUnconfirmed", { name: irisName }) }}
         </q-banner>
 
-        <div v-if="chat.removed" data-test="message-deleted" role="status" class="chat-page__undo row items-center no-wrap q-mx-md q-mt-sm q-px-sm">
-          <span class="col text-body2">{{ t("Deleted") }}</span>
-          <q-btn data-test="message-undo" flat dense no-caps color="primary" :icon="icons.undo" :label="t('Undo')" @click="chat.undoRemove()" />
-        </div>
 
         <chat-references v-model:open="finding" class="q-px-md" :class="{ 'q-pt-sm': chat.attached.length || finding }" />
         <form ref="composerEl" class="chat-page__composer row items-end no-wrap q-pa-md" data-test="composer" @submit.prevent="send">
@@ -512,6 +521,7 @@ import ICONS from "src/icons.js";
 import { useRouteDialog } from "src/composables/route-dialog.js";
 import StakeProposal from "components/StakeProposal.vue";
 import ChatReferences from "components/ChatReferences.vue";
+import UndoToast from "components/UndoToast.vue";
 import ThoughtReference from "components/ThoughtReference.vue";
 import { splitReferences } from "src/utils/chat-references.js";
 import { commandQuery, matchCommands, promptKey } from "src/utils/chat-commands.js";
@@ -534,7 +544,7 @@ const REGENERATE_HINTS = [
 
 export default defineComponent({
   name: "ChatPage",
-  components: { StakeProposal, ChatReferences, ThoughtReference },
+  components: { StakeProposal, ChatReferences, ThoughtReference, UndoToast },
   setup() {
     const { t } = useI18n();
     const irisName = useIrisName();
@@ -719,14 +729,8 @@ export default defineComponent({
     }
     // Which of an answer's versions is shown.
     const versionOf = (message) => Math.max(0, message.versions?.findIndex((v) => v.content === message.content) ?? 0);
-    // A deletion can be undone for a while, then the offer goes.
+    // A deletion can be undone for a while (`UndoToast`), then the offer goes.
     const UNDO_MS = 10000;
-    let undoTimer = null;
-    watch(() => chat.removed, (removed) => {
-      clearTimeout(undoTimer);
-      if (removed) undoTimer = setTimeout(() => { chat.removed = null; }, UNDO_MS);
-    });
-    onBeforeUnmount(() => clearTimeout(undoTimer));
 
     // The page scrolls, not the messages: its own scrollbar, at its edge.
     const headerEl = ref(null);
@@ -843,6 +847,7 @@ export default defineComponent({
     });
 
     return {
+      UNDO_MS,
       input,
       commandList,
       commandIndex,
@@ -1034,9 +1039,19 @@ export default defineComponent({
 .chat-page__markdown :deep(a[data-route]) {
   -webkit-touch-callout: none;
 }
-.chat-page__undo {
-  background: var(--jot-surface-tint);
-  border-radius: 8px;
+.chat-page__toast {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  padding: 0 16px 8px;
+  pointer-events: none;
+}
+.chat-page__toast > * {
+  pointer-events: auto;
+  width: min(420px, 100%);
 }
 .chat-page__message--user .chat-page__who {
   color: inherit !important;
@@ -1069,6 +1084,54 @@ export default defineComponent({
 }
 .chat-page__markdown :deep(code) {
   font-size: 0.9em;
+}
+/* Tables sit on a solid surface (never the page texture), ruled and padded; a wide one scrolls sideways. */
+.chat-page__markdown :deep(table) {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 0.2em 0 0.8em;
+  border-collapse: collapse;
+  border: 1px solid var(--jot-surface-hover);
+  border-radius: 6px;
+  background: var(--jot-surface);
+  font-size: 0.95em;
+  line-height: 1.4;
+  overflow-wrap: normal;
+}
+.chat-page__markdown :deep(th),
+.chat-page__markdown :deep(td) {
+  padding: 6px 12px;
+  text-align: left;
+  vertical-align: top;
+  min-width: 4em;
+  max-width: 32em;
+}
+/* A phone scrolls a wide table rather than wrapping its words one or two a line. */
+@media (max-width: 599px) {
+  .chat-page__markdown :deep(th),
+  .chat-page__markdown :deep(td) {
+    padding: 6px 8px;
+    min-width: 9em;
+  }
+}
+.chat-page__markdown :deep(th) {
+  background: var(--jot-surface-tint);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.chat-page__markdown :deep(tr + tr td),
+.chat-page__markdown :deep(tbody tr:first-child td) {
+  border-top: 1px solid var(--jot-surface-hover);
+}
+.chat-page__markdown :deep(th[align="right"]),
+.chat-page__markdown :deep(td[align="right"]) {
+  text-align: right;
+}
+.chat-page__markdown :deep(th[align="center"]),
+.chat-page__markdown :deep(td[align="center"]) {
+  text-align: center;
 }
 .chat-page__markdown :deep(a) {
   color: var(--jot-primary-ink, var(--q-primary));

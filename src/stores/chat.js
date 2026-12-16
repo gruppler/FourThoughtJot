@@ -553,27 +553,53 @@ export const useChatStore = defineStore('chat', () => {
     return resend(index, withReferences(text, references ?? splitReferences(message.content).references))
   }
 
+  // What undoing the last deletion shows of the proposals: `{ show, aside }` run ids.
+  let removedProposals = null
+
   /**
-   * Deletes message `index`: one of the speaker's goes with the answer to it.
-   * `undoRemove()` puts the conversation back as it was. Resolves whether
-   * it was deleted.
+   * Deletes message `index`: one of the speaker's goes with the answer to it,
+   * and an answer with other versions loses only the one shown, a
+   * neighbour shown in its place. What the deleted answers proposed is set
+   * aside. `undoRemove()` puts the conversation, and those proposals, back as
+   * they were. Resolves whether it was deleted.
    */
   async function remove (index) {
     const before = messages.value
     const message = before[index]
     if (running.value || !message) return false
+    if (message.role === 'assistant' && message.versions?.length > 1) {
+      const at = Math.max(0, message.versions.findIndex((v) => v.content === message.content))
+      const gone = message.versions[at]
+      const versions = message.versions.filter((_, i) => i !== at)
+      const next = versions[Math.min(at, versions.length - 1)]
+      const { thinking: _thinking, run_id: _run, ...rest } = message
+      const shown = { ...rest, content: next.content, versions, ...(next.thinking ? { thinking: next.thinking } : {}), ...(next.run_id ? { run_id: next.run_id } : {}) }
+      if (!(await save(before.map((m, i) => (i === index ? shown : m))))) return false
+      removed.value = before
+      removedProposals = { show: gone.run_id ?? null, aside: next.run_id ? [next.run_id] : [] }
+      await showProposalsOf(next.run_id ?? null, gone.run_id ? [gone.run_id] : [])
+      return true
+    }
     const count = message.role === 'user' && before[index + 1]?.role === 'assistant' ? 2 : 1
-    const saved = await save([...before.slice(0, index), ...before.slice(index + count)])
-    if (saved) removed.value = before
-    return saved
+    const deleted = before.slice(index, index + count)
+    if (!(await save([...before.slice(0, index), ...before.slice(index + count)]))) return false
+    removed.value = before
+    const answer = deleted.find((m) => m.role === 'assistant')
+    removedProposals = { show: answer?.run_id ?? null, aside: [] }
+    await showProposalsOf(null, deleted.flatMap(runsOf))
+    return true
   }
 
-  /** Puts back what the last `remove()` deleted. */
+  /** Puts back what the last `remove()` deleted, and the proposals it set aside. */
   async function undoRemove () {
     const before = removed.value
     if (running.value || !before) return false
     removed.value = null
-    return save(before)
+    const proposalsBack = removedProposals
+    removedProposals = null
+    const saved = await save(before)
+    if (saved && proposalsBack) await showProposalsOf(proposalsBack.show, proposalsBack.aside)
+    return saved
   }
 
   /** Runs the conversation's last message again, when it has no answer. */

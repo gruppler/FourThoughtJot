@@ -459,6 +459,39 @@ describe('retry, edit and delete', () => {
       expect(chat.messages[1]).toMatchObject({ content: 'First.', run_id: 'r-old' })
     })
 
+    it('deletes only the version shown, and its proposals with it, until undone', async () => {
+      const chat = await answered()
+      rhizome.state.chatAnswer = (prompt) => `Again: ${prompt}`
+      await chat.regenerate(1)
+      await vi.waitFor(() => expect(chat.running).toBe(false))
+      const fresh = chat.messages[1].run_id
+      rhizome.state.proposals.push(proposal('n', fresh))
+      await chat.showVersion(1, 0)
+      expect(waiting(chat)).toEqual(['a', 'b', 'z'])
+
+      expect(await chat.remove(1)).toBe(true)
+      // The other version stays, shown in its place, with its proposals.
+      expect(chat.messages).toHaveLength(2)
+      expect(chat.messages[1]).toMatchObject({ content: 'Again: One', run_id: fresh })
+      expect(chat.messages[1].versions.map((v) => v.run_id)).toEqual([fresh])
+      expect(waiting(chat)).toEqual(['n', 'z'])
+
+      await chat.undoRemove()
+      expect(chat.messages[1]).toMatchObject({ content: 'First.', run_id: 'r-old' })
+      expect(chat.messages[1].versions).toHaveLength(2)
+      expect(waiting(chat)).toEqual(['a', 'b', 'z'])
+    })
+
+    it('sets aside what a deleted answer proposed, and brings it back with Undo', async () => {
+      const chat = await answered()
+      expect(await chat.remove(0)).toBe(true)
+      expect(chat.messages).toEqual([])
+      expect(waiting(chat)).toEqual(['z'])
+      await chat.undoRemove()
+      expect(chat.messages).toHaveLength(2)
+      expect(waiting(chat)).toEqual(['a', 'b', 'z'])
+    })
+
     it('keeps no run on a node that cannot set proposals aside', async () => {
       rhizome.state.features = ['answer_versions', 'stake_confirmation']
       const chat = await talked('One')

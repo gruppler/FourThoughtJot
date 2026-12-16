@@ -50,6 +50,8 @@ The rules that make Jot feel calm and trustworthy, and why each one exists. Most
 
 - **Show progress truthfully.** A status names what is happening ("Loading qwen4…", "Working…"), never a stage that isn't true. Saying "Thinking…" while a model loads is wrong. A spinner stays only while there is real work, and stops when it's confirmed done.
 - **Undo beats confirm.** When someone deletes something reversible, Jot deletes it at once and offers Undo for a while (10 s in chat). Confirmation dialogs are for what can't be undone, such as discarding a draft.
+- **Every Undo offer is the same toast.** Use `UndoToast` (`src/components/UndoToast.vue`): an inverted, opaque toast above the bottom bar, with a bar that runs out with the time. Pointing at it or focusing it pauses the time. Don't build a banner or an inline row for Undo.
+- **Delete removes what is shown, and what came with it.** Deleting an answer with other versions removes only the version shown, and Jot shows a neighbouring version in its place. Anything the deleted item brought with it, such as stake proposals, goes too, and Undo brings it back.
 - **Failure keeps the old state.** If a new attempt fails or is stopped, what it was replacing comes back: a regenerated answer restores the previous one. An error message states what happened, with a Retry button where retrying would help.
 - **Explain what's unavailable.** When a thought can't be read, Jot states why (not found, needs a login, peer unreachable) instead of leaving an empty box.
 - **Work survives going offline.** Drafts and the outbox of stakes and votes persist. The app sends what's waiting on its own.
@@ -76,6 +78,10 @@ The rules that make Jot feel calm and trustworthy, and why each one exists. Most
 - **Context comes before content.** A thought or message lists its parent and its references above its own text, in that order: first the thought being answered, then the cited thoughts, then the new words. This applies to cards, chat bubbles, proposals, and the composer. A thought that is both the parent and a reference is listed once, as the parent.
 - **What a message refers to is visible and editable.** The thoughts attached to a message are displayed with it, and editing the message lets you remove or add them with the same picker as the composer.
 - **What the model sees is not what the reader sees.** Hints ("more concisely") and thinking go to or come from the model but aren't saved as the speaker's words. Earlier answers are kept for the reader and never sent back to the model.
+
+## Rendered text
+
+- **Tables are readable at any width.** A table in rendered markdown sits on an opaque surface with a tinted header row, ruled rows, and padded, top-aligned cells. A table wider than its column scrolls sideways; on a phone the cells keep a minimum width rather than wrapping a word or two per line.
 
 ## Before shipping a UI change
 

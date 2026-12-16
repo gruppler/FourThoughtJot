@@ -151,10 +151,37 @@ describe('ChatPage', () => {
       await flushPromises()
       expect(rhizome.state.chats['spk-alice'].messages).toEqual(said('Two'))
       expect(find(wrapper, 'message-deleted').text()).toContain('Deleted')
-      await find(wrapper, 'message-undo').trigger('click')
+      await find(wrapper, 'toast-undo').trigger('click')
       await flushPromises()
       expect(rhizome.state.chats['spk-alice'].messages).toEqual([...said('One'), ...said('Two')])
       expect(find(wrapper, 'message-deleted').exists()).toBe(false)
+    })
+
+    it('offers Undo for ten seconds, paused while pointed at', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+      try {
+        rhizome.state.chats['spk-alice'] = { revision: 1, messages: [...said('One'), ...said('Two')] }
+        const { wrapper } = await mountChat()
+        await actionsOf(wrapper, 0).find('[data-test="message-delete"]').trigger('click')
+        await vi.waitFor(() => expect(find(wrapper, 'message-deleted').exists()).toBe(true))
+        const toast = find(wrapper, 'message-deleted')
+        expect(toast.find('.undo-toast__timer').attributes('style')).toContain('animation-duration: 10000ms')
+        vi.advanceTimersByTime(6000)
+        await toast.trigger('mouseenter')
+        expect(toast.find('.undo-toast__timer').attributes('style')).toContain('animation-play-state: paused')
+        vi.advanceTimersByTime(20000)
+        await flushPromises()
+        expect(find(wrapper, 'message-deleted').exists()).toBe(true)
+        await toast.trigger('mouseleave')
+        vi.advanceTimersByTime(3900)
+        await flushPromises()
+        expect(find(wrapper, 'message-deleted').exists()).toBe(true)
+        vi.advanceTimersByTime(200)
+        await flushPromises()
+        expect(find(wrapper, 'message-deleted').exists()).toBe(false)
+      } finally {
+        vi.useRealTimers()
+      }
     })
   })
 
@@ -488,6 +515,31 @@ describe('ChatPage', () => {
     expect(answer.find('[data-test="message-thinking"]').text()).toContain('Thought first')
     await answer.find('[data-test="message-thinking"] .q-item').trigger('click')
     await vi.waitFor(() => expect(answer.find('.chat-page__thinking-text').text()).toBe('Count them.'))
+  })
+
+  it('keeps what the answer proposed below it, while it is written and once it is done', async () => {
+    rhizome.state.chatAnswer = null
+    rhizome.state.features = ['response_stream', 'stake_confirmation']
+    const sockets = []
+    vi.stubGlobal('WebSocket', class {
+      constructor () { sockets.push(this) }
+      emit (event) { this.onmessage?.({ data: JSON.stringify(event) }) }
+      close () {}
+    })
+    const { wrapper } = await mountChat()
+    await wrapper.find('textarea').setValue('Stake that.')
+    await find(wrapper, 'composer').trigger('submit')
+    await vi.waitFor(() => expect(sockets).toHaveLength(1))
+    const proposed = { id: 'p1', author: 'agent', thought: 'A thought.', type: 'statement', verity: 0.6, valence: 0 }
+    sockets[0].emit({ type: 'stake_proposed', proposal: proposed })
+    sockets[0].emit({ type: 'content_delta', delta: 'Proposed one' })
+    await flushPromises()
+    const after = (a, b) => Boolean(a.element.compareDocumentPosition(b.element) & Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(after(find(wrapper, 'streaming'), find(wrapper, 'proposals'))).toBe(true)
+    rhizome.state.proposals.push({ ...proposed, owner: 'spk-alice', status: 'pending' })
+    sockets[0].emit({ type: 'completed', result: { response: 'Proposed one stake.' } })
+    await vi.waitFor(() => expect(find(wrapper, 'running').exists()).toBe(false))
+    expect(after(findAll(wrapper, 'message-assistant').at(-1), find(wrapper, 'proposals'))).toBe(true)
   })
 
   it('has no thinking first where the node cannot think', async () => {
