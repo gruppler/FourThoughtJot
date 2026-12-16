@@ -1022,8 +1022,8 @@ export default defineComponent({
   overflow-wrap: anywhere;
 }
 .chat-page__references {
-  gap: 4px;
-  margin-top: 6px;
+  gap: 8px;
+  margin-top: 8px;
   min-width: min(320px, 70vw);
 }
 .chat-page__markdown {
@@ -1083,9 +1083,12 @@ export default defineComponent({
    surface, not a tint of the bubble's colour, so its author, meters and date
    read as they do in the feed whatever the theme colour. (Unscoped: the strip
    is another component's root, and its own hover rule must lose.) */
+/* A ring of the surface keeps the type's stripe apart from the bubble,
+   which may be the same colour (a statement on primary green). */
 .chat-page__message--user .thought-strip {
   background: var(--jot-surface);
   color: rgba(0, 0, 0, 0.87);
+  box-shadow: 0 0 0 2px var(--jot-surface);
 }
 .body--dark .chat-page__message--user .thought-strip {
   color: #fff;
