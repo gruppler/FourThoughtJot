@@ -19,6 +19,22 @@
       <thought-reference :id="parentId" :entry="entryOf(parentId)" :loading="entryOf(parentId) === undefined" data-test="proposal-parent" @open="open(parentId)" />
     </div>
 
+    <div v-if="referenceIds.length || referencedProposals.length" data-test="proposal-references" class="stake-proposal__links column no-wrap">
+      <div class="text-caption text-grey-7">{{ t("Refers to") }}</div>
+      <thought-reference
+        v-for="id in referenceIds"
+        :id="id"
+        :key="id"
+        :entry="entryOf(id)"
+        :loading="entryOf(id) === undefined"
+        data-test="proposal-reference"
+        @open="open(id)"
+      />
+      <div v-for="other in referencedProposals" :key="other.id" data-test="proposal-reference-proposal" class="stake-proposal__link text-caption">
+        {{ t("Your proposal") }}: “{{ other.thought }}”
+      </div>
+    </div>
+
     <template v-if="!editing">
       <div class="stake-proposal__text jot-selectable" data-test="proposal-thought">{{ current.thought }}</div>
       <div class="row items-center no-wrap q-gutter-x-md stake-proposal__meters">
@@ -65,22 +81,6 @@
         @update:verity="(verity) => set({ verity })"
         @update:valence="(valence) => set({ valence })"
       />
-    </div>
-
-    <div v-if="referenceIds.length || referencedProposals.length" data-test="proposal-references" class="stake-proposal__links column no-wrap">
-      <div class="text-caption text-grey-7">{{ t("Refers to") }}</div>
-      <thought-reference
-        v-for="id in referenceIds"
-        :id="id"
-        :key="id"
-        :entry="entryOf(id)"
-        :loading="entryOf(id) === undefined"
-        data-test="proposal-reference"
-        @open="open(id)"
-      />
-      <div v-for="other in referencedProposals" :key="other.id" data-test="proposal-reference-proposal" class="stake-proposal__link text-caption">
-        {{ t("Your proposal") }}: “{{ other.thought }}”
-      </div>
     </div>
 
     <div v-if="waitsFor" data-test="proposal-waits" class="text-caption text-grey-7 q-mt-xs">

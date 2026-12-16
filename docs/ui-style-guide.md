@@ -73,6 +73,7 @@ The rules that make Jot feel calm and trustworthy, and why each one exists. Most
 ## Thoughts and references
 
 - **One look for a thought, everywhere.** A thought is a `ThoughtStrip` or `ThoughtCard` with its type stripe and colour. A reference (`ThoughtReference`) unfolds in place to show its author, type, scores, and age, and opens with its own button.
+- **Context comes before content.** A thought or message lists its parent and its references above its own text, in that order: first the thought being answered, then the cited thoughts, then the new words. This applies to cards, chat bubbles, proposals, and the composer. A thought that is both the parent and a reference is listed once, as the parent.
 - **What a message refers to is visible and editable.** The thoughts attached to a message are displayed with it, and editing the message lets you remove or add them with the same picker as the composer.
 - **What the model sees is not what the reader sees.** Hints ("more concisely") and thinking go to or come from the model but aren't saved as the speaker's words. Earlier answers are kept for the reader and never sent back to the model.
 
