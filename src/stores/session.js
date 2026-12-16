@@ -34,12 +34,16 @@ export const useSessionStore = defineStore('session', () => {
   const nodeUrl = ref(isBex() ? null : window.location.origin)
   const account = ref(null)
   const access = ref(null)
+  // 'admin' or 'speaker'; in memory only, like `access`.
+  const authority = ref(null)
   /** `{ eligible, allow_external }`: whether outside models may process private thoughts. */
   const privateProcessing = ref(null)
   const csrfToken = ref(null)
   const status = ref('unknown')
   const lastError = ref(null)
 
+  // The node's administrators: its settings, connections and their notifications.
+  const isAdmin = computed(() => authority.value === 'admin')
   const canStake = computed(() => access.value?.stake === true)
   // As in Rhizome: the node's agent, and some model to run it on.
   const canChat = computed(() => {
@@ -86,6 +90,7 @@ export const useSessionStore = defineStore('session', () => {
   async function apply (payload) {
     account.value = { account: payload.account, speaker: payload.speaker }
     access.value = payload.access
+    authority.value = payload.authority ?? null
     privateProcessing.value = payload.private_processing ?? null
     csrfToken.value = payload.csrf_token
     status.value = 'authenticated'
@@ -104,6 +109,7 @@ export const useSessionStore = defineStore('session', () => {
     bump()
     account.value = null
     access.value = null
+    authority.value = null
     privateProcessing.value = null
     csrfToken.value = null
     status.value = 'anonymous'
@@ -281,6 +287,7 @@ export const useSessionStore = defineStore('session', () => {
     bump()
     csrfToken.value = null
     access.value = null
+    authority.value = null
     privateProcessing.value = null
     status.value = 'anonymous'
     announceSessionChange()
@@ -295,6 +302,7 @@ export const useSessionStore = defineStore('session', () => {
     bump()
     account.value = null
     access.value = null
+    authority.value = null
     privateProcessing.value = null
     csrfToken.value = null
     status.value = 'anonymous'
@@ -341,6 +349,7 @@ export const useSessionStore = defineStore('session', () => {
     lastError,
     canStake,
     canChat,
+    isAdmin,
     displayName,
     speakerId,
     init,

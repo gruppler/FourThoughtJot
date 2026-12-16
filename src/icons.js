@@ -63,6 +63,7 @@ export default {
   reply: "mdi-reply",
   search: "mdi-magnify",
   settings: "mdi-cog",
+  admin: "mdi-shield-account-outline",
   statement: "mdi-chat-alert",
   update: "mdi-cached",
   valence: "mdi-plus-minus-variant",

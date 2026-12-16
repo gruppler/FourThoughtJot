@@ -8,6 +8,7 @@ const routes = [
       { path: 't/:id', component: () => import('pages/ThreadPage.vue'), meta: { auth: true } },
       { path: 'compose', component: () => import('pages/FeedPage.vue'), meta: { auth: true } },
       { path: 'settings', component: () => import('pages/SettingsPage.vue'), meta: { auth: true } },
+      { path: 'admin', component: () => import('pages/AdminPage.vue'), meta: { auth: true, admin: true } },
       { path: 'options', component: () => import('pages/OptionsPage.vue') }
     ]
   },

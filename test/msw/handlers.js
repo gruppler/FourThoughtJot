@@ -40,6 +40,14 @@ function createState () {
       access: { stake: true, use_paid_models: true, use_local_models: true, use_agents: true }
     },
     {
+      // The node's administrator.
+      password: 'fictional admin password',
+      authority: 'admin',
+      account: { account_id: 'acct-ada', login_name: 'ada' },
+      speaker: { speaker_id: 'spk-operator', display_name: 'Ada' },
+      access: { stake: true, use_paid_models: true, use_local_models: true, use_agents: true }
+    },
+    {
       password: 'fictional reader password',
       account: { account_id: 'acct-reader', login_name: 'reader', authority: 'member' },
       speaker: { speaker_id: 'spk-reader', display_name: 'Reader' },
@@ -85,6 +93,12 @@ function createState () {
     /** Speaker votes: `{ id, verity, valence, speaker_id }`, latest per speaker counts. */
     votes: [],
     peers: [{ node_id: 'peer-1', name: 'Peer One', url: 'https://peer.test' }],
+    /** `/api/rhizome/v1/settings` for administrators; `feed` is null on a node without listener stats. */
+    nodeSettings: { name: 'Home', iris_name: 'Iris', broadcasting: true, addresses: ['https://home.test:4445'], feed: null },
+    /** Nodes asking to connect: `{ node_id, name, address, fingerprint }`. */
+    pairRequests: [],
+    /** Decisions on them, in order: `{ node_id, approved }`. */
+    pairDecisions: [],
     /** This node's advertised browser app, served in its manifest when set. */
     appUrl: null,
     irisName: null,
@@ -165,6 +179,7 @@ function payload (acct) {
     account: { ...acct.account },
     speaker: { ...acct.speaker },
     access: { ...acct.access },
+    authority: acct.authority ?? 'speaker',
     private_processing: privateProcessing(acct),
     csrf_token: rhizome.state.session.csrf_token
   }
@@ -723,6 +738,67 @@ const defaults = {
   },
 
   'GET /api/rhizome/v1/peers': () => HttpResponse.json({ peers: rhizome.state.peers }),
+
+  'GET /api/rhizome/v1/settings': () => {
+    const acct = currentAccount()
+    if (!acct) return error(401, 'authentication required')
+    if (acct.authority !== 'admin') return error(403, 'administrator access required')
+    return HttpResponse.json(rhizome.state.nodeSettings)
+  },
+
+  'POST /api/rhizome/v1/settings': async ({ request }) => {
+    const acct = currentAccount()
+    if (acct?.authority !== 'admin') return error(403, 'administrator access required')
+    if (!csrfOk(request)) return error(403, 'invalid CSRF token')
+    const changes = await body(request)
+    const settings = rhizome.state.nodeSettings
+    if ('feed_listeners' in changes) {
+      const limit = Number(changes.feed_listeners)
+      const max = settings.feed.threads - settings.feed.reserved_threads
+      if (!Number.isInteger(limit) || limit < 0 || limit > max) return error(400, `the limit can be at most ${max}; raise --threads to allow more`)
+      settings.feed = { ...settings.feed, limit }
+    }
+    if ('name' in changes) settings.name = changes.name
+    if ('iris_name' in changes) settings.iris_name = changes.iris_name
+    if ('broadcasting' in changes) settings.broadcasting = changes.broadcasting
+    return HttpResponse.json(settings)
+  },
+
+  'GET /api/rhizome/v1/pair/requests': () => {
+    if (currentAccount()?.authority !== 'admin') return error(403, 'administrator access required')
+    return HttpResponse.json({ incoming: rhizome.state.pairRequests, outgoing: [] })
+  },
+
+  'POST /api/rhizome/v1/pair/requests/:node_id/:decision': ({ request, params }) => {
+    const acct = currentAccount()
+    if (acct?.authority !== 'admin') return error(403, 'administrator access required')
+    if (!csrfOk(request)) return error(403, 'invalid CSRF token')
+    const asking = rhizome.state.pairRequests.find((r) => r.node_id === params.node_id)
+    if (!asking) return error(404, 'pairing request not found')
+    const approved = params.decision === 'approve'
+    rhizome.state.pairRequests = rhizome.state.pairRequests.filter((r) => r !== asking)
+    rhizome.state.pairDecisions.push({ node_id: asking.node_id, approved })
+    if (approved) rhizome.state.peers.push({ node_id: asking.node_id, name: asking.name, address: asking.address })
+    // As Rhizome does, the notification of the request completes.
+    for (const box of Object.values(rhizome.state.feedback)) {
+      for (const item of box.incoming) {
+        if (item.event === 'connection' && item.sender?.node_id === asking.node_id && ['unread', 'read'].includes(item.status)) {
+          item.status = 'completed'
+          item.response_action = approved ? 'approved' : 'rejected'
+        }
+      }
+    }
+    return HttpResponse.json({ node_id: asking.node_id, approved })
+  },
+
+  'DELETE /api/rhizome/v1/peers/:node_id': ({ request, params }) => {
+    if (currentAccount()?.authority !== 'admin') return error(403, 'administrator access required')
+    if (!csrfOk(request)) return error(403, 'invalid CSRF token')
+    const before = rhizome.state.peers.length
+    rhizome.state.peers = rhizome.state.peers.filter((p) => p.node_id !== params.node_id)
+    if (rhizome.state.peers.length === before) return error(404, 'peer is not approved')
+    return HttpResponse.json({ removed: true, node_id: params.node_id })
+  },
 
   'GET /api/rhizome/v1/peers/:node_id/search': ({ request, params }) => {
     if (!rhizome.state.peers.some((peer) => peer.node_id === params.node_id)) return error(404, 'peer is not approved')

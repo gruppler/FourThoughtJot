@@ -111,6 +111,13 @@ describe('AppLayout', () => {
     expect(wrapper.findComponent(QFooter).findAllComponents(QRouteTab).map((tab) => tab.text())).toEqual(['Feed', 'Settings'])
   })
 
+  it('adds an Admin tab for the node\'s administrators', async () => {
+    const { wrapper } = await mountLayout({ login: 'ada' })
+    expect(wrapper.findComponent(QFooter).findAllComponents(QRouteTab).map((tab) => [tab.props('to'), tab.text()])).toEqual([
+      ['/', 'Feed'], ['/chat', 'Ask Iris'], ['/settings', 'Settings'], ['/admin', 'Admin']
+    ])
+  })
+
   it("names the agent tab after the node's agent", async () => {
     rhizome.state.irisName = 'Sage'
     const { wrapper } = await mountLayout()

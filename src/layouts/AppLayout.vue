@@ -129,6 +129,7 @@ export default defineComponent({
       { to: "/", icon: ICONS.feed, label: t("Feed") },
       ...(session.canChat ? [{ to: "/chat", icon: ICONS.chat, label: t("askIris", { name: irisName.value }) }] : []),
       { to: "/settings", icon: ICONS.settings, label: t("Settings") },
+      ...(session.isAdmin ? [{ to: "/admin", icon: ICONS.admin, label: t("Admin") }] : []),
     ]);
 
     // The node's host (`jot.example.org`), as the account menu names it.

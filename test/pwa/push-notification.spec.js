@@ -24,4 +24,12 @@ describe('notificationFor', () => {
     expect(notificationFor({ event: 'other' })).toBeNull()
     expect(notificationFor('text')).toBeNull()
   })
+
+  it('words an administrator\'s, opening the admin page', () => {
+    const asking = notificationFor({ event: 'connection', sender: 'Willow', thought: 'https://willow.test:4445', url: '/admin?notification=n&request=rhizome%3Awillow' }, SCOPE)
+    expect(asking.title).toBe('Willow asks to connect')
+    expect(asking.options.body).toBe('https://willow.test:4445')
+    expect(asking.options.data.url).toBe(`${SCOPE}admin?notification=n&request=rhizome%3Awillow`)
+    expect(notificationFor({ event: 'listeners', thought: '48 of 48 listening' }, SCOPE).title).toBe('Live feed pages were turned away')
+  })
 })

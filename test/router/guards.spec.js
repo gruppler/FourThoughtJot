@@ -16,7 +16,8 @@ const testRoutes = [
   { path: '/t/:id', component: Stub, meta: { auth: true } },
   { path: '/login', component: Stub },
   { path: '/options', component: Stub },
-  { path: '/chat', component: Stub, meta: { auth: true, chat: true } }
+  { path: '/chat', component: Stub, meta: { auth: true, chat: true } },
+  { path: '/admin', component: Stub, meta: { auth: true, admin: true } }
 ]
 
 async function routerWithGuard () {
@@ -42,6 +43,20 @@ describe('authGuard', () => {
     const router = await routerWithGuard()
     await router.push('/chat')
     expect(router.currentRoute.value.path).toBe('/')
+  })
+
+  it('lets only administrators into the node administration', async () => {
+    rhizome.signIn('alice')
+    const router = await routerWithGuard()
+    await router.push('/admin')
+    expect(router.currentRoute.value.path).toBe('/')
+  })
+
+  it('lets an administrator into the node administration', async () => {
+    rhizome.signIn('ada')
+    const router = await routerWithGuard()
+    await router.push('/admin')
+    expect(router.currentRoute.value.path).toBe('/admin')
   })
 
   it('lets an account with the agent into the chat', async () => {
@@ -84,6 +99,7 @@ describe('routes', () => {
       ['t/:id', true],
       ['compose', true],
       ['settings', true],
+      ['admin', true],
       ['options', false]
     ])
   })

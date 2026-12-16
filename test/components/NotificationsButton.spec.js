@@ -27,11 +27,11 @@ const record = (id, fields = {}) => ({
   ...fields
 })
 
-async function mountButton (box) {
-  rhizome.signIn('alice')
-  rhizome.state.feedback['spk-alice'] = box
+async function mountButton (box, login = 'alice') {
+  rhizome.signIn(login)
+  rhizome.state.feedback[login === 'ada' ? 'spk-operator' : 'spk-alice'] = box
   await useSessionStore().init()
-  const router = memoryRouter([{ path: '/', component: Stub }, { path: '/t/:id', component: Stub }])
+  const router = memoryRouter([{ path: '/', component: Stub }, { path: '/t/:id', component: Stub }, { path: '/admin', component: Stub }])
   await router.push('/')
   const wrapper = mount({ render: () => [h(NotificationsButton), h(RouterView)] }, { attachTo: document.body, global: { plugins: plugins(router) } })
   await flushPromises()
@@ -131,5 +131,46 @@ describe('NotificationsButton', () => {
     await openMenu(wrapper)
     inBody('sent-request')[0].click()
     await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/t/fourthought%3Astake%3Aabc%3A1'))
+  })
+
+  describe('for administrators', () => {
+    const asking = (fields = {}) => record('conn-1', {
+      event: 'connection',
+      action: 'decide',
+      note: 'https://willow.test:4445',
+      sender: { node_id: 'rhizome:willow', name: 'Willow' },
+      target: { node_id: 'rhizome:willow', thought: '' },
+      ...fields
+    })
+
+    it('says who asks to connect, and approves it there', async () => {
+      rhizome.state.pairRequests = [{ node_id: 'rhizome:willow', name: 'Willow', address: 'https://willow.test:4445', fingerprint: 'abcd' }]
+      const { wrapper } = await mountButton({ incoming: [asking()], outgoing: [] }, 'ada')
+      await openMenu(wrapper)
+      const item = inBody('notification')[0]
+      expect(item.textContent).toContain('Willow asks to connect')
+      expect(item.textContent).toContain('For administrators')
+      expect(item.textContent).toContain('https://willow.test:4445')
+      inBody('notification-approve')[0].click()
+      await vi.waitFor(() => expect(rhizome.state.pairDecisions).toEqual([{ node_id: 'rhizome:willow', approved: true }]))
+      // The node completes it, and it leaves the menu.
+      await vi.waitFor(() => expect(inBody('notification')).toHaveLength(0))
+      expect(rhizome.state.peers.map((p) => p.node_id)).toContain('rhizome:willow')
+    })
+
+    it('opens the admin page at the asking node', async () => {
+      const { router, wrapper } = await mountButton({ incoming: [asking()], outgoing: [] }, 'ada')
+      await openMenu(wrapper)
+      inBody('notification')[0].click()
+      await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/admin'))
+      expect(router.currentRoute.value.query).toEqual({ notification: 'conn-1', request: 'rhizome:willow' })
+    })
+
+    it('words turned-away listeners, with no decision to make', async () => {
+      const { wrapper } = await mountButton({ incoming: [asking({ id: 'l-1', event: 'listeners', note: '48 of 48 listening, 3 turned away' })], outgoing: [] }, 'ada')
+      await openMenu(wrapper)
+      expect(inBody('notification')[0].textContent).toContain('Live feed pages were turned away')
+      expect(inBody('notification-approve')).toHaveLength(0)
+    })
   })
 })

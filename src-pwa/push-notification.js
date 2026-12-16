@@ -1,13 +1,16 @@
 /**
  * What a push from the node shows. The payload is Rhizome's: `{ id, event:
- * 'reply' | 'vote' | 'mention' | 'request', sender, thought, url }`. The
+ * 'reply' | 'vote' | 'mention' | 'request' | 'connection' | 'listeners',
+ * sender, thought, url }`; for the last two, administrators', `thought` is a note. The
  * worker has no i18n, so the titles are the app's English wording.
  */
 const TITLES = {
   reply: '{name} replied to your thought',
   vote: '{name} voted on your thought',
   mention: '{name} mentioned you',
-  request: '{name} asked for your feedback'
+  request: '{name} asked for your feedback',
+  connection: '{name} asks to connect',
+  listeners: 'Live feed pages were turned away'
 }
 
 /** `{ title, options }` for `showNotification`, or null for a payload that is not one of the node's. */

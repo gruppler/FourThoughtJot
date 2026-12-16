@@ -85,6 +85,13 @@ export function createClient ({ transport, getCsrf, getEpoch = () => 0, refreshC
     },
     speakers: () => get('/api/fourthought/speakers'),
     peers: () => get('/api/rhizome/v1/peers'),
+    // Administrators only.
+    nodeSettings: () => get('/api/rhizome/v1/settings'),
+    saveNodeSettings: (changes) => post('/api/rhizome/v1/settings', changes),
+    pairRequests: () => get('/api/rhizome/v1/pair/requests'),
+    decidePairRequest: (node_id, approve) =>
+      post(`/api/rhizome/v1/pair/requests/${encodeURIComponent(node_id)}/${approve ? 'approve' : 'reject'}`, {}),
+    disconnectPeer: (node_id) => del(`/api/rhizome/v1/peers/${encodeURIComponent(node_id)}`),
     peerContext: (node_id) => get(`/api/rhizome/v1/peers/${encodeURIComponent(node_id)}/context`),
     peerSearch: (node_id, query) => get(`/api/rhizome/v1/peers/${encodeURIComponent(node_id)}/search`, query),
 

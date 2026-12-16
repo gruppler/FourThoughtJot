@@ -8,7 +8,8 @@ import { COMPOSE_PATH } from 'src/composables/compose-dialog.js'
 /**
  * Waits for the session to be known, then sends an anonymous visitor of a
  * `meta.auth` route to `/login`, with the requested route as `next`, and an
- * account without the node's agent from a `meta.chat` route to the feed.
+ * account without the node's agent from a `meta.chat` route, or one that
+ * is not an administrator from a `meta.admin` route, to the feed.
  */
 export async function authGuard (to) {
   const session = useSessionStore()
@@ -17,6 +18,7 @@ export async function authGuard (to) {
     return { path: '/login', query: { next: to.fullPath } }
   }
   if (to.meta.chat && session.status === 'authenticated' && !session.canChat) return { path: '/' }
+  if (to.meta.admin && session.status === 'authenticated' && !session.isAdmin) return { path: '/' }
   return true
 }
 

@@ -21,4 +21,11 @@ describe('notificationRoute', () => {
     expect([requestedLabel({ action: 'vote' }), requestedLabel({ action: 'reply' }), requestedLabel({ action: 'either' }), requestedLabel({})])
       .toEqual(['a vote', 'a reply', 'feedback', 'feedback'])
   })
+
+  it('opens an administrator\'s on the admin page, at the asking node', () => {
+    expect(notificationRoute({ id: 'n', event: 'connection', sender: { node_id: 'rhizome:willow' }, target: { thought: '' } }))
+      .toEqual({ path: '/admin', query: { notification: 'n', request: 'rhizome:willow' } })
+    expect(notificationRoute({ id: 'l', event: 'listeners', sender: {}, target: {} }))
+      .toEqual({ path: '/admin', query: { notification: 'l' } })
+  })
 })

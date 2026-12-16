@@ -31,6 +31,35 @@
             <q-item-label class="text-weight-medium">{{ title(item) }}</q-item-label>
             <q-item-label caption>{{ subtitle(item) }}</q-item-label>
             <q-item-label v-if="item.note" caption class="jot-selectable">{{ item.note }}</q-item-label>
+            <div v-if="decidable(item)" class="row no-wrap q-mt-xs notifications-menu__decide">
+              <q-btn
+                data-test="notification-approve"
+                unelevated
+                dense
+                no-caps
+                color="primary"
+                text-color="on-primary"
+                class="q-px-sm"
+                :label="t('Approve')"
+                :loading="deciding === `${item.id}:approve`"
+                :disable="Boolean(deciding)"
+                @click.stop="decide(item, true)"
+              />
+              <q-btn
+                data-test="notification-reject"
+                flat
+                dense
+                no-caps
+                class="q-px-sm"
+                :label="t('Reject')"
+                :loading="deciding === `${item.id}:reject`"
+                :disable="Boolean(deciding)"
+                @click.stop="decide(item, false)"
+              />
+            </div>
+            <q-item-label v-if="decideFailed[item.id]" data-test="notification-decide-error" caption class="text-negative">
+              {{ decideFailed[item.id] }}
+            </q-item-label>
             <div
               v-if="(item.event === 'request' || item.event === 'mention') && preview(item) !== false"
               data-test="notification-preview"
@@ -113,13 +142,14 @@
 </template>
 
 <script>
-import { computed, defineComponent, onBeforeUnmount, onMounted } from "vue";
+import { computed, defineComponent, onBeforeUnmount, onMounted, ref } from "vue";
+import { useRhizome } from "src/services/rhizome/index.js";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import { previewKey, useNotificationsStore } from "stores/notifications";
 import { TYPE_HEX, typeColor } from "src/utils/type-color.js";
 import { useFeedStore } from "stores/feed";
-import { notificationRoute, requestedLabel } from "src/utils/notification.js";
+import { ADMIN_EVENTS, notificationRoute, requestedLabel } from "src/utils/notification.js";
 import { mentionText } from "src/utils/mentions.js";
 import { useMentionNames } from "src/composables/mention-names.js";
 import ICONS from "src/icons.js";
@@ -148,11 +178,32 @@ export default defineComponent({
       if (item.event === "reply") return t("{name} replied to your thought", { name: name(item) });
       if (item.event === "vote") return t("{name} voted on your thought", { name: name(item) });
       if (item.event === "mention") return t("{name} mentioned you", { name: name(item) });
+      if (item.event === "connection") return t("{name} asks to connect", { name: item.sender?.name || t("A Rhizome node") });
+      if (item.event === "listeners") return t("Live feed pages were turned away");
       return t("{name} requested {what}", { name: name(item), what: t(requestedLabel(item)) });
     };
     const date = (item) =>
       item.created_at ? new Date(item.created_at * 1000).toLocaleString(locale.value) : "";
-    const subtitle = (item) => `${t("For {who}", { who: item.recipient_name || t("you") })} · ${date(item)}`;
+    const subtitle = (item) =>
+      ADMIN_EVENTS.has(item.event) ? `${t("For administrators")} · ${date(item)}` : `${t("For {who}", { who: item.recipient_name || t("you") })} · ${date(item)}`;
+
+    // A node asking to connect is decided here or on the admin page.
+    const decidable = (item) => item.event === "connection" && item.sender?.node_id && ["unread", "read"].includes(item.status);
+    const deciding = ref(null);
+    // Why a decision failed, by item; a decided request completes and leaves the menu.
+    const decideFailed = ref({});
+    async function decide(item, approve) {
+      deciding.value = `${item.id}:${approve ? "approve" : "reject"}`;
+      decideFailed.value = { ...decideFailed.value, [item.id]: "" };
+      try {
+        await useRhizome().decidePairRequest(item.sender.node_id, approve);
+      } catch (err) {
+        decideFailed.value = { ...decideFailed.value, [item.id]: err?.message || t("Could not decide the request") };
+      } finally {
+        deciding.value = null;
+        notifications.refresh();
+      }
+    }
 
     const preview = (item) => notifications.previews[previewKey(item)];
     const speakerOf = (entry) => entry.username || entry.local_username || entry.speaker_id || "";
@@ -176,7 +227,7 @@ export default defineComponent({
     onMounted(() => notifications.start());
     onBeforeUnmount(() => notifications.stop());
 
-    return { t, plain, icons: ICONS, notifications, buttonLabel, title, subtitle, date, open, shown, preview, speakerOf, typeColor, TYPE_HEX, requestedLabel };
+    return { t, plain, icons: ICONS, notifications, buttonLabel, title, subtitle, date, open, shown, preview, speakerOf, typeColor, TYPE_HEX, requestedLabel, decidable, deciding, decideFailed, decide };
   },
 });
 </script>
@@ -204,6 +255,9 @@ export default defineComponent({
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+.notifications-menu__decide {
+  gap: 6px;
 }
 .notifications-menu__unread {
   background: rgba(var(--jot-primary-rgb, 25, 118, 210), 0.08);
