@@ -39,7 +39,7 @@ test('Reference cites a feed thought in the compose dialog', async ({ page }) =>
   await expect(dialog).toContainText(text)
 })
 
-test('Discuss with Iris brings the thread into the conversation', async ({ page }) => {
+test('the thread\'s Iris button refers the chat to it, and /integrate brings it in', async ({ page }) => {
   // The member's conversation, so the chat spec's admin conversation is left alone.
   await login(page)
   const text = unique('E2E discussed')
@@ -47,6 +47,9 @@ test('Discuss with Iris brings the thread into the conversation', async ({ page 
   await page.goto(`${node().appUrl}/t/${entry.id}`)
   await byTest(page, 'discuss').click()
   await expect(page).toHaveURL(/\/chat$/)
+  await expect(byTest(page, 'chat-reference')).toContainText(text)
+  await page.locator('textarea').fill('/integrate')
+  await page.locator('textarea').press('Enter')
   // Rhizome's prompt, saved as the next message, links the thread.
   const prompt = byTest(page, 'thread-prompt').last()
   await expect(prompt).toHaveText('Integrate this thread.')

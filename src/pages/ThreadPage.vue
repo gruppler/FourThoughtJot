@@ -10,12 +10,11 @@
           outline
           color="grey-7"
           :icon="icons.chat"
-          :aria-label="t('discussWithIris', { name: irisName })"
-          :loading="discussing"
-          :disable="!hasNodes || chat.running"
+          :aria-label="t('referToThread', { name: irisName })"
+          :disable="!hasNodes"
           @click="discuss"
         >
-          <q-tooltip>{{ t("discussWithIris", { name: irisName }) }}: {{ t("Bring this thread into your current conversation") }}</q-tooltip>
+          <q-tooltip>{{ t("referToThread", { name: irisName }) }}: {{ t("Adds it to the thoughts your next message refers to") }}</q-tooltip>
         </q-btn>
         <export-button
           v-if="hasNodes"
@@ -28,9 +27,6 @@
       </q-btn-group>
     </div>
 
-    <q-banner v-if="discussError" data-test="discuss-error" rounded dense class="bg-negative text-white jot-selectable" role="alert">
-      {{ discussError }}
-    </q-banner>
 
     <q-banner v-if="feedbackAsk" data-test="feedback-banner" rounded dense class="bg-primary text-on-primary" role="status">
       {{ t("feedbackRequested", { what: t(feedbackAsk) }) }}
@@ -140,23 +136,22 @@ export default defineComponent({
     const feed = useFeedStore();
     const chat = useChatStore();
     const session = useSessionStore();
-    const discussing = ref(false);
-    const discussError = ref("");
     // As in Rhizome: agents, and some model to run them on.
     const canDiscuss = computed(() => {
       const access = session.access ?? {};
       return access.use_agents === true && Boolean(access.use_local_models || access.use_paid_models || access.use_subscription_models);
     });
 
-    /** Brings this thread into the chat, as Rhizome's "Discuss in chat" does, then opens the chat. */
-    async function discuss() {
-      if (discussing.value || thread.focusId === null) return;
-      discussing.value = true;
-      discussError.value = "";
-      const started = await chat.discuss(thread.focusId, thread.peerId);
-      discussing.value = false;
-      if (started) router.push("/chat");
-      else discussError.value = chat.error?.message || t("chatFailed", { name: irisName.value });
+    /**
+     * Points the next chat message at this thread's thought and opens the
+     * chat; `/integrate` there brings the thread in as Rhizome's "Discuss in
+     * chat" does.
+     */
+    function discuss() {
+      const entry = thread.focusId === null ? null : thread.entryOf(thread.focusId);
+      if (!entry) return;
+      chat.attach(thread.peerId && !entry.peer_id ? { ...entry, peer_id: thread.peerId } : entry);
+      router.push("/chat");
     }
 
     // A request from Notifications (`?feedback=`) says what was asked, while it is still open.
@@ -277,8 +272,6 @@ export default defineComponent({
       composer,
       chat,
       canDiscuss,
-      discussing,
-      discussError,
       discuss,
       feedbackAsk,
       isReplying,

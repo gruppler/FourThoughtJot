@@ -174,6 +174,61 @@ describe('ChatPage', () => {
     })
   })
 
+  describe('slash commands', () => {
+    const names = (wrapper) => findAll(wrapper, 'chat-command').map((c) => c.find('.text-weight-medium').text())
+
+    it('lists them on /, filters as typed, and fills in the chosen prompt', async () => {
+      const { wrapper } = await mountChat()
+      const input = wrapper.find('textarea')
+      await input.setValue('/')
+      expect(names(wrapper)).toEqual(['/summarize', '/challenge', '/connect', '/predict', '/stake', '/protocol', '/clear'])
+      await input.setValue('/ch')
+      expect(names(wrapper)).toEqual(['/challenge'])
+      await input.trigger('keydown', { key: 'Enter' })
+      await flushPromises()
+      expect(input.element.value).toBe('What are the strongest arguments and evidence against my recent thoughts?')
+      expect(find(wrapper, 'chat-commands').exists()).toBe(false)
+      expect(Object.keys(rhizome.state.chatRuns)).toHaveLength(0)
+    })
+
+    it('moves through them with the arrows, and Escape puts them away', async () => {
+      const { wrapper } = await mountChat()
+      await find(wrapper, 'chat-commands-open').trigger('click')
+      const input = wrapper.find('textarea')
+      expect(input.element.value).toBe('/')
+      await input.trigger('keydown', { key: 'ArrowUp' })
+      expect(find(wrapper, 'chat-command').attributes('aria-selected')).toBe('false')
+      expect(findAll(wrapper, 'chat-command').at(-1).attributes('aria-selected')).toBe('true')
+      await input.trigger('keydown', { key: 'Escape' })
+      expect(input.element.value).toBe('')
+      expect(find(wrapper, 'chat-commands').exists()).toBe(false)
+    })
+
+    it('words prompts for the attached thoughts, and integrates the referred thread', async () => {
+      const { wrapper } = await mountChat()
+      useChatStore().attach({ id: 2, type: 'reflection', thought: 'It rose.' })
+      const input = wrapper.find('textarea')
+      await input.setValue('/sum')
+      await find(wrapper, 'chat-command').trigger('click')
+      expect(input.element.value).toBe('Summarize these thoughts, and what they add up to.')
+      await input.setValue('/integrate')
+      await input.trigger('keydown', { key: 'Enter' })
+      await vi.waitFor(() => expect(rhizome.state.chats['spk-alice']?.messages[0]?.content).toBe('Integrate [this thread](/fourthought?thought=2).'))
+      expect(useChatStore().attached).toEqual([])
+      expect(input.element.value).toBe('')
+    })
+
+    it('asks before /clear', async () => {
+      const { wrapper } = await mountChat()
+      await wrapper.find('textarea').setValue('/clear')
+      await wrapper.find('textarea').trigger('keydown', { key: 'Enter' })
+      await vi.waitFor(() => expect(document.body.querySelector('[data-test="clear-confirm"]')).not.toBeNull())
+      document.body.querySelector('[data-test="clear-confirm"]').click()
+      await vi.waitFor(() => expect(document.body.querySelector('[data-test="clear-confirm"]')).toBeNull())
+      wrapper.unmount()
+    })
+  })
+
   it('shows progress while Iris works, and a retry after a failure', async () => {
     rhizome.state.chatAnswer = null
     const { wrapper } = await mountChat()

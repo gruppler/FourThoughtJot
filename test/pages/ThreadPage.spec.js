@@ -433,14 +433,18 @@ describe('ThreadPage', () => {
 })
 
 describe('ThreadPage discuss and feedback', () => {
-  it('brings the thread into the chat and opens it', async () => {
+  it('refers the chat to the thread, sending nothing, and opens it', async () => {
     const { router, wrapper } = await mountThread('/t/2')
     const button = find(wrapper, 'discuss')
     expect(button.find('.q-icon').classes()).toContain('mdi-creation-outline')
+    expect(button.attributes('aria-label')).toBe('Refer Iris to this thread')
     await button.trigger('click')
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/chat'))
     const { useChatStore } = await import('src/stores/chat.js')
-    await vi.waitFor(() => expect(useChatStore().messages[0]?.content).toBe('Integrate [this thread](/fourthought?thought=2).'))
+    const chat = useChatStore()
+    expect(chat.attached).toEqual([expect.objectContaining({ id: '2', peer_id: null })])
+    expect(chat.running).toBe(false)
+    expect(chat.messages).toEqual([])
   })
 
   it.each([
@@ -450,18 +454,6 @@ describe('ThreadPage discuss and feedback', () => {
     Object.assign(rhizome.state.accounts.find((a) => a.account.login_name === 'alice').access, access)
     const { wrapper } = await mountThread('/t/1')
     expect(find(wrapper, 'discuss').exists()).toBe(false)
-  })
-
-  it('stays on the thread and says why when the node refuses the chat', async () => {
-    const { HttpResponse } = await import('msw')
-    const { server } = await import('../msw/server.js')
-    const { NODE } = await import('../msw/server.js')
-    const { http } = await import('msw')
-    server.use(http.post(`${NODE}/api/chat/thread-context`, () => HttpResponse.json({ error: 'use paid models is not enabled for this account' }, { status: 403 })))
-    const { router, wrapper } = await mountThread('/t/1')
-    await find(wrapper, 'discuss').trigger('click')
-    await vi.waitFor(() => expect(find(wrapper, 'discuss-error').text()).toBe('use paid models is not enabled for this account'))
-    expect(router.currentRoute.value.path).toBe('/t/1')
   })
 
   it('says what was asked when opened from a feedback request', async () => {

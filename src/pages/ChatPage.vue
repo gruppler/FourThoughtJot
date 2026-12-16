@@ -133,6 +133,25 @@
       </q-banner>
 
       <chat-references v-model:open="finding" class="q-px-md" :class="{ 'q-pt-sm': chat.attached.length || finding }" />
+      <div v-if="commandList" data-test="chat-commands" class="chat-page__commands q-mx-md q-mt-sm column no-wrap" role="listbox" :aria-label="t('Commands')">
+        <div
+          v-for="(command, index) in commandList"
+          :key="command.name"
+          data-test="chat-command"
+          class="chat-page__command row items-center no-wrap q-px-sm"
+          :class="{ 'chat-page__command--active': index === commandIndex }"
+          role="option"
+          :aria-selected="String(index === commandIndex)"
+          @mousedown.prevent
+          @mouseenter="commandIndex = index"
+          @click="runCommand(command)"
+        >
+          <q-icon :name="command.icon" size="20px" class="q-mr-sm" />
+          <span class="text-weight-medium q-mr-sm">/{{ command.name }}</span>
+          <span class="text-caption text-grey-7 ellipsis">{{ commandHelp(command) }}</span>
+        </div>
+        <div v-if="!commandList.length" data-test="chat-command-none" class="text-caption text-grey-7 q-pa-sm">{{ t("No commands match") }}</div>
+      </div>
       <form class="chat-page__composer row items-end no-wrap q-pa-md" data-test="composer" @submit.prevent="send">
         <q-btn
           data-test="chat-reference-open"
@@ -147,6 +166,18 @@
         >
           <q-tooltip>{{ t("referToThought", { name: irisName }) }}</q-tooltip>
         </q-btn>
+        <q-btn
+          data-test="chat-commands-open"
+          round
+          flat
+          :color="commandList ? 'primary' : undefined"
+          icon="mdi-slash-forward-box"
+          :aria-label="t('Commands')"
+          :disable="!chat.loaded"
+          @click="openCommands"
+        >
+          <q-tooltip>{{ t("Commands") }}</q-tooltip>
+        </q-btn>
         <q-input
           ref="input"
           v-model="draft"
@@ -159,6 +190,10 @@
           :placeholder="t('messageIris', { name: irisName })"
           :disable="!chat.loaded"
           @keydown.enter.exact="enter"
+          @keydown.down="moveCommand($event, 1)"
+          @keydown.up="moveCommand($event, -1)"
+          @keydown.tab.exact="pickCommand"
+          @keydown.esc="closeCommands"
         />
         <q-btn
           v-if="chat.running"
@@ -212,6 +247,7 @@ import StakeProposal from "components/StakeProposal.vue";
 import ChatReferences from "components/ChatReferences.vue";
 import ThoughtStrip from "components/ThoughtStrip.vue";
 import { splitReferences } from "src/utils/chat-references.js";
+import { commandQuery, matchCommands, promptKey } from "src/utils/chat-commands.js";
 
 /**
  * Chat with the node's agent, Iris, in the conversation Rhizome keeps for the
@@ -231,6 +267,63 @@ export default defineComponent({
     const chat = useChatStore();
     const session = useSessionStore();
     const draft = ref("");
+
+    // Slash commands: typing `/` lists them, filtered by what follows.
+    const commandIndex = ref(0);
+    const commandList = computed(() => {
+      const query = commandQuery(draft.value);
+      if (query === null) return null;
+      return matchCommands(query, { canStake: session.canStake, attached: chat.attached.length });
+    });
+    watch(() => commandList.value?.length, () => {
+      commandIndex.value = 0;
+    });
+    const commandHelp = (command) => t(`cmd${command.name[0].toUpperCase()}${command.name.slice(1)}Help`, { name: irisName.value });
+    const input = ref(null);
+    async function focusInput() {
+      await nextTick();
+      input.value?.focus();
+    }
+    function openCommands() {
+      if (!draft.value.trim()) draft.value = "/";
+      focusInput();
+    }
+    function closeCommands(event) {
+      if (!commandList.value) return;
+      event?.stopPropagation();
+      draft.value = "";
+    }
+    function moveCommand(event, step) {
+      const count = commandList.value?.length;
+      if (!count) return;
+      event.preventDefault();
+      commandIndex.value = (commandIndex.value + step + count) % count;
+    }
+    function pickCommand(event) {
+      if (!commandList.value?.length) return;
+      event.preventDefault();
+      runCommand(commandList.value[commandIndex.value]);
+    }
+    async function runCommand(command) {
+      if (!command) return;
+      if (command.action === "clear") {
+        draft.value = "";
+        setConfirming(true);
+        return;
+      }
+      if (command.action === "integrate") {
+        const [reference] = chat.attached;
+        if (!reference || chat.running) return;
+        draft.value = "";
+        chat.detach(reference.id, reference.peer_id);
+        const sent = chat.discuss(reference.id, reference.peer_id);
+        scrollDown();
+        if (!(await sent)) chat.attach(reference);
+        return;
+      }
+      draft.value = t(promptKey(command, chat.attached.length > 0), { name: irisName.value });
+      focusInput();
+    }
     // Whether the search for a thought to refer to is open.
     const finding = ref(false);
     const referencesOf = (content) => splitReferences(content);
@@ -273,6 +366,11 @@ export default defineComponent({
     // Enter sends and Shift+Enter adds a line.
     const touch = globalThis.matchMedia?.("(pointer: coarse)").matches ?? false;
     function enter(event) {
+      if (commandList.value?.length) {
+        event.preventDefault();
+        runCommand(commandList.value[commandIndex.value]);
+        return;
+      }
       if (touch) return;
       event.preventDefault();
       send();
@@ -312,6 +410,15 @@ export default defineComponent({
     });
 
     return {
+      input,
+      commandList,
+      commandIndex,
+      commandHelp,
+      openCommands,
+      closeCommands,
+      moveCommand,
+      pickCommand,
+      runCommand,
       finding,
       referencesOf,
       irisName,
@@ -391,6 +498,20 @@ export default defineComponent({
 .chat-page__text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.chat-page__commands {
+  max-height: 40vh;
+  overflow-y: auto;
+  border-radius: 8px;
+  background: var(--jot-card-background, rgba(127, 127, 127, 0.08));
+}
+.chat-page__command {
+  min-height: 36px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.chat-page__command--active {
+  background: rgba(127, 127, 127, 0.18);
 }
 .chat-page__references {
   gap: 4px;
