@@ -134,9 +134,11 @@ export default {
   Reload: "Reload",
   "Adds it to the thoughts your next message refers to": "Adds it to the thoughts your next message refers to",
   Commands: "Commands",
-  cmdSummarizeHelp: "Sum up the thoughts",
-  cmdSummarize: "Summarize my recent thoughts, and what they add up to.",
-  cmdSummarizeAttached: "Summarize these thoughts, and what they add up to.",
+  cmdSynthesizeHelp: "One understanding from the thoughts",
+  cmdSynthesize:
+    "Synthesize my recent thoughts into a single understanding: what emerges from them together, how they bear on one another, and what remains open. Write it as connected prose, not a list.",
+  cmdSynthesizeAttached:
+    "Synthesize these thoughts into a single understanding: what emerges from them together, how they bear on one another, and what remains open. Write it as connected prose, not a list.",
   cmdChallengeHelp: "The strongest case against",
   cmdChallenge: "What are the strongest arguments and evidence against my recent thoughts?",
   cmdChallengeAttached: "What are the strongest arguments and evidence against these thoughts?",

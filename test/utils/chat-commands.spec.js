@@ -12,16 +12,16 @@ describe('chat commands', () => {
   })
 
   it('lists what this speaker may use, prefix matches first', () => {
-    expect(names(matchCommands(''))).toEqual(['summarize', 'challenge', 'connect', 'predict', 'protocol', 'clear'])
-    expect(names(matchCommands('', { canStake: true, attached: 1 }))).toEqual(['summarize', 'challenge', 'connect', 'predict', 'stake', 'protocol', 'integrate', 'clear'])
+    expect(names(matchCommands(''))).toEqual(['synthesize', 'challenge', 'connect', 'predict', 'protocol', 'clear'])
+    expect(names(matchCommands('', { canStake: true, attached: 1 }))).toEqual(['synthesize', 'challenge', 'connect', 'predict', 'stake', 'protocol', 'integrate', 'clear'])
     expect(names(matchCommands('c'))).toEqual(['challenge', 'connect', 'clear', 'predict', 'protocol'])
     expect(names(matchCommands('zz'))).toEqual([])
   })
 
   it('words a prompt for attached thoughts or none', () => {
-    const [summarize] = matchCommands('summarize')
-    expect(promptKey(summarize, false)).toBe('cmdSummarize')
-    expect(promptKey(summarize, true)).toBe('cmdSummarizeAttached')
+    const [synthesize] = matchCommands('synthesize')
+    expect(promptKey(synthesize, false)).toBe('cmdSynthesize')
+    expect(promptKey(synthesize, true)).toBe('cmdSynthesizeAttached')
     expect(promptKey(matchCommands('protocol')[0], true)).toBe('cmdProtocol')
   })
 })

@@ -11,7 +11,7 @@
  * `'references'` (some thought attached) or `'stake'` (stake access).
  */
 export const CHAT_COMMANDS = Object.freeze([
-  { name: 'summarize', icon: 'mdi-text-box-outline', prompt: 'cmdSummarize' },
+  { name: 'synthesize', icon: 'mdi-vector-combine', prompt: 'cmdSynthesize' },
   { name: 'challenge', icon: 'mdi-scale-unbalanced', prompt: 'cmdChallenge' },
   { name: 'connect', icon: 'mdi-link-variant', prompt: 'cmdConnect' },
   { name: 'predict', icon: 'mdi-crystal-ball', prompt: 'cmdPredict' },
