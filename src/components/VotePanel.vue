@@ -29,6 +29,21 @@
         @click="cast"
       />
     </div>
+
+    <confirm-stake
+      :model-value="confirming"
+      :title="t('Cast this vote?')"
+      :action="t('Vote')"
+      :color="colors.color"
+      :text-color="colors.textColor"
+      @update:model-value="setConfirming"
+      @confirm="confirmed"
+    >
+      <div data-test="confirm-vote-values" class="text-body2">
+        <span v-if="!isQuestion">{{ t("Verity") }} {{ Math.round(values.verity * 100) }}% · </span>{{ t("Valence") }}
+        {{ values.valence > 0 ? "+" : "" }}{{ values.valence.toFixed(2) }}
+      </div>
+    </confirm-stake>
   </div>
 </template>
 
@@ -39,6 +54,9 @@ import { useSessionStore } from "stores/session";
 import { useThreadStore } from "stores/thread";
 import ThoughtSliders from "components/ThoughtSliders.vue";
 import VoteBreakdown from "components/VoteBreakdown.vue";
+import ConfirmStake from "components/ConfirmStake.vue";
+import { useSettingsStore } from "stores/settings";
+import { useRouteDialog } from "src/composables/route-dialog.js";
 import { typeColor } from "src/utils/type-color.js";
 
 const DEFAULT = Object.freeze({ verity: 0.5, valence: 0 });
@@ -54,7 +72,7 @@ const isScore = (value) => typeof value === "number" && Number.isFinite(value);
  */
 export default defineComponent({
   name: "VotePanel",
-  components: { ThoughtSliders, VoteBreakdown },
+  components: { ThoughtSliders, VoteBreakdown, ConfirmStake },
   props: {
     entryId: { type: [String, Number], required: true },
   },
@@ -88,11 +106,19 @@ export default defineComponent({
       edited.value = { ...values.value, ...patch };
     };
 
-    const cast = () => thread.castVote(props.entryId, values.value.verity, values.value.valence);
+    const castNow = () => thread.castVote(props.entryId, values.value.verity, values.value.valence);
+    // A vote asks first, unless the speaker turned that off.
+    const settings = useSettingsStore();
+    const { open: confirming, setOpen: setConfirming } = useRouteDialog(() => `confirm-vote-${id.value}`);
+    const cast = () => (settings.confirmStakes ? setConfirming(true) : castNow());
+    async function confirmed() {
+      await setConfirming(false);
+      return castNow();
+    }
 
     if (!summary.value) thread.loadVotes(entry.value?.id ?? props.entryId);
 
-    return { t, session, entry, summary, voters, isQuestion, colors, values, set, cast };
+    return { t, session, entry, summary, voters, isQuestion, colors, values, set, cast, confirming, setConfirming, confirmed };
   },
 });
 </script>

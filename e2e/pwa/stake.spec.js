@@ -16,6 +16,25 @@ for (const tier of ['Private', 'Local', 'Global']) {
   })
 }
 
+test('asks before staking, and Back from the question keeps the draft', async ({ page }) => {
+  await login(page, 'member', { confirmStakes: true })
+  const dialog = await openCompose(page)
+  const text = unique('E2E confirmed thought')
+  await byTest(dialog, 'thought').fill(text)
+  await byTest(dialog, 'stake').click()
+  await expect(byTest(page, 'confirm-stake')).toContainText('Stake this thought?')
+  await page.goBack()
+  await expect(byTest(page, 'confirm-stake')).toHaveCount(0)
+  await expect(byTest(dialog, 'thought')).toHaveValue(text)
+  expect(await listOnNode(page, text)).toHaveLength(0)
+
+  await byTest(dialog, 'stake').click()
+  await byTest(page, 'confirm-stake-ok').click()
+  await expect(page).toHaveURL(`${node().appUrl}/`)
+  await expect(byTest(card(page, text), 'tier')).toBeVisible()
+  expect(await listOnNode(page, text)).toHaveLength(1)
+})
+
 test('a question has verity disabled and stakes with verity 0.5', async ({ page }) => {
   await login(page)
   const dialog = await openCompose(page)

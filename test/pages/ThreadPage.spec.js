@@ -15,8 +15,12 @@ import ThreadPage from 'src/pages/ThreadPage.vue'
 import ThoughtCard from 'src/components/ThoughtCard.vue'
 import ThoughtComposer from 'src/components/ThoughtComposer.vue'
 import VotePanel from 'src/components/VotePanel.vue'
+import { useSettingsStore } from 'src/stores/settings.js'
 
 installQuasarPlugin()
+
+// Most tests here stake or vote directly; the confirmation has its own tests.
+beforeEach(() => { useSettingsStore().confirmStakes = false })
 
 beforeEach(() => atNodeOrigin())
 afterEach(resetApp)

@@ -7,13 +7,14 @@ import { useSettingsStore } from 'src/stores/settings.js'
 beforeEach(() => atNodeOrigin())
 afterEach(resetApp)
 
-const DEFAULTS = { dark: 'auto', defaultTier: 'local', defaultDomain: 'cognicism', openIn: 'panel' }
+const DEFAULTS = { dark: 'auto', defaultTier: 'local', defaultDomain: 'cognicism', openIn: 'panel', confirmStakes: true }
 
 const state = (settings) => ({
   dark: settings.dark,
   defaultTier: settings.defaultTier,
   defaultDomain: settings.defaultDomain,
-  openIn: settings.openIn
+  openIn: settings.openIn,
+  confirmStakes: settings.confirmStakes
 })
 
 /** A fresh Pinia, as after a page reload. */
@@ -38,7 +39,7 @@ describe('useSettingsStore', () => {
     await settings.load()
     await settings.setDark(true)
     await settings.setDefaults({ tier: 'global', domain: 'health' })
-    const stored = { dark: true, defaultTier: 'global', defaultDomain: 'health', openIn: 'panel' }
+    const stored = { dark: true, defaultTier: 'global', defaultDomain: 'health', openIn: 'panel', confirmStakes: true }
     expect(await getKV().get(KEYS.settings)).toEqual(stored)
 
     const again = reload()
@@ -191,6 +192,26 @@ describe('useSettingsStore', () => {
       const settings = useSettingsStore()
       await settings.setDefaults()
       expect(await getKV().get(KEYS.settings)).toEqual(DEFAULTS)
+    })
+  })
+
+  describe('setConfirmStakes', () => {
+    it('asks by default, and remembers being told not to', async () => {
+      const settings = useSettingsStore()
+      await settings.load()
+      expect(settings.confirmStakes).toBe(true)
+      await settings.setConfirmStakes(false)
+      expect(await getKV().get(KEYS.settings)).toEqual({ ...DEFAULTS, confirmStakes: false })
+      const again = reload()
+      await again.load()
+      expect(again.confirmStakes).toBe(false)
+    })
+
+    it('ignores a stored value that is not a boolean', async () => {
+      await getKV().set(KEYS.settings, { confirmStakes: 'no' })
+      const settings = useSettingsStore()
+      await settings.load()
+      expect(settings.confirmStakes).toBe(true)
     })
   })
 

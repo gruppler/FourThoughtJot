@@ -13,10 +13,27 @@ export function unique (label) {
 export const byTest = (scope, name) => scope.locator(`[data-test="${name}"]`)
 
 /** Signs in through the login page as `who` (`'member'` or `'admin'`) and waits for the app shell. */
-export async function login (page, who = 'member', { irisReview = false } = {}) {
+export async function login (page, who = 'member', { irisReview = false, confirmStakes = false } = {}) {
   const { appUrl, [who]: account } = node()
   // Stake stakes at once unless a test asks for Iris review (Rhizome's default).
   await page.addInitScript((on) => localStorage.setItem('fourthought-iris-review', on ? '1' : '0'), irisReview)
+  // Nor does it ask first, unless a test asks for that. The setting is written
+  // from a static file of the app's origin, before the app runs and reads it.
+  await page.goto(`${appUrl}/favicon.ico`)
+  await page.evaluate((on) => new Promise((resolve, reject) => {
+    const req = indexedDB.open('jot', 1)
+    req.onupgradeneeded = () => req.result.createObjectStore('kv')
+    req.onerror = () => reject(req.error)
+    req.onsuccess = () => {
+      const db = req.result
+      const tx = db.transaction('kv', 'readwrite')
+      const store = tx.objectStore('kv')
+      const read = store.get('settings')
+      read.onsuccess = () => store.put({ ...(read.result ?? {}), confirmStakes: on }, 'settings')
+      tx.oncomplete = () => { db.close(); resolve() }
+      tx.onabort = () => reject(tx.error)
+    }
+  }), confirmStakes)
   await page.goto(`${appUrl}/login`)
   await page.locator('input[name="login_name"]').fill(account.login)
   await page.locator('input[name="password"]').fill(account.password)

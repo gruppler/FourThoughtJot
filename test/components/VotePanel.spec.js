@@ -10,8 +10,12 @@ import { useThreadStore } from 'src/stores/thread.js'
 import { useComposerStore } from 'src/stores/composer.js'
 import VotePanel from 'src/components/VotePanel.vue'
 import ThoughtSliders from 'src/components/ThoughtSliders.vue'
+import { useSettingsStore } from 'src/stores/settings.js'
 
 installQuasarPlugin()
+
+// Most tests here stake or vote directly; the confirmation has its own tests.
+beforeEach(() => { useSettingsStore().confirmStakes = false })
 
 beforeEach(() => atNodeOrigin())
 afterEach(resetApp)
@@ -127,6 +131,21 @@ describe('VotePanel', () => {
     await vi.waitFor(() => expect(find(wrapper, 'row-average').exists()).toBe(true))
     expect(cells(wrapper, 'row-average')[0]).toBe('Average · 1 vote')
     await vi.waitFor(() => expect(cells(wrapper, 'row-mine')).toEqual([expect.stringMatching(/^You · /), '80% +30', '+0.30 +0.30']))
+  })
+
+  it('asks before voting, showing the vote', async () => {
+    useSettingsStore().confirmStakes = true
+    const { wrapper, thread } = await mountPanel('1')
+    const cast = vi.spyOn(thread, 'castVote')
+    sliders(wrapper).vm.$emit('update:verity', 0.8)
+    sliders(wrapper).vm.$emit('update:valence', -0.25)
+    await find(wrapper, 'cast').trigger('click')
+    await vi.waitFor(() => expect(document.body.querySelector('[data-test="confirm-stake"]')).not.toBeNull())
+    expect(document.body.querySelector('[data-test="confirm-vote-values"]').textContent.replace(/\s+/g, ' ').trim()).toBe('Verity 80% · Valence -0.25')
+    expect(cast).not.toHaveBeenCalled()
+    document.body.querySelector('[data-test="confirm-stake-ok"]').click()
+    await vi.waitFor(() => expect(cast).toHaveBeenCalledWith('1', 0.8, -0.25))
+    wrapper.unmount()
   })
 
   it('fills in scores the summary leaves out', async () => {

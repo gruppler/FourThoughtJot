@@ -5,19 +5,22 @@ import { ALLOWED_DOMAINS, ALLOWED_TIERS, normalizeDomain } from 'src/constants/f
 
 const DARK_MODES = ['auto', true, false]
 const OPEN_IN = ['panel', 'tab']
+const BOOLEANS = [true, false]
 
 /**
  * User preferences, persisted under `KEYS.settings`: the theme (`dark`:
  * `'auto'`, `true` or `false`) and the tier and domain new thoughts start
  * with, and where the extension's Open Jot opens the app (`openIn`: the
- * browser's side panel, `'panel'`, or a new `'tab'`). Stored fields that are
- * not valid values are ignored on `load()`.
+ * browser's side panel, `'panel'`, or a new `'tab'`), and whether staking a
+ * thought or casting a vote directly asks first (`confirmStakes`). Stored
+ * fields that are not valid values are ignored on `load()`.
  */
 export const useSettingsStore = defineStore('settings', () => {
   const dark = ref('auto')
   const defaultTier = ref('local')
   const defaultDomain = ref('cognicism')
   const openIn = ref('panel')
+  const confirmStakes = ref(true)
 
   let loading = null
   // Fields set since the running `load()` started. Their values are newer than
@@ -26,7 +29,7 @@ export const useSettingsStore = defineStore('settings', () => {
 
   /** Writes the current settings. Best-effort: a storage failure is ignored. */
   function persist () {
-    const value = { dark: dark.value, defaultTier: defaultTier.value, defaultDomain: defaultDomain.value, openIn: openIn.value }
+    const value = { dark: dark.value, defaultTier: defaultTier.value, defaultDomain: defaultDomain.value, openIn: openIn.value, confirmStakes: confirmStakes.value }
     return getKV().set(KEYS.settings, value).then(() => {}, () => {})
   }
 
@@ -44,7 +47,8 @@ export const useSettingsStore = defineStore('settings', () => {
       [dark, 'dark', DARK_MODES],
       [defaultTier, 'defaultTier', ALLOWED_TIERS],
       [defaultDomain, 'defaultDomain', ALLOWED_DOMAINS],
-      [openIn, 'openIn', OPEN_IN]
+      [openIn, 'openIn', OPEN_IN],
+      [confirmStakes, 'confirmStakes', BOOLEANS]
     ]
     let applied = false
     for (const [field, key, allowed] of fields) {
@@ -114,5 +118,12 @@ export const useSettingsStore = defineStore('settings', () => {
     return persist()
   }
 
-  return { dark, defaultTier, defaultDomain, openIn, load, setDark, setDefaults, setOpenIn }
+  /** Sets whether direct stakes and votes ask first. */
+  function setConfirmStakes (value) {
+    confirmStakes.value = Boolean(value)
+    dirty.add('confirmStakes')
+    return persist()
+  }
+
+  return { dark, defaultTier, defaultDomain, openIn, confirmStakes, load, setDark, setDefaults, setOpenIn, setConfirmStakes }
 })

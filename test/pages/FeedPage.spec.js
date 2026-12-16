@@ -19,8 +19,12 @@ import FeedFilters from 'src/components/FeedFilters.vue'
 import ThoughtCard from 'src/components/ThoughtCard.vue'
 import ComposeDialog from 'src/components/ComposeDialog.vue'
 import ThoughtComposer from 'src/components/ThoughtComposer.vue'
+import { useSettingsStore } from 'src/stores/settings.js'
 
 installQuasarPlugin()
+
+// Most tests here stake or vote directly; the confirmation has its own tests.
+beforeEach(() => { useSettingsStore().confirmStakes = false })
 
 beforeEach(() => atNodeOrigin())
 enableAutoUnmount(afterEach)

@@ -14,8 +14,12 @@ import ThoughtComposer from 'src/components/ThoughtComposer.vue'
 import ReferencePicker from 'src/components/ReferencePicker.vue'
 import ComposerReset from 'src/components/ComposerReset.vue'
 import ICONS from 'src/icons.js'
+import { useSettingsStore } from 'src/stores/settings.js'
 
 installQuasarPlugin()
+
+// Most tests here stake or vote directly; the confirmation has its own tests.
+beforeEach(() => { useSettingsStore().confirmStakes = false })
 
 beforeEach(() => atNodeOrigin())
 afterEach(resetApp)
@@ -249,6 +253,58 @@ describe('ThoughtComposer', () => {
     expect(disabled(find(wrapper, 'stake'))).toBe(false)
     await find(wrapper, 'stake').trigger('click')
     await vi.waitFor(() => expect(wrapper.emitted('staked')).toHaveLength(1))
+  })
+
+  describe('asking before staking', () => {
+    beforeEach(() => { useSettingsStore().confirmStakes = true })
+    const dialog = () => document.body.querySelector('[data-test="confirm-stake"]')
+    const click = (name) => document.body.querySelector(`[data-test="${name}"]`).click()
+
+    it('stakes only once confirmed, showing the thought', async () => {
+      const wrapper = await mountComposer()
+      await type(wrapper, 'The dam held.')
+      await find(wrapper, 'stake').trigger('click')
+      await vi.waitFor(() => expect(dialog()).not.toBeNull())
+      expect(dialog().textContent).toContain('Stake this thought?')
+      expect([...document.body.querySelectorAll('[data-test="confirm-stake-thought"]')].map((e) => e.textContent.trim())).toEqual(['The dam held.'])
+      click('confirm-stake-cancel')
+      await vi.waitFor(() => expect(dialog()).toBeNull())
+      expect(wrapper.emitted('staked')).toBeUndefined()
+
+      await wrapper.find('textarea').trigger('keydown', { key: 'Enter', ctrlKey: true })
+      await vi.waitFor(() => expect(dialog()).not.toBeNull())
+      click('confirm-stake-ok')
+      await vi.waitFor(() => expect(wrapper.emitted('staked')).toHaveLength(1))
+      expect(useSettingsStore().confirmStakes).toBe(true)
+      wrapper.unmount()
+    })
+
+    it('lists every thought for Stake all', async () => {
+      const wrapper = await mountComposer()
+      writeThoughts('One. Two.')
+      await flushPromises()
+      await find(wrapper, 'stake-all').trigger('click')
+      await vi.waitFor(() => expect(dialog()).not.toBeNull())
+      expect(dialog().textContent).toContain('Stake these 2 thoughts?')
+      expect(document.body.querySelectorAll('[data-test="confirm-stake-thought"]')).toHaveLength(2)
+      click('confirm-stake-ok')
+      await vi.waitFor(() => expect(wrapper.emitted('staked')).toHaveLength(2))
+      wrapper.unmount()
+    })
+
+    it('stops asking after Don\'t ask again', async () => {
+      const wrapper = await mountComposer()
+      await type(wrapper, 'The dam held.')
+      await find(wrapper, 'stake').trigger('click')
+      await vi.waitFor(() => expect(dialog()).not.toBeNull())
+      click('confirm-stake-quiet')
+      await flushPromises()
+      click('confirm-stake-ok')
+      await vi.waitFor(() => expect(wrapper.emitted('staked')).toHaveLength(1))
+      expect(useSettingsStore().confirmStakes).toBe(false)
+      expect((await getKV().get(KEYS.settings)).confirmStakes).toBe(false)
+      wrapper.unmount()
+    })
   })
 
   it('disables staking, with the reason, when the account cannot stake', async () => {

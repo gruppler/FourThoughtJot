@@ -243,7 +243,7 @@
         :label="t('stakeAll', { count: items.length })"
         :loading="composer.staking"
         :disable="!canStakeAll"
-        @click="stakeAll"
+        @click="askToStake(true)"
       />
       <q-btn-group v-else unelevated class="thought-composer__stake">
         <q-btn
@@ -300,6 +300,29 @@
       @update:model-value="setReviewOpen"
       @commit="commitReview"
     />
+
+    <confirm-stake
+      :model-value="confirmingStake"
+      :title="confirmingAll ? t('stakeAllConfirm', { count: items.length }, items.length) : t('Stake this thought?')"
+      :action="confirmingAll ? t('stakeAll', { count: items.length }) : t('Stake')"
+      :color="colors.color"
+      :text-color="colors.textColor"
+      @update:model-value="setConfirmingStake"
+      @confirm="confirmed"
+    >
+      <div class="column thought-composer__confirm-list">
+        <thought-strip
+          v-for="item in confirmingAll ? items : items.filter((i) => i.active)"
+          :key="item.key"
+          data-test="confirm-stake-thought"
+          :type="item.thought.type"
+          :icon="icons[item.thought.type]"
+          one-line
+        >
+          {{ plain(item.thought.thought) }}
+        </thought-strip>
+      </div>
+    </confirm-stake>
   </div>
 </template>
 
@@ -316,6 +339,8 @@ import ComposerHeader from "components/ComposerHeader.vue";
 import ComposerReset from "components/ComposerReset.vue";
 import ThoughtStrip from "components/ThoughtStrip.vue";
 import ReviewDialog from "components/ReviewDialog.vue";
+import ConfirmStake from "components/ConfirmStake.vue";
+import { useSettingsStore } from "stores/settings";
 import { useRouteDialog } from "src/composables/route-dialog.js";
 import { typeColor } from "src/utils/type-color.js";
 import { mentionText } from "src/utils/mentions.js";
@@ -342,7 +367,7 @@ import { useDraggable } from "vue-draggable-plus";
  */
 export default defineComponent({
   name: "ThoughtComposer",
-  components: { ComposerHeader, ComposerReset, ThoughtSliders, ReferencePicker, TypePicker, ThoughtStrip, ReviewDialog },
+  components: { ComposerHeader, ComposerReset, ThoughtSliders, ReferencePicker, TypePicker, ThoughtStrip, ReviewDialog, ConfirmStake },
   props: {
     compact: { type: Boolean, default: false },
   },
@@ -485,7 +510,23 @@ export default defineComponent({
     async function stake() {
       if (!canSubmit.value) return;
       if (reviewMode.value) return runReview();
-      return stakeDirectly();
+      return askToStake(false);
+    }
+
+    // A direct stake asks first, unless the speaker turned that off.
+    const settings = useSettingsStore();
+    const { open: confirmingStake, setOpen: setConfirmingStake } = useRouteDialog("confirm-stake");
+    const confirmingAll = ref(false);
+    function askToStake(all) {
+      if (all ? !canStakeAll.value : !canSubmit.value) return;
+      if (!settings.confirmStakes) return all ? stakeAll() : stakeDirectly();
+      confirmingAll.value = all;
+      setConfirmingStake(true);
+    }
+    async function confirmed() {
+      const all = confirmingAll.value;
+      await setConfirmingStake(false);
+      return all ? stakeAll() : stakeDirectly();
     }
 
     async function stakeDirectly() {
@@ -528,7 +569,7 @@ export default defineComponent({
       if (mention.keydown(event)) return;
       if (event.key !== "Enter" || (!event.ctrlKey && !event.metaKey)) return;
       event.preventDefault();
-      if (several.value) stakeAll();
+      if (several.value) askToStake(true);
       else stake();
     }
 
@@ -574,6 +615,11 @@ export default defineComponent({
       canSubmit,
       stake,
       stakeAll,
+      askToStake,
+      confirmingStake,
+      setConfirmingStake,
+      confirmingAll,
+      confirmed,
       items,
       several,
       canStakeAll,
@@ -644,5 +690,8 @@ export default defineComponent({
 }
 .thought-composer__confirm {
   background: rgba(193, 0, 21, 0.08);
+}
+.thought-composer__confirm-list {
+  gap: 4px;
 }
 </style>

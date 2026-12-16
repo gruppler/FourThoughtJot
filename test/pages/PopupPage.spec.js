@@ -18,8 +18,12 @@ import routes from 'src/router/routes.js'
 import { authGuard } from 'src/router/index.js'
 import ThoughtComposer from 'src/components/ThoughtComposer.vue'
 import ICONS from 'src/icons.js'
+import { useSettingsStore } from 'src/stores/settings.js'
 
 installQuasarPlugin()
+
+// Most tests here stake or vote directly; the confirmation has its own tests.
+beforeEach(() => { useSettingsStore().confirmStakes = false })
 
 let fake
 

@@ -107,6 +107,8 @@ test('sets the node, logs in, stakes the selected text and logs out', async ({ c
     } else {
       await byTest(popup, 'stake').click()
     }
+    // Staking directly asks first.
+    await byTest(popup, 'confirm-stake-ok').click()
     await expect(byTest(popup, 'success')).toBeVisible()
 
     const api = await request.newContext({ baseURL: nodeUrl })

@@ -94,6 +94,20 @@ describe('SettingsPage', () => {
     expect(settings.dark).toBe('auto')
   })
 
+  it('turns the stake and vote confirmation off and on', async () => {
+    const { wrapper } = await mountSettings()
+    const settings = useSettingsStore()
+    const toggle = wrapper.find('[data-test="confirm-stakes"]')
+    expect(toggle.attributes('aria-checked')).toBe('true')
+    await toggle.trigger('click')
+    await flushPromises()
+    expect(settings.confirmStakes).toBe(false)
+    expect(toggle.attributes('aria-checked')).toBe('false')
+    await toggle.trigger('click')
+    await flushPromises()
+    expect(settings.confirmStakes).toBe(true)
+  })
+
   it('offers the tiers and domains and saves a changed default', async () => {
     const { wrapper } = await mountSettings()
     const settings = useSettingsStore()
