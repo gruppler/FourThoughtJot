@@ -168,6 +168,22 @@ describe('FeedPage', () => {
       expect(cards(wrapper).length).toBeGreaterThan(1)
     })
 
+    it('lets a search that fires late not cancel the way to a thread', async () => {
+      const { router, wrapper } = await mountFeed()
+      let release
+      const gate = new Promise((resolve) => { release = resolve })
+      // A thread page still loading, as its code does on first use.
+      const stop = router.beforeResolve((to) => (to.path.startsWith('/t/') ? gate : true))
+      const going = router.push('/t/3')
+      await flushPromises()
+      wrapper.findComponent(FeedFilters).vm.$emit('change', { q: 'late' })
+      release()
+      await going
+      await flushPromises()
+      stop()
+      expect(router.currentRoute.value.path).toBe('/t/3')
+    })
+
     it('replaces the history entry for every filter change, so Back leaves the feed', async () => {
       const { router, wrapper } = await mountFeed()
       const push = vi.spyOn(router, 'push')

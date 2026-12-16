@@ -120,7 +120,7 @@
 import { computed, defineComponent, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useFeedListener } from "src/composables/feed-listener.js";
 import { useI18n } from "vue-i18n";
-import { useRoute, useRouter } from "vue-router";
+import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
 import { DEFAULT_FILTERS, useFeedStore } from "stores/feed";
 import { useComposerStore } from "stores/composer";
 import FeedFilters from "components/FeedFilters.vue";
@@ -205,7 +205,20 @@ export default defineComponent({
       else feed.setFilters(wanted);
     }
 
+    // Leaving for a thread or another page: a search typed a moment before
+    // fires late, and its URL change would cancel the way out.
+    let leaving = false;
+    onBeforeRouteLeave(() => {
+      leaving = true;
+    });
+    // A navigation that did not happen leaves the reader here.
+    const stopLeaving = router.afterEach(() => {
+      leaving = false;
+    });
+    onBeforeUnmount(stopLeaving);
+
     function changeFilters(patch) {
+      if (leaving) return;
       const next = { ...feed.filters, ...patch };
       // A new source starts at its whole timeline, as in Rhizome; one other
       // than everyone drops the speaker or group too.
