@@ -6,6 +6,7 @@ import { useSessionStore } from 'src/stores/session.js'
 import { isQueueable, useOutboxStore } from 'src/stores/outbox.js'
 import { useVoteSummariesStore } from 'src/stores/vote-summaries.js'
 import { useFeedStore } from 'src/stores/feed.js'
+import { useFeedReferencesStore } from 'src/stores/feed-references.js'
 import { useCapabilitiesStore } from 'src/stores/capabilities.js'
 
 // The most references the node reads in one request.
@@ -195,7 +196,11 @@ export const useThreadStore = defineStore('thread', () => {
     const match = (entry) => from(entry) && (key(entry.id) === k || entry.stake_id === id)
     const direct = [nodes.value[k], known.value[k], useFeedStore().byId[k]].find(match)
     if (direct) return direct
-    return [...Object.values(nodes.value), ...Object.values(known.value), ...useFeedStore().entries].find(match) ?? null
+    const found = [...Object.values(nodes.value), ...Object.values(known.value), ...useFeedStore().entries].find(match)
+    if (found) return found
+    // A thought the feed's cards cite, read there already.
+    const cited = useFeedReferencesStore().entryFor(id, peer)
+    return cited ? (peer ? { ...cited, remote: true, peer_id: peer } : cited) : null
   }
 
   // A reference that failed on the network is forgotten, so the next request asks again.

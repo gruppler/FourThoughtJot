@@ -44,14 +44,15 @@ function animateHeight (el, opening, done) {
 /**
  * Eases `el` from `from` pixels tall to the height it has now, fading its
  * new content in: for content swapped in place, such as a thought that
- * opens for editing while another folds to a strip.
+ * opens for editing while another folds to a strip. `fade: false` keeps the
+ * content as it is, for the same content shown longer or shorter.
  */
-export function resizeFrom (el, from) {
+export function resizeFrom (el, from, { fade = true } = {}) {
   const to = el.offsetHeight
   if (Math.abs(to - from) < 1 || typeof el.animate !== 'function' || reducedMotion()) return
   el.style.overflow = 'hidden'
   const animation = el.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: MS, easing: EASE })
-  for (const child of el.children) child.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: MS, easing: EASE })
+  if (fade) for (const child of el.children) child.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: MS, easing: EASE })
   animation.onfinish = animation.oncancel = () => { el.style.overflow = '' }
 }
 

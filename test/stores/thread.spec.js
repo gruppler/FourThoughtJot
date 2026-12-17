@@ -10,6 +10,7 @@ import { useSessionStore } from 'src/stores/session.js'
 import { useOutboxStore } from 'src/stores/outbox.js'
 import { buildTree, latestVoters, useThreadStore } from 'src/stores/thread.js'
 import { useFeedStore } from 'src/stores/feed.js'
+import { useFeedReferencesStore } from 'src/stores/feed-references.js'
 import { useVoteSummariesStore } from 'src/stores/vote-summaries.js'
 import { flushPromises } from '@vue/test-utils'
 
@@ -193,6 +194,17 @@ describe('useThreadStore', () => {
       await thread.open('3')
       expect(refs).toEqual([])
       expect(thread.references['1'].entry.thought).toBe('From the feed.')
+    })
+
+    it("takes a thought the feed's cards cite, as the feed read it, instead of asking", async () => {
+      rhizome.state.entries[2].references = [1]
+      const thread = await signedIn()
+      useFeedReferencesStore().references['1'] = { entry: { id: 1, thought: 'Cited in the feed.', type: 'statement' } }
+      useFeedReferencesStore().read([], null)
+      const refs = requestsTo('/api/fourthought/reference')
+      await thread.open('3')
+      expect(refs).toEqual([])
+      expect(thread.references['1'].entry.thought).toBe('Cited in the feed.')
     })
 
     it('moves the focus within the thread shown without asking for it again', async () => {

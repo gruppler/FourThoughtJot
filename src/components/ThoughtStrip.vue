@@ -1,5 +1,5 @@
 <template>
-  <div class="thought-strip row no-wrap" :class="full ? 'items-start' : 'items-center'" :style="{ borderLeftColor: edge }">
+  <div ref="root" class="thought-strip row no-wrap" :class="full ? 'items-start' : 'items-center'" :style="{ borderLeftColor: edge }">
     <q-icon v-if="icon" class="thought-strip__icon" :class="{ 'thought-strip__icon--top': full }" :name="icon" size="18px" />
     <div class="col thought-strip__body">
       <div v-if="caption || $slots.caption" class="text-caption text-grey-7 ellipsis"><slot name="caption">{{ caption }}</slot></div>
@@ -16,8 +16,9 @@
 </template>
 
 <script>
-import { computed, defineComponent } from "vue";
+import { computed, defineComponent, nextTick, ref, watch } from "vue";
 import { TYPE_HEX } from "src/utils/type-color.js";
+import { resizeFrom } from "src/utils/height-transition.js";
 
 /**
  * A thought shown small, as a stake is: a left edge in its type's colour
@@ -39,7 +40,20 @@ export default defineComponent({
   },
   setup(props) {
     const edge = computed(() => TYPE_HEX[props.type] ?? "rgba(127, 127, 127, 0.5)");
-    return { edge };
+    // Unfolding to the whole text, or folding back to a line, eases between the two heights.
+    const root = ref(null);
+    watch(
+      () => props.full,
+      async () => {
+        const el = root.value;
+        if (!el) return;
+        const from = el.offsetHeight;
+        await nextTick();
+        resizeFrom(el, from, { fade: false });
+      },
+      { flush: "pre" }
+    );
+    return { edge, root };
   },
 });
 </script>

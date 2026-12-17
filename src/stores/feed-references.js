@@ -79,11 +79,16 @@ export const useFeedReferencesStore = defineStore('feedReferences', () => {
     })
   }
 
+  /** A cited thought already read for `peer`'s feed (null for this node), or null. */
+  function entryFor (id, peer = null) {
+    return source === peer ? references.value[key(id)]?.entry ?? null : null
+  }
+
   function reset () {
     source = null
     references.value = {}
     requested = new Set()
   }
 
-  return { references, read, of, reset }
+  return { references, read, of, entryFor, reset }
 })
