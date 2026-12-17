@@ -14,7 +14,7 @@ const pick = (value, allowed) => (allowed.includes(one(value)) ? one(value) : ''
  */
 export function filtersFromQuery (query = {}) {
   const peer = one(query.peer)
-  const speaker = peer ? '' : String(one(query.speaker))
+  const speaker = String(one(query.speaker))
   const group = !peer && !speaker && String(one(query.group)).startsWith('group:') ? String(one(query.group)) : ''
   return {
     ...DEFAULT_FILTERS,
@@ -37,10 +37,10 @@ export function queryFromFilters (filters) {
   for (const key of ['q', 'type', 'domain', 'tier']) if (filters[key]) query[key] = filters[key]
   if (filters.source?.peer) query.peer = filters.source.peer
   else if (filters.source === 'mine') query.source = 'mine'
-  else if (filters.speaker) {
+  if (filters.source !== 'mine' && filters.speaker) {
     query.speaker = filters.speaker
     if (filters.speakerName) query.name = filters.speakerName
-  } else if (filters.group) query.group = filters.group
+  } else if (filters.group && !filters.source?.peer) query.group = filters.group
   if (filters.dateStart) query.from = filters.dateStart
   if (filters.dateEnd) query.to = filters.dateEnd
   return query
@@ -49,8 +49,21 @@ export function queryFromFilters (filters) {
 /** Whether two filter sets ask for the same feed. */
 export const sameFilters = (a, b) => JSON.stringify(queryFromFilters(a)) === JSON.stringify(queryFromFilters(b))
 
-/** The feed route that shows `entry`'s speaker's thoughts, or null for a peer's thought. */
+/**
+ * The feed route that shows one speaker's thoughts: on this node, or on the
+ * peer `peer` (a node id) when given.
+ */
+export function speakerFeedRoute (speaker, name = '', peer = '') {
+  const source = peer ? { peer: String(peer) } : 'all'
+  return { path: '/', query: queryFromFilters({ ...DEFAULT_FILTERS, source, speaker: String(speaker), speakerName: name }) }
+}
+
+/**
+ * The feed route that shows `entry`'s speaker's thoughts, on the peer that
+ * served it for a peer's thought (by the id that peer keeps for them).
+ */
 export function speakerRoute (entry, name = '') {
-  if (!entry?.speaker_id || entry.remote) return null
-  return { path: '/', query: queryFromFilters({ ...DEFAULT_FILTERS, speaker: String(entry.speaker_id), speakerName: name }) }
+  const id = entry?.remote ? entry.local_speaker_id || entry.speaker_id : entry?.speaker_id
+  if (!id || (entry.remote && !entry.peer_id)) return null
+  return speakerFeedRoute(id, name, entry.remote ? entry.peer_id : '')
 }

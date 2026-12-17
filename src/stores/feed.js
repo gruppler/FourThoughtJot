@@ -78,7 +78,7 @@ export const useFeedStore = defineStore('feed', () => {
     // Rhizome's timeline: whole days, both ends included.
     if (filters.value.dateStart) sent.date_start = filters.value.dateStart
     if (filters.value.dateEnd) sent.date_end = filters.value.dateEnd
-    if (source?.peer) return { ...sent, include_reply_counts: 1 }
+    if (source?.peer) return { ...sent, ...(filters.value.speaker ? { speaker_id: filters.value.speaker } : {}), include_reply_counts: 1 }
     if (source === 'mine') {
       const speaker = owner().speakerId
       if (!speaker) throw new RhizomeError('auth', { message: 'not signed in' })

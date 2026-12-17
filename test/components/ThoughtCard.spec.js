@@ -525,7 +525,7 @@ describe('ThoughtCard speaker mentions', () => {
     { node_id: 'peer-1', speaker_id: 'src-carol', name: 'Carol' }
   ]
 
-  it("links a speaker of this node to their thoughts and names one on a peer", async () => {
+  it("links each speaker to their thoughts, on their own node", async () => {
     rhizome.signIn('alice')
     await useSessionStore().init()
     const { memoryRouter } = await import('../helpers/app.js')
@@ -541,8 +541,10 @@ describe('ThoughtCard speaker mentions', () => {
     expect(found.map((m) => m.text())).toEqual(['@Bob', '@Carol'])
     expect(found[0].attributes('href')).toContain('speaker=spk-bob')
     expect(found[0].attributes('href')).toContain('name=Bob')
-    expect(found[1].element.tagName).toBe('SPAN')
-    expect(await tooltip(found[1])).toBe('Carol, a speaker on another node')
+    expect(found[1].element.tagName).toBe('A')
+    expect(found[1].attributes('href')).toContain('peer=peer-1')
+    expect(found[1].attributes('href')).toContain('speaker=src-carol')
+    expect(found[1].attributes('title')).toBe('Show thoughts by Carol')
     expect(find(wrapper, 'thought').text()).toBe('Ask @Bob and @Carol, not @Dan.')
   })
 })

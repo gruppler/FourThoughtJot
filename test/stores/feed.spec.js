@@ -403,6 +403,16 @@ describe('useFeedStore', () => {
         expect(feed.nextCursor).toBe('opaque==')
       })
 
+      it("narrows the peer's thoughts to one of its speakers", async () => {
+        seedPeer()
+        const seen = []
+        server.events.on('request:start', ({ request }) => seen.push(request.url))
+        const feed = await signedIn()
+        await feed.setFilters({ source: { peer: PEER }, speaker: 'spk-far', speakerName: 'Far' })
+        const url = seen.find((u) => u.includes('/peers/'))
+        expect(params(new URL(url))).toEqual({ speaker_id: 'spk-far', include_reply_counts: '1' })
+      })
+
       it('defaults the reply count to 0', async () => {
         seedPeer()
         const feed = await signedIn()

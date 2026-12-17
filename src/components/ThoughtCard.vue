@@ -233,8 +233,7 @@ import { useIrisName } from "src/composables/iris-name.js";
 import { useChatStore } from "stores/chat";
 import { ALLOWED_DOMAINS, ALLOWED_TIERS, ALLOWED_TYPES } from "src/constants/fourthought.js";
 import { formatTimestamp, relativeTime } from "src/utils/relative-time.js";
-import { queryFromFilters, speakerRoute } from "src/utils/feed-query.js";
-import { DEFAULT_FILTERS } from "src/stores/feed.js";
+import { speakerFeedRoute, speakerRoute } from "src/utils/feed-query.js";
 import { ownNodeId } from "src/utils/node-id.js";
 import { averageVote } from "src/utils/average-vote.js";
 import { useComposerStore } from "src/stores/composer.js";
@@ -326,14 +325,14 @@ export default defineComponent({
     const plain = (text) => mentionText(text, nameOf);
     const mentionTip = ({ kind, id, name }) =>
       kind === "speaker" ? t("mentionPeer", { name }) : t(kind === "channel" ? "mentionChannel" : kind === "role" ? "mentionRole" : "mentionUser", { id });
-    // A speaker of this node opens the feed of their thoughts; one on a peer only names them.
+    // A named speaker opens the feed of their thoughts: this node's, or their peer's.
     const ownNode = ref(null);
     onMounted(() => {
       if (props.entry.mentions?.length) ownNodeId(session.nodeUrl).then((id) => (ownNode.value = id), () => {});
     });
     const mentionLink = (mention) =>
-      mention.kind === "speaker" && ownNode.value && mention.node_id === ownNode.value
-        ? { path: "/", query: queryFromFilters({ ...DEFAULT_FILTERS, speaker: mention.speaker_id, speakerName: mention.name }) }
+      mention.kind === "speaker" && ownNode.value
+        ? speakerFeedRoute(mention.speaker_id, mention.name, mention.node_id === ownNode.value ? "" : mention.node_id)
         : null;
 
     const colors = computed(() => typeColor(props.entry.type));

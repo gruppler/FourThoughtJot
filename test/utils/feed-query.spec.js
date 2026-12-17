@@ -11,7 +11,8 @@ describe('feed query', () => {
     [{ speaker: 'spk-reader', name: 'Reader' }, { speaker: 'spk-reader', name: 'Reader' }],
     [{ type: 'nonsense', tier: 'cosmic' }, {}],
     [{ speaker: 'spk', source: 'mine' }, { speaker: 'spk' }],
-    [{ peer: 'p', speaker: 'spk' }, { peer: 'p' }],
+    [{ peer: 'p', speaker: 'spk', name: 'S' }, { peer: 'p', speaker: 'spk', name: 'S' }],
+    [{ peer: 'p', group: 'group:a' }, { peer: 'p' }],
     [{ q: ['a', 'b'] }, { q: 'a' }]
   ])('%j round-trips to %j', (query, expected) => {
     expect(queryFromFilters(filtersFromQuery(query))).toEqual(expected)
@@ -27,8 +28,13 @@ describe('feed query', () => {
     expect(sameFilters(DEFAULT_FILTERS, { ...DEFAULT_FILTERS, speaker: 'x' })).toBe(false)
   })
 
-  it('links a local speaker to their feed, and not a peer\'s', () => {
+  it('links a speaker to their feed, on their peer for a peer\'s thought', () => {
     expect(speakerRoute({ speaker_id: 'spk-reader' }, 'Reader')).toEqual({ path: '/', query: { speaker: 'spk-reader', name: 'Reader' } })
+    expect(speakerRoute({ remote: true, peer_id: 'p', speaker_id: 'spk-peer' }, 'Pat'))
+      .toEqual({ path: '/', query: { peer: 'p', speaker: 'spk-peer', name: 'Pat' } })
+    // A thought the peer keeps from a third node: the peer's own id for its speaker.
+    expect(speakerRoute({ remote: true, peer_id: 'p', speaker_id: 'spk-far', local_speaker_id: 'spk-kept' }).query)
+      .toEqual({ peer: 'p', speaker: 'spk-kept' })
     expect(speakerRoute({ speaker_id: 'spk-peer', remote: true })).toBeNull()
     expect(speakerRoute({})).toBeNull()
   })
