@@ -307,6 +307,7 @@ export default {
   Settings: "Settings",
   "Speak the truth...": "Speak the truth...",
   Stake: "Stake",
+  "Stake all": "Stake all",
   Edit: "Edit",
   Done: "Done",
   Thought: "Thought",

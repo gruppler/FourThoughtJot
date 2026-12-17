@@ -6,13 +6,13 @@
     one-line
     :full="expanded"
     :caption="known && expanded ? caption(known) : ''"
-    :class="['thought-reference cursor-pointer', { 'text-grey': unavailable }]"
-    role="button"
-    tabindex="0"
-    :aria-expanded="String(expanded)"
-    @click.stop="toggle"
-    @keydown.enter.stop="toggle"
-    @keydown.space.stop.prevent="toggle"
+    :class="['thought-reference', { 'cursor-pointer': !passive, 'text-grey': unavailable }]"
+    :role="passive ? undefined : 'button'"
+    :tabindex="passive ? undefined : 0"
+    :aria-expanded="passive ? undefined : String(expanded)"
+    @click.stop="passive || toggle()"
+    @keydown.enter.stop="passive || toggle()"
+    @keydown.space.stop.prevent="passive || toggle()"
   >
     <!-- Read with the rest of its thread: a line of the same height until it comes. -->
     <q-skeleton v-if="loading" data-test="reference-pending" type="text" width="70%" />
@@ -50,7 +50,7 @@
         <q-skeleton type="text" class="col thought-reference__meta-skeleton" />
       </div>
     </template>
-    <template #actions>
+    <template v-if="!passive" #actions>
       <q-btn
         v-if="!unavailable"
         data-test="reference-open"
@@ -116,6 +116,8 @@ export default defineComponent({
     loading: { type: Boolean, default: false },
     // Shown unfolded from the start, its thought read at once.
     unfolded: { type: Boolean, default: false },
+    // Only shown, as a link's preview: unfolded, with nothing to click, since the link opens it.
+    passive: { type: Boolean, default: false },
   },
   emits: ["open"],
   setup(props) {
@@ -123,7 +125,7 @@ export default defineComponent({
     const nameOf = useMentionNames();
     const plain = (text) => mentionText(text ?? "", nameOf);
 
-    const expanded = ref(props.unfolded);
+    const expanded = ref(props.unfolded || props.passive);
     const read = ref(undefined);
     const readReason = ref("");
     const known = computed(() => props.entry ?? read.value ?? null);
@@ -140,7 +142,7 @@ export default defineComponent({
         readReason.value = err?.message ?? "";
       }
     }
-    if (props.unfolded) load();
+    if (props.unfolded || props.passive) load();
     function toggle() {
       if (props.loading) return;
       expanded.value = !expanded.value;

@@ -127,7 +127,7 @@
 </template>
 
 <script>
-import { computed, defineComponent, nextTick, ref, watch } from "vue";
+import { computed, defineComponent, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 import { useIrisName } from "src/composables/iris-name.js";
@@ -137,6 +137,7 @@ import { ALLOWED_TYPES } from "src/constants/fourthought.js";
 import { TYPE_HEX, typeColor } from "src/utils/type-color.js";
 import ICONS from "src/icons.js";
 import { resizeFrom } from "src/utils/height-transition.js";
+import { keepEdits, keptEdits } from "src/utils/proposal-edits.js";
 import ScoreMeter from "components/ScoreMeter.vue";
 import ThoughtSliders from "components/ThoughtSliders.vue";
 import ThoughtReference from "components/ThoughtReference.vue";
@@ -167,7 +168,9 @@ export default defineComponent({
     const { t } = useI18n();
     const irisName = useIrisName();
     const chat = useChatStore();
-    const editing = ref(false);
+    // Kept in this browser until it is staked or discarded, so a refresh does not lose it.
+    const kept = keptEdits(props.proposal.id);
+    const editing = ref(kept?.editing ?? false);
     const root = ref(null);
     // Opening or closing the editor eases the proposal to its new height: measured before the
     // swap renders, then animated from there once it has.
@@ -177,13 +180,15 @@ export default defineComponent({
       const from = el.offsetHeight;
       nextTick(() => resizeFrom(el, from));
     }, { flush: "pre" });
-    const edits = ref({});
+    const edits = ref(kept?.edits ?? {});
+    watch([edits, editing], ([now, open]) => keepEdits(props.proposal.id, now, open));
 
     const current = computed(() => ({
       thought: props.proposal.thought ?? "",
       type: props.proposal.type,
       domain: props.proposal.domain,
-      tier: props.proposal.tier,
+      // A reply starts at the tier of the thought it replies to; a tier chosen here wins.
+      tier: tierLimit.value ?? props.proposal.tier,
       verity: number(props.proposal.verity, 0.5),
       valence: number(props.proposal.valence, 0),
       ...edits.value,
@@ -266,16 +271,20 @@ export default defineComponent({
       ];
     });
 
-    // Only the fields changed here go to the node.
+    // Only the fields that differ from the proposal go to the node (a reply's tier taken from its parent too).
     async function stake() {
+      const shown = current.value;
       const changed = Object.fromEntries(
-        EDITABLE.filter((field) => field in edits.value && edits.value[field] !== props.proposal[field]).map((field) => [
+        EDITABLE.filter((field) => (field in edits.value || field === "tier") && shown[field] !== props.proposal[field]).map((field) => [
           field,
-          field === "thought" ? edits.value.thought.trim() : edits.value[field],
+          field === "thought" ? shown.thought.trim() : shown[field],
         ])
       );
-      await chat.stakeProposal(props.proposal.id, Object.keys(changed).length ? changed : undefined);
+      return chat.stakeProposal(props.proposal.id, Object.keys(changed).length ? changed : undefined);
     }
+    // Stake all stakes this one as shown here, with its edits; never one left without words.
+    const unregister = chat.registerStaker(props.proposal.id, () => (current.value.thought.trim() ? stake() : null));
+    onBeforeUnmount(unregister);
 
     return {
       t,

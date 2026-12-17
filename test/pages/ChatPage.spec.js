@@ -299,7 +299,7 @@ describe('ChatPage', () => {
       await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/t/2'))
     })
 
-    it('shows a thought Iris links by number while the pointer rests on it, and opens it', async () => {
+    it('shows a thought Iris links by number while the pointer rests on it, with nothing to click but the link', async () => {
       rhizome.state.chats['spk-alice'] = { revision: 1, messages: [{ role: 'user', content: 'Why?' }, { role: 'assistant', content: 'Because of #2.' }] }
       const { router, wrapper } = await mountChat()
       const link = wrapper.find('.chat-page__markdown a[data-route]')
@@ -310,9 +310,14 @@ describe('ChatPage', () => {
       const peek = () => wrapper.find('[data-test="thought-peek"]')
       // A pointer's shows under the link.
       expect(peek().element.style.top).toBe('426px')
-      expect(peek().find('[data-test="reference"]').attributes('aria-expanded')).toBe('true')
       await vi.waitFor(() => expect(peek().find('[data-test="reference-meta"]').exists()).toBe(true))
-      expect(peek().find('[data-test="chat-reference-remove"]').exists()).toBe(false)
+      // Only shown: no button, nothing that folds it, no Open; the link opens the thought.
+      const shown = peek().find('[data-test="reference"]')
+      expect(shown.attributes('role')).toBeUndefined()
+      expect(shown.attributes('aria-expanded')).toBeUndefined()
+      expect(peek().findAll('button')).toHaveLength(0)
+      await shown.trigger('click')
+      expect(peek().find('[data-test="reference-meta"]').exists()).toBe(true)
       // Crossing onto it keeps it.
       vi.useFakeTimers({ shouldAdvanceTime: true })
       await link.trigger('mouseout')
@@ -323,8 +328,7 @@ describe('ChatPage', () => {
       await vi.advanceTimersByTimeAsync(LEAVE_MS + 50)
       vi.useRealTimers()
       expect(peek().exists()).toBe(false)
-      await link.trigger('mouseover')
-      await peek().find('[data-test="reference-open"]').trigger('click')
+      await link.trigger('click')
       await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/t/2'))
     })
 
@@ -542,6 +546,44 @@ describe('ChatPage', () => {
     expect(after(findAll(wrapper, 'message-assistant').at(-1), find(wrapper, 'proposals'))).toBe(true)
   })
 
+  it('keeps a reader further up in place when the answer ends, and follows one at the bottom', async () => {
+    rhizome.state.chatAnswer = null
+    rhizome.state.features = ['response_stream', 'stake_confirmation']
+    const sockets = []
+    vi.stubGlobal('WebSocket', class {
+      constructor () { sockets.push(this) }
+      emit (event) { this.onmessage?.({ data: JSON.stringify(event) }) }
+      close () {}
+    })
+    const scrolled = vi.fn()
+    vi.stubGlobal('scrollTo', scrolled)
+    const tall = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(5000)
+    try {
+      const { wrapper } = await mountChat()
+      const ask = async (text) => {
+        await wrapper.find('textarea').setValue(text)
+        await find(wrapper, 'composer').trigger('submit')
+        await vi.waitFor(() => expect(sockets.length).toBeGreaterThan(0))
+      }
+      // Sending follows the question down, wherever the reader was.
+      window.scrollY = 0
+      await ask('Stake that.')
+      await vi.waitFor(() => expect(scrolled).toHaveBeenCalled())
+      sockets.at(-1).emit({ type: 'content_delta', delta: 'A long answer' })
+      await flushPromises()
+      // Reading further up as it ends: the place is kept, also as the proposal arrives.
+      scrolled.mockClear()
+      sockets.at(-1).emit({ type: 'stake_proposed', proposal: { id: 'p1', author: 'agent', thought: 'A thought.', type: 'statement', verity: 0.6, valence: 0 } })
+      sockets.at(-1).emit({ type: 'completed', result: { response: 'A long answer.' } })
+      await vi.waitFor(() => expect(find(wrapper, 'running').exists()).toBe(false))
+      await flushPromises()
+      expect(scrolled).not.toHaveBeenCalled()
+    } finally {
+      tall.mockRestore()
+      window.scrollY = 0
+    }
+  })
+
   it('has no thinking first where the node cannot think', async () => {
     const { wrapper } = await mountChat()
     await flushPromises()
@@ -652,6 +694,33 @@ describe('ChatPage stake proposals', () => {
     expect(rhizome.state.entries).toHaveLength(before + 1)
   })
 
+  it('stakes them all at once, a reply after its parent, each with its edits', async () => {
+    rhizome.state.proposals.push(
+      proposal({ id: 'p2', thought: 'So the town should prepare.', reply_to: 'proposal:p1' }),
+      proposal(),
+      proposal({ id: 'p3', thought: 'The levee may hold.' })
+    )
+    const before = rhizome.state.entries.length
+    const { wrapper } = await mountChat()
+    const cards = () => findAll(wrapper, 'proposal')
+    // An edit made on one goes with it.
+    const third = cards().find((c) => c.text().includes('The levee may hold.'))
+    await third.find('[data-test="proposal-edit"]').trigger('click')
+    await third.find('[data-test="proposal-input"]').setValue('The levee will hold.')
+    await find(wrapper, 'proposals-stake-all').trigger('click')
+    await vi.waitFor(() => expect(find(wrapper, 'proposals').exists()).toBe(false))
+    const staked = rhizome.state.entries.slice(before)
+    expect(staked.map((e) => e.thought)).toEqual(['The river will crest on Friday.', 'So the town should prepare.', 'The levee will hold.'])
+    expect(staked[1].reply_to).toBe(staked[0].id)
+  })
+
+  it('offers Stake all only when more than one waits', async () => {
+    rhizome.state.proposals.push(proposal())
+    const { wrapper } = await mountChat()
+    expect(find(wrapper, 'proposals').exists()).toBe(true)
+    expect(find(wrapper, 'proposals-stake-all').exists()).toBe(false)
+  })
+
   it('stakes the edited text, type, domain and tier', async () => {
     rhizome.state.proposals.push(proposal())
     const { wrapper } = await mountChat()
@@ -700,6 +769,33 @@ describe('ChatPage stake proposals', () => {
     await cards()[0].find('[data-test="proposal-stake"]').trigger('click')
     await flushPromises()
     expect(rhizome.state.entries.at(-1)).toMatchObject({ thought: 'So the town should prepare.', reply_to: parent.id })
+  })
+
+  it("starts a reply at the tier of the thought it replies to, and stakes it so", async () => {
+    const parent = rhizome.state.entries[0]
+    parent.tier = 'private'
+    rhizome.state.proposals.push(proposal({ reply_to: parent.id, tier: 'local' }))
+    const { wrapper } = await mountChat()
+    await vi.waitFor(() => expect(find(wrapper, 'proposal-heading').text()).toContain('Private'))
+    await find(wrapper, 'proposal-stake').trigger('click')
+    await flushPromises()
+    expect(rhizome.state.entries.at(-1)).toMatchObject({ reply_to: parent.id, tier: 'private' })
+  })
+
+  it('keeps edits to a proposal across a refresh, until it is staked', async () => {
+    rhizome.state.proposals.push(proposal())
+    const first = await mountChat()
+    await find(first.wrapper, 'proposal-edit').trigger('click')
+    await find(first.wrapper, 'proposal-input').setValue('The river may crest on Saturday.')
+    first.wrapper.unmount()
+    const { useChatStore } = await import('src/stores/chat.js')
+    useChatStore().reset()
+    const { wrapper } = await mountChat()
+    await vi.waitFor(() => expect(find(wrapper, 'proposal-input').exists()).toBe(true))
+    expect(find(wrapper, 'proposal-input').element.value).toBe('The river may crest on Saturday.')
+    await find(wrapper, 'proposal-stake').trigger('click')
+    await vi.waitFor(() => expect(rhizome.state.entries.at(-1)).toMatchObject({ thought: 'The river may crest on Saturday.' }))
+    expect(Object.keys(localStorage).filter((k) => k.startsWith('fourthought-proposal-edits:'))).toEqual([])
   })
 
   it('eases a proposal to its new height as its editor opens and closes', async () => {

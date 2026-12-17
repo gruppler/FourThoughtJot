@@ -4,6 +4,7 @@ import { useRhizome } from 'src/services/rhizome/index.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { useSettingsStore } from 'src/stores/settings.js'
 import { splitReferences, withReferences } from 'src/utils/chat-references.js'
+import { keepEdits, keepOnly } from 'src/utils/proposal-edits.js'
 
 // "Integrate [this thread](…)": a request the node prepares, never sent as plain text.
 const THREAD_REQUEST = /^Integrate \[this thread\]\(\/fourthought\?thought=([^)&\s]+)(?:&node=([^)\s]+))?\)\.$/
@@ -187,7 +188,11 @@ export const useChatStore = defineStore('chat', () => {
     if (!confirmsStakes.value) return
     try {
       const data = await useRhizome().chatProposals()
-      if (started === epoch) proposals.value = Array.isArray(data?.proposals) ? data.proposals : []
+      if (started === epoch) {
+        proposals.value = Array.isArray(data?.proposals) ? data.proposals : []
+        // Edits kept for proposals no longer waiting (staked or discarded elsewhere) go.
+        keepOnly(proposals.value.map((p) => p.id))
+      }
     } catch (err) {
       if (started === epoch && err?.kind === 'auth') useSessionStore().expire()
     }
@@ -246,6 +251,7 @@ export const useChatStore = defineStore('chat', () => {
       const data = await act()
       if (started !== epoch) return null
       proposals.value = proposals.value.filter((p) => p.id !== id)
+      keepEdits(id, null, false)
       // Proposals linked to it were rewritten on the node (to the stake, or unlinked).
       if (proposals.value.some((p) => linksTo(p, id))) loadProposals()
       return data
@@ -265,6 +271,40 @@ export const useChatStore = defineStore('chat', () => {
         const { [id]: _done, ...rest } = deciding.value
         deciding.value = rest
       }
+    }
+  }
+
+  // How each shown proposal stakes itself, with the edits made to it there (StakeProposal registers it).
+  const stakers = new Map()
+  /** Registers how proposal `id` stakes itself; returns the call that removes it. */
+  function registerStaker (id, fn) {
+    stakers.set(id, fn)
+    return () => { if (stakers.get(id) === fn) stakers.delete(id) }
+  }
+  const stakingAll = ref(false)
+  /**
+   * Stakes every waiting proposal, each as shown (with its edits), a reply after the
+   * proposal it replies to. One the node refuses keeps its error and stays; the rest go on.
+   */
+  async function stakeAll () {
+    if (stakingAll.value) return
+    stakingAll.value = true
+    const started = epoch
+    const tried = new Set()
+    try {
+      for (;;) {
+        const waiting = new Set(proposals.value.map((p) => p.id))
+        const next = proposalTree.value.map(({ proposal }) => proposal)
+          .find((p) => !tried.has(p.id) && !waiting.has(linkedProposal(p.reply_to)))
+        if (!next || started !== epoch) break
+        tried.add(next.id)
+        const staker = stakers.get(next.id)
+        const entry = staker ? await staker() : await stakeProposal(next.id)
+        // Its replies now name the stake: read them as rewritten before staking them.
+        if (entry && proposals.value.some((p) => linksTo(p, next.id))) await loadProposals()
+      }
+    } finally {
+      if (started === epoch) stakingAll.value = false
     }
   }
 
@@ -652,6 +692,7 @@ export const useChatStore = defineStore('chat', () => {
     confirmsStakes.value = null
     deciding.value = {}
     proposalErrors.value = {}
+    stakingAll.value = false
     runId = null
     try { socket?.close() } catch {}
     socket = null
@@ -669,7 +710,7 @@ export const useChatStore = defineStore('chat', () => {
 
   return {
     messages, revision, loaded, loading, running, steps, streaming, thinking, thinks, keepsChats, error, attached, attach, detach,
-    proposals, proposalTree, confirmsStakes, deciding, proposalErrors,
+    proposals, proposalTree, confirmsStakes, registerStaker, stakeAll, stakingAll, deciding, proposalErrors,
     load, send, discuss, retry, stop, clear, reset, loadProposals, stakeProposal, discardProposal,
     removed, regenerate, showVersion, edit, remove, undoRemove
   }

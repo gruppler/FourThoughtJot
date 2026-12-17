@@ -254,8 +254,7 @@
             :id="peeking.peek.value.id"
             :key="peeking.peek.value.route"
             :peer-id="peeking.peek.value.peer"
-            unfolded
-            @open="openRoute(peeking.peek.value.route)"
+            passive
           />
         </div>
 
@@ -297,7 +296,20 @@
 
         <!-- Below the answer being written, as below the finished one: what it proposed. -->
         <div v-if="chat.proposals.length" data-test="proposals" class="chat-page__proposals column q-gutter-y-sm">
-          <div class="text-caption text-grey">{{ t("proposalsWaiting", { name: irisName, count: chat.proposals.length }, chat.proposals.length) }}</div>
+          <div class="row items-center no-wrap q-gutter-x-sm">
+            <div class="col text-caption text-grey">{{ t("proposalsWaiting", { name: irisName, count: chat.proposals.length }, chat.proposals.length) }}</div>
+            <q-btn
+              v-if="chat.proposals.length > 1"
+              data-test="proposals-stake-all"
+              class="jot-action"
+              unelevated
+              dense
+              no-caps
+              :label="t('Stake all')"
+              :loading="chat.stakingAll"
+              @click="chat.stakeAll()"
+            />
+          </div>
           <stake-proposal
             v-for="{ proposal, depth } in chat.proposalTree"
             :key="proposal.id"
@@ -833,7 +845,13 @@ export default defineComponent({
     watch(
       // A string, which changes only when one of them does (a new array would every time).
       () => [chat.messages.length, chat.steps.length, chat.running, Boolean(chat.error), chat.proposals.length].join(),
-      () => placed && scrollDown(),
+      // Measured before the change renders: a reader at the bottom follows it, and so does
+      // one who has just sent a message; one reading further up keeps their place, also
+      // when the answer they are reading ends and what it proposed comes in below.
+      (now, before) => {
+        const sent = Number(now.split(",")[0]) > Number(before?.split(",")[0]) && chat.messages.at(-1)?.role === "user";
+        if (placed && (sent || nearBottom(80))) scrollDown();
+      },
     );
     // The answer as it is written: followed only by a reader already at the
     // bottom, so one reading further up keeps their place.
