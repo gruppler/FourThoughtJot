@@ -64,12 +64,13 @@ describe('ThoughtCard', () => {
     expect(find(wrapper, 'remote').exists()).toBe(false)
   })
 
-  it('falls back to the local name, then a shortened speaker id', () => {
+  it('falls back to the local name, then a shortened speaker id', async () => {
     expect(find(mountCard({ username: undefined, local_username: 'Far Friend' }), 'speaker').text()).toBe('Far Friend')
     expect(find(mountCard({ username: undefined, speaker_id: 'spk-short' }), 'speaker').text()).toBe('spk-short')
     const long = mountCard({ username: '', speaker_id: 'speaker-0123456789abcdef' })
     expect(find(long, 'speaker').text()).toBe('speaker-01…')
-    expect(find(long, 'speaker').attributes('title')).toBe('Show thoughts by speaker-01… · speaker-0123456789abcdef')
+    expect(find(long, 'speaker').attributes('title')).toBeUndefined()
+    expect(await tooltip(find(long, 'speaker'))).toBe('Show thoughts by speaker-01… · speaker-0123456789abcdef')
     expect(find(mountCard({ username: undefined, speaker_id: undefined }), 'speaker').text()).toBe('')
   })
 
@@ -544,7 +545,8 @@ describe('ThoughtCard speaker mentions', () => {
     expect(found[1].element.tagName).toBe('A')
     expect(found[1].attributes('href')).toContain('peer=peer-1')
     expect(found[1].attributes('href')).toContain('speaker=src-carol')
-    expect(found[1].attributes('title')).toBe('Show thoughts by Carol')
+    expect(found[0].attributes('title')).toBeUndefined()
+    expect(await tooltip(found[1])).toBe('Show thoughts by Carol')
     expect(find(wrapper, 'thought').text()).toBe('Ask @Bob and @Carol, not @Dan.')
   })
 })

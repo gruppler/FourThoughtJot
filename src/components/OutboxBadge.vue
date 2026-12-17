@@ -8,10 +8,11 @@
     :text-color="failed ? 'white' : 'primary-solid'"
     :label="String(total)"
     :aria-label="`${t('Outbox')}: ${total}`"
-    :title="t('Outbox')"
     role="link"
     @click="router.push('/settings')"
-  />
+  >
+    <q-tooltip>{{ t("Outbox") }}</q-tooltip>
+  </q-badge>
 </template>
 
 <script>

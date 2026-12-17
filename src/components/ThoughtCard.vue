@@ -29,14 +29,12 @@
           data-test="speaker"
           class="thought-card__speaker thought-card__speaker--link text-weight-medium ellipsis"
           :to="speakerLink"
-          :title="speakerTip"
           @click.stop
           @keydown.enter.stop
           @keydown.space.stop
-        >{{ speaker }}</router-link>
-        <span v-else data-test="speaker" class="thought-card__speaker text-weight-medium ellipsis" :title="entry.speaker_id">{{
-          speaker
-        }}</span>
+        >{{ speaker }}<q-tooltip>{{ speakerTip }}</q-tooltip></router-link>
+        <span v-else data-test="speaker" class="thought-card__speaker text-weight-medium ellipsis">{{ speaker
+          }}<q-tooltip v-if="entry.speaker_id">{{ entry.speaker_id }}</q-tooltip></span>
         <span v-if="entry.domain" data-test="domain" class="thought-card__muted no-wrap" :aria-label="domainTip">
           · {{ label(entry.domain) }}
           <q-tooltip>{{ domainTip }}</q-tooltip>
@@ -87,11 +85,10 @@
             data-test="mention"
             class="thought-card__mention thought-card__mention--link"
             :to="mentionLink(part.mention)"
-            :title="t('speakerFilterTip', { name: part.mention.name })"
             @click.stop
             @keydown.enter.stop
             @keydown.space.stop
-            >{{ mentionLabel(part.mention) }}</router-link
+            >{{ mentionLabel(part.mention) }}<q-tooltip>{{ t('speakerFilterTip', { name: part.mention.name }) }}</q-tooltip></router-link
           ><span
             v-else-if="part.mention"
             data-test="mention"
