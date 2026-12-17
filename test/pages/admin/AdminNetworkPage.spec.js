@@ -69,4 +69,32 @@ describe('AdminNetworkPage', () => {
     await vi.waitFor(() => expect(rhizome.state.peers).toEqual([]))
     await vi.waitFor(() => expect(find(wrapper, 'admin-peers-empty').exists()).toBe(true))
   })
+
+  it('asks a node to connect, and lists it as waiting', async () => {
+    const { wrapper } = await mountAdmin()
+    await find(wrapper, 'admin-connect-address').setValue('https://oak.test:4445')
+    await find(wrapper, 'admin-connect').trigger('click')
+    await vi.waitFor(() => expect(findAll(wrapper, 'admin-outgoing')).toHaveLength(1))
+    expect(rhizome.state.pairOutgoing.map((r) => r.address)).toEqual(['https://oak.test:4445'])
+    const waiting = findAll(wrapper, 'admin-outgoing')[0].text()
+    expect(waiting).toContain('Oak')
+    expect(waiting).toContain('https://oak.test:4445')
+    expect(find(wrapper, 'admin-status').text()).toMatch(/Request sent to Oak\. Fingerprint [0-9a-f]{16}/)
+    expect(find(wrapper, 'admin-connect-address').element.value).toBe('')
+  })
+
+  it('says why a node could not be asked', async () => {
+    const { wrapper } = await mountAdmin()
+    await find(wrapper, 'admin-connect-address').setValue('bad.test')
+    await find(wrapper, 'admin-connect').trigger('click')
+    await vi.waitFor(() => expect(find(wrapper, 'admin-status').text()).toContain('could not reach that node'))
+    expect(findAll(wrapper, 'admin-outgoing')).toHaveLength(0)
+    expect(find(wrapper, 'admin-connect-address').element.value).toBe('bad.test')
+  })
+
+  it("opens a connected node's thoughts in the feed", async () => {
+    const { wrapper } = await mountAdmin()
+    const link = findAll(wrapper, 'admin-peer')[0].find('[data-test="admin-peer-thoughts"]')
+    expect(link.attributes('href')).toBe('/?peer=peer-1')
+  })
 })

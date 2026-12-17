@@ -88,6 +88,8 @@ export function createClient ({ transport, getCsrf, getEpoch = () => 0, refreshC
     // Administrators only.
     nodeSettings: () => get('/api/rhizome/v1/settings'),
     saveNodeSettings: (changes) => post('/api/rhizome/v1/settings', changes),
+    // Asks the node at `address` to connect: 202 `{ request, status: 'pending', fingerprint }`, or 400 `{ error }` when it cannot be reached.
+    connectPeer: (address) => post('/api/rhizome/v1/peers', { address }),
     pairRequests: () => get('/api/rhizome/v1/pair/requests'),
     exchanges: () => get('/api/fourthought/exchanges'),
     updateStatus: () => get('/api/admin/update/status'),

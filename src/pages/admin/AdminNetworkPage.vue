@@ -24,6 +24,48 @@
       </q-card-section>
     </q-card>
 
+    <q-card flat bordered data-test="admin-connect-card">
+      <q-card-section class="jot-stack">
+        <div class="text-subtitle1">{{ t("Connect to a node") }}</div>
+        <q-input
+          v-model="address"
+          data-test="admin-connect-address"
+          dense
+          outlined
+          type="url"
+          :label="t('Node address')"
+          :hint="t('Ask its administrator for the address, e.g. https://example.org:4445')"
+          :disable="busy === 'connect'"
+          @keyup.enter="connect"
+        />
+        <div class="row justify-end">
+          <q-btn
+            data-test="admin-connect"
+            unelevated
+            no-caps
+            color="primary"
+            text-color="on-primary"
+            :label="t('Connect')"
+            :disable="!address.trim()"
+            :loading="busy === 'connect'"
+            @click="connect"
+          />
+        </div>
+        <template v-if="outgoing?.length">
+          <div class="text-subtitle2">{{ t("Waiting for them") }}</div>
+          <q-list separator>
+            <q-item v-for="sent in outgoing" :key="sent.node_id" data-test="admin-outgoing">
+              <q-item-section>
+                <q-item-label class="text-weight-medium">{{ sent.name || t("Rhizome node") }}</q-item-label>
+                <q-item-label caption class="jot-selectable">{{ sent.address }}</q-item-label>
+                <q-item-label caption>{{ t("Fingerprint") }} {{ sent.fingerprint }}</q-item-label>
+              </q-item-section>
+            </q-item>
+          </q-list>
+        </template>
+      </q-card-section>
+    </q-card>
+
     <q-card flat bordered data-test="admin-requests">
       <q-card-section class="jot-stack">
         <div class="text-subtitle1">{{ t("Connection requests") }}</div>
@@ -85,14 +127,23 @@
               <q-item-label caption class="jot-selectable">{{ peer.address }}</q-item-label>
             </q-item-section>
             <q-item-section side>
-              <q-btn
-                data-test="admin-peer-disconnect"
-                flat
-                no-caps
-                color="negative"
-                :label="t('Disconnect')"
-                @click="disconnecting = peer"
-              />
+              <div class="row no-wrap admin-page__actions">
+                <q-btn
+                  data-test="admin-peer-thoughts"
+                  flat
+                  no-caps
+                  :label="t('Show its thoughts')"
+                  :to="{ path: '/', query: { peer: peer.node_id } }"
+                />
+                <q-btn
+                  data-test="admin-peer-disconnect"
+                  flat
+                  no-caps
+                  color="negative"
+                  :label="t('Disconnect')"
+                  @click="disconnecting = peer"
+                />
+              </div>
             </q-item-section>
           </q-item>
         </q-list>
@@ -138,7 +189,8 @@ export const REFRESH_MS = 5000;
 
 /**
  * This node among others, for administrators: whether it shares with
- * approved peers; the nodes asking to connect (Approve or Reject;
+ * approved peers; connecting to a node by its address (and the requests
+ * still waiting on it); the nodes asking to connect (Approve or Reject;
  * `?request=` marks one, as a notification links it); and the connected
  * nodes (Disconnect, after asking). It reads again every `REFRESH_MS` while
  * the page is visible.
@@ -155,6 +207,8 @@ export default defineComponent({
     const settings = ref(null);
     const requests = ref(null);
     const peers = ref(null);
+    const outgoing = ref(null);
+    const address = ref("");
     const failed = ref("");
     const disconnecting = ref(null);
 
@@ -168,6 +222,7 @@ export default defineComponent({
         ]);
         settings.value = nodeSettings;
         requests.value = pairing.incoming ?? [];
+        outgoing.value = pairing.outgoing ?? [];
         peers.value = connected.peers ?? [];
         failed.value = "";
       } catch (err) {
@@ -195,6 +250,18 @@ export default defineComponent({
       await load();
     }
 
+    // The address stays when the node cannot be asked, so it can be fixed.
+    async function connect() {
+      const wanted = address.value.trim();
+      if (!wanted || busy.value) return;
+      const sent = await run("connect", () => useRhizome().connectPeer(wanted), { failed: t("Could not ask that node to connect") });
+      if (sent) {
+        say(t("Request sent to {name}. Fingerprint {fingerprint}", { name: sent.request?.name || wanted, fingerprint: sent.fingerprint }));
+        address.value = "";
+        await load();
+      }
+    }
+
     async function disconnect() {
       const peer = disconnecting.value;
       await run("disconnect", async () => {
@@ -214,7 +281,7 @@ export default defineComponent({
     });
     onBeforeUnmount(() => clearInterval(timer));
 
-    return { t, route, settings, requests, peers, failed, status, busy, deciding, disconnecting, save, decide, disconnect };
+    return { t, route, settings, requests, peers, outgoing, address, failed, status, busy, deciding, disconnecting, save, decide, connect, disconnect };
   },
 });
 </script>

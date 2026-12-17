@@ -98,6 +98,8 @@ function createState () {
     warmChecks: 2,
     /** Nodes asking to connect: `{ node_id, name, address, fingerprint }`. */
     pairRequests: [],
+    /** Requests this node sent, as `pairRequests().outgoing` lists them. */
+    pairOutgoing: [],
     /** Decisions on them, in order: `{ node_id, approved }`. */
     pairDecisions: [],
     /** `/api/fourthought/exchanges` for administrators. */
@@ -854,7 +856,7 @@ const defaults = {
 
   'GET /api/rhizome/v1/pair/requests': () => {
     if (currentAccount()?.authority !== 'admin') return error(403, 'administrator access required')
-    return HttpResponse.json({ incoming: rhizome.state.pairRequests, outgoing: [] })
+    return HttpResponse.json({ incoming: rhizome.state.pairRequests, outgoing: rhizome.state.pairOutgoing })
   },
 
   'GET /api/fourthought/exchanges': () => {
@@ -879,6 +881,27 @@ const defaults = {
     rhizome.state.updateApplied.push(await body(request))
     const { status, body: answer } = rhizome.state.updateApply
     return HttpResponse.json(answer, { status })
+  },
+
+  // As Rhizome does: the node's id is `rhizome:` and a hex key, its fingerprint the key's first 16.
+  'POST /api/rhizome/v1/peers': async ({ request }) => {
+    if (currentAccount()?.authority !== 'admin') return error(403, 'administrator access required')
+    if (!csrfOk(request)) return error(403, 'invalid CSRF token')
+    const { address } = await body(request)
+    if (!address || address === 'bad.test') return error(400, 'could not reach that node')
+    const key = [...address].reduce((hex, ch) => hex + ch.charCodeAt(0).toString(16), '').padEnd(32, '0').slice(0, 32)
+    const host = (address.match(/^(?:https?:\/\/)?([^.:/]+)/) ?? [])[1] ?? 'node'
+    const pending = {
+      node_id: `rhizome:${key}`,
+      direction: 'outgoing',
+      address,
+      name: host.charAt(0).toUpperCase() + host.slice(1),
+      fingerprint: key.slice(0, 16),
+      requested_at: Date.now() / 1000,
+      challenge: 'challenge-' + key.slice(0, 8)
+    }
+    rhizome.state.pairOutgoing = [...rhizome.state.pairOutgoing.filter((r) => r.node_id !== pending.node_id), pending]
+    return HttpResponse.json({ request: pending, status: 'pending', fingerprint: pending.fingerprint }, { status: 202 })
   },
 
   'POST /api/rhizome/v1/pair/requests/:node_id/:decision': ({ request, params }) => {
