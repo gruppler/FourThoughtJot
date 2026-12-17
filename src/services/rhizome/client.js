@@ -89,6 +89,8 @@ export function createClient ({ transport, getCsrf, getEpoch = () => 0, refreshC
     nodeSettings: () => get('/api/rhizome/v1/settings'),
     saveNodeSettings: (changes) => post('/api/rhizome/v1/settings', changes),
     pairRequests: () => get('/api/rhizome/v1/pair/requests'),
+    exchanges: () => get('/api/fourthought/exchanges'),
+    updateStatus: () => get('/api/admin/update/status'),
     decidePairRequest: (node_id, approve) =>
       post(`/api/rhizome/v1/pair/requests/${encodeURIComponent(node_id)}/${approve ? 'approve' : 'reject'}`, {}),
     disconnectPeer: (node_id) => del(`/api/rhizome/v1/peers/${encodeURIComponent(node_id)}`),

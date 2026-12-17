@@ -12,6 +12,7 @@ import { forgetThreadPlaces } from 'src/composables/thread-scroll.js'
 import { forgetPlaces } from 'src/utils/places.js'
 import { useMentionableStore } from 'src/stores/mentionable.js'
 import { useNotificationSettingsStore } from 'src/stores/notification-settings.js'
+import { useAdminStore } from 'src/stores/admin.js'
 import { useFeedReferencesStore } from 'src/stores/feed-references.js'
 
 /**
@@ -41,6 +42,7 @@ export function resetOnSessionChange () {
   const capabilities = useCapabilitiesStore()
   const reset = () => {
     capabilities.reset()
+    useAdminStore().reset()
     groups.reset()
     chat.reset()
     notifications.reset()

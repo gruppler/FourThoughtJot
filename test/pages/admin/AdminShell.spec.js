@@ -6,6 +6,7 @@ import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-v
 import { Screen } from 'quasar'
 import { rhizome } from '../../msw/handlers.js'
 import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../../helpers/app.js'
+import { useNotificationsStore } from 'stores/notifications'
 import { useSessionStore } from 'src/stores/session.js'
 import routes from 'src/router/routes.js'
 import { ADMIN_PAGES } from 'src/pages/admin/pages.js'
@@ -75,5 +76,36 @@ describe('AdminShell', () => {
     }
     await mountShell('/admin/network?notification=n-1&request=rhizome:willow')
     await vi.waitFor(() => expect(rhizome.state.feedback['spk-operator'].incoming[0].status).toBe('read'))
+  })
+
+  it('shows what waits beside each page', async () => {
+    rhizome.state.pairRequests = [{ node_id: 'a', name: 'A' }, { node_id: 'b', name: 'B' }]
+    rhizome.state.exchanges.exchanges = [{ id: 'c', status: 'held', approved: false, action: 'claim' }]
+    rhizome.state.updateStatus.update_available = true
+    const { wrapper } = await mountShell('/admin/node')
+    const item = (label) => find(wrapper, 'admin-nav').findAll('.q-item').find((i) => i.text().includes(label))
+    await vi.waitFor(() => expect(item('Network').find('.q-badge').text()).toBe('2'))
+    expect(item('Approvals').find('.q-badge').text()).toBe('1')
+    expect(item('Node').find('.q-badge').exists()).toBe(true)
+    expect(item('Node').find('.q-badge').text()).toBe('')
+    expect(item('People').find('.q-badge').exists()).toBe(false)
+  })
+
+  it('shows the same on a phone, and nothing at zero', async () => {
+    rhizome.state.pairRequests = [{ node_id: 'a', name: 'A' }]
+    const { wrapper } = await mountShell('/admin', { wide: false })
+    const item = (label) => find(wrapper, 'admin-list').findAll('.q-item').find((i) => i.text().includes(label))
+    await vi.waitFor(() => expect(item('Network').find('.q-badge').text()).toBe('1'))
+    expect(item('Approvals').find('.q-badge').exists()).toBe(false)
+    expect(item('Node').find('.q-badge').exists()).toBe(false)
+  })
+
+  it('reads the counts again when an admin notification arrives', async () => {
+    const { wrapper } = await mountShell('/admin/node')
+    const item = () => find(wrapper, 'admin-nav').findAll('.q-item').find((i) => i.text().includes('Network'))
+    expect(item().find('.q-badge').exists()).toBe(false)
+    rhizome.state.pairRequests = [{ node_id: 'a', name: 'A' }]
+    useNotificationsStore().incoming = [{ id: 'n-9', direction: 'in', status: 'unread', event: 'connection', created_at: 1 }]
+    await vi.waitFor(() => expect(item().find('.q-badge').text()).toBe('1'))
   })
 })

@@ -17,7 +17,9 @@
               <q-icon :name="page.icon" />
             </q-item-section>
             <q-item-section>{{ page.label }}</q-item-section>
-            <!-- A page's badge, counting what waits there for the administrator, goes here. -->
+            <q-item-section v-if="page.badge !== null" side>
+              <q-badge :data-test="`admin-badge-${page.name}`" color="primary" :rounded="page.badge === ''" :label="page.badge" :aria-label="page.badgeLabel" />
+            </q-item-section>
           </q-item>
         </q-list>
       </nav>
@@ -32,7 +34,9 @@
                 <q-icon :name="page.icon" />
               </q-item-section>
               <q-item-section>{{ page.label }}</q-item-section>
-              <!-- A page's badge, counting what waits there for the administrator, goes here. -->
+              <q-item-section v-if="page.badge !== null" side>
+                <q-badge :data-test="`admin-badge-${page.name}`" color="primary" :rounded="page.badge === ''" :label="page.badge" :aria-label="page.badgeLabel" />
+              </q-item-section>
               <q-item-section side>
                 <q-icon :name="icons.keyboard_arrow_right" />
               </q-item-section>
@@ -62,6 +66,8 @@ import { useRoute, useRouter } from "vue-router";
 import ICONS from "src/icons.js";
 import { useIrisName } from "src/composables/iris-name.js";
 import { useNotificationsStore } from "stores/notifications";
+import { useAdminStore } from "stores/admin";
+import { ADMIN_EVENTS } from "src/utils/notification.js";
 import { ADMIN_PAGES } from "./pages.js";
 
 /**
@@ -80,6 +86,20 @@ export default defineComponent({
     const router = useRouter();
     const notifications = useNotificationsStore();
     const irisName = useIrisName();
+    const admin = useAdminStore();
+
+    // What waits on a page: a number, or on Node, a dot ('') for a ready update.
+    // `badge` is null when nothing does.
+    const badgeOf = (name) => {
+      if (name === "network" && admin.requests) {
+        return { badge: String(admin.requests), badgeLabel: t("{count} requests waiting", { count: admin.requests }) };
+      }
+      if (name === "approvals" && admin.approvals) {
+        return { badge: String(admin.approvals), badgeLabel: t("{count} approvals waiting", { count: admin.approvals }) };
+      }
+      if (name === "node" && admin.updateReady) return { badge: "", badgeLabel: t("An update is ready") };
+      return { badge: null, badgeLabel: undefined };
+    };
 
     const wide = computed(() => $q.screen.gt.xs);
     const pages = computed(() => ADMIN_PAGES.map(({ name, label, icon }) => ({
@@ -89,6 +109,7 @@ export default defineComponent({
       // Iris goes by the name this node gives it.
       label: name === "iris" ? irisName.value : t(label),
       current: route.name === `admin-${name}`,
+      ...badgeOf(name),
     })));
     const current = computed(() => pages.value.find((page) => page.current) ?? null);
 
@@ -96,6 +117,11 @@ export default defineComponent({
     watch([() => route.name, wide], ([name, isWide]) => {
       if (isWide && name === "admin") router.replace({ path: "/admin/node", query: route.query });
     }, { immediate: true });
+
+    // The counts are read when the shell opens, and again when an
+    // administrator's notification arrives, since that is what changes them.
+    admin.refresh();
+    watch(() => notifications.incoming.filter((item) => ADMIN_EVENTS.has(item.event)).length, () => admin.refresh());
 
     watch(() => route.query.notification, (marked) => {
       if (!marked) return;

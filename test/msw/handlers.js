@@ -100,6 +100,10 @@ function createState () {
     pairRequests: [],
     /** Decisions on them, in order: `{ node_id, approved }`. */
     pairDecisions: [],
+    /** `/api/fourthought/exchanges` for administrators. */
+    exchanges: { admin: true, exchanges: [], source_requests: [], reference_retention: [] },
+    /** `/api/admin/update/status` for administrators. */
+    updateStatus: { version: '1.0.0', latest: '1.0.0', update_available: false, can_apply: false, blockers: [] },
     /** This node's advertised browser app, served in its manifest when set. */
     appUrl: null,
     irisName: null,
@@ -836,6 +840,16 @@ const defaults = {
   'GET /api/rhizome/v1/pair/requests': () => {
     if (currentAccount()?.authority !== 'admin') return error(403, 'administrator access required')
     return HttpResponse.json({ incoming: rhizome.state.pairRequests, outgoing: [] })
+  },
+
+  'GET /api/fourthought/exchanges': () => {
+    if (currentAccount()?.authority !== 'admin') return error(403, 'administrator access required')
+    return rhizome.state.exchanges ? HttpResponse.json(rhizome.state.exchanges) : error(404, 'Not Found')
+  },
+
+  'GET /api/admin/update/status': () => {
+    if (currentAccount()?.authority !== 'admin') return error(403, 'administrator access required')
+    return rhizome.state.updateStatus ? HttpResponse.json(rhizome.state.updateStatus) : error(404, 'Not Found')
   },
 
   'POST /api/rhizome/v1/pair/requests/:node_id/:decision': ({ request, params }) => {
