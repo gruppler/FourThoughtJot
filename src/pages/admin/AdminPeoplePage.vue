@@ -111,7 +111,7 @@
             no-caps
             :label="item.account.status === 'suspended' ? t('Reactivate') : t('Suspend')"
             :loading="busy === `${item.account.account_id}:status`"
-            @click="setStatus(item, item.account.status === 'suspended' ? 'active' : 'suspended')"
+            @click="item.account.status === 'suspended' ? reactivate(item) : openDialog('suspending', item)"
           />
           <q-btn
             data-test="people-reset"
@@ -128,7 +128,7 @@
             color="negative"
             :icon="icons.delete"
             :label="t('Delete')"
-            @click="deleting = item"
+            @click="openDialog('deleting', item)"
           />
         </div>
       </q-card-section>
@@ -151,7 +151,8 @@
               autocomplete="new-password"
               :type="showNewPassword ? 'text' : 'password'"
               :label="t('New password')"
-              :disable="busy === 'reset'"
+              :hint="t('At least 10 characters.')"
+              :disable="dialogBusy === 'reset'"
             >
               <template #append>
                 <q-btn
@@ -166,6 +167,7 @@
                 </q-btn>
               </template>
             </q-input>
+            <admin-status :status="dialogStatus" />
           </q-card-section>
           <q-card-actions align="right">
             <q-btn v-close-popup flat no-caps :label="t('Cancel')" />
@@ -178,7 +180,7 @@
               text-color="on-primary"
               :label="t('Reset password')"
               :disable="!newPassword"
-              :loading="busy === 'reset'"
+              :loading="dialogBusy === 'reset'"
             />
           </q-card-actions>
         </q-form>
@@ -189,6 +191,7 @@
       <q-card data-test="people-delete-confirm" style="min-width: min(360px, 90vw)">
         <q-card-section class="text-body2">
           {{ t("Delete {name}? Their thoughts stay, no longer tied to a login. This can't be undone.", { name: deleting?.speaker.display_name }) }}
+          <admin-status :status="dialogStatus" class="q-mt-sm" />
         </q-card-section>
         <q-card-actions align="right">
           <q-btn v-close-popup flat no-caps :label="t('Cancel')" />
@@ -198,8 +201,29 @@
             no-caps
             color="negative"
             :label="t('Delete')"
-            :loading="busy === 'delete'"
+            :loading="dialogBusy === 'delete'"
             @click="remove"
+          />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
+
+    <q-dialog :model-value="Boolean(suspending)" @update:model-value="(open) => open || (suspending = null)">
+      <q-card data-test="people-suspend-confirm" style="min-width: min(360px, 90vw)">
+        <q-card-section class="text-body2">
+          {{ t("Suspend {name}? They are signed out everywhere until reactivated.", { name: suspending?.speaker.display_name }) }}
+          <admin-status :status="dialogStatus" class="q-mt-sm" />
+        </q-card-section>
+        <q-card-actions align="right">
+          <q-btn v-close-popup flat no-caps :label="t('Cancel')" />
+          <q-btn
+            data-test="people-suspend-yes"
+            unelevated
+            no-caps
+            color="negative"
+            :label="t('Suspend')"
+            :loading="dialogBusy === 'suspend'"
+            @click="suspend"
           />
         </q-card-actions>
       </q-card>
@@ -242,6 +266,8 @@ export default defineComponent({
   setup() {
     const { t } = useI18n();
     const { status, busy, say, run } = useAdminAction();
+    // A dialog's own outcome, shown inside it: a refusal behind an open dialog would go unseen.
+    const { status: dialogStatus, busy: dialogBusy, run: runInDialog } = useAdminAction();
 
     const accounts = ref(null);
     const failed = ref("");
@@ -253,6 +279,14 @@ export default defineComponent({
     const newPassword = ref("");
     const showNewPassword = ref(false);
     const deleting = ref(null);
+    const suspending = ref(null);
+
+    // Opens the dialog `name` for `item`, without the last dialog's outcome.
+    const dialogs = { resetting, deleting, suspending };
+    function openDialog(name, item) {
+      dialogStatus.value = null;
+      dialogs[name].value = item;
+    }
 
     const isAdmin = (item) => item.authority === "admin";
     const standing = (item) =>
@@ -285,11 +319,12 @@ export default defineComponent({
       await load();
     }
 
-    async function setStatus(item, next) {
-      const ok = await run(`${item.account.account_id}:status`, () => useRhizome().updateSpeaker(item.account.account_id, { status: next }), {
+    // Reactivating takes one click; suspending asks first (`suspend`).
+    async function reactivate(item) {
+      const ok = await run(`${item.account.account_id}:status`, () => useRhizome().updateSpeaker(item.account.account_id, { status: "active" }), {
         failed: t("Could not change the account"),
       });
-      if (ok) say(next === "suspended" ? t("{name} is suspended", { name: item.speaker.display_name }) : t("{name} is active again", { name: item.speaker.display_name }));
+      if (ok) say(t("{name} is active again", { name: item.speaker.display_name }));
       await load();
     }
 
@@ -306,7 +341,7 @@ export default defineComponent({
     function openReset(item) {
       newPassword.value = "";
       showNewPassword.value = false;
-      resetting.value = item;
+      openDialog("resetting", item);
     }
     // The new password is not kept once the dialog closes.
     function closeReset() {
@@ -316,8 +351,8 @@ export default defineComponent({
 
     async function reset() {
       const item = resetting.value;
-      if (!item || !newPassword.value || busy.value) return;
-      const ok = await run("reset", () => useRhizome().resetSpeakerPassword(item.account.account_id, newPassword.value), {
+      if (!item || !newPassword.value || dialogBusy.value) return;
+      const ok = await runInDialog("reset", () => useRhizome().resetSpeakerPassword(item.account.account_id, newPassword.value), {
         failed: t("Could not reset the password"),
       });
       if (!ok) return;
@@ -325,9 +360,24 @@ export default defineComponent({
       say(t("Reset {name}'s password; they are signed out everywhere", { name: item.speaker.display_name }));
     }
 
+    // The dialog stays open with the node's reason when it refuses.
+    async function suspend() {
+      const item = suspending.value;
+      if (!item || dialogBusy.value) return;
+      const ok = await runInDialog("suspend", () => useRhizome().updateSpeaker(item.account.account_id, { status: "suspended" }), {
+        failed: t("Could not change the account"),
+      });
+      if (ok) {
+        suspending.value = null;
+        say(t("{name} is suspended", { name: item.speaker.display_name }));
+      }
+      await load();
+    }
+
     async function remove() {
       const item = deleting.value;
-      const result = await run("delete", () => useRhizome().removeSpeaker(item.account.account_id), { failed: t("Could not delete the speaker") });
+      if (!item || dialogBusy.value) return;
+      const result = await runInDialog("delete", () => useRhizome().removeSpeaker(item.account.account_id), { failed: t("Could not delete the speaker") });
       if (result) {
         deleting.value = null;
         const count = Number(result.released_stakes) || 0;
@@ -356,10 +406,15 @@ export default defineComponent({
       newPassword,
       showNewPassword,
       deleting,
+      suspending,
+      dialogStatus,
+      dialogBusy,
+      openDialog,
+      suspend,
       isAdmin,
       standing,
       add,
-      setStatus,
+      reactivate,
       setAccess,
       openReset,
       closeReset,

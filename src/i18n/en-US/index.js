@@ -205,6 +205,8 @@ export default {
   "Could not reset the password": "Could not reset the password",
   "Reset {name}'s password; they are signed out everywhere": "Reset {name}'s password; they are signed out everywhere",
   "Could not delete the speaker": "Could not delete the speaker",
+  "Suspend {name}? They are signed out everywhere until reactivated.": "Suspend {name}? They are signed out everywhere until reactivated.",
+  "At least 10 characters.": "At least 10 characters.",
   deletedSpeaker: "Deleted {name} | Deleted {name}; {count} thought released | Deleted {name}; {count} thoughts released",
   Iris: "Iris",
   Usage: "Usage",

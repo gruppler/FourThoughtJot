@@ -7,6 +7,7 @@ import { rhizome } from '../../msw/handlers.js'
 import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
 import AdminPeoplePage from 'src/pages/admin/AdminPeoplePage.vue'
+import { formatTimestamp } from 'src/utils/relative-time.js'
 
 installQuasarPlugin()
 beforeEach(() => atNodeOrigin())
@@ -57,12 +58,19 @@ describe('AdminPeoplePage', () => {
     expect(find(wrapper, 'people-add-password').attributes('type')).toBe('text')
   })
 
-  it('suspends and reactivates a speaker', async () => {
+  it('suspends a speaker only once asked, and reactivates them at once', async () => {
     const { wrapper } = await mountAdmin()
     expect(card(wrapper, 'alice').text()).toContain('Active')
     await card(wrapper, 'alice').find('[data-test="people-suspend"]').trigger('click')
+    await vi.waitFor(() => expect(body().find('[data-test="people-suspend-confirm"]').exists()).toBe(true))
+    expect(body().find('[data-test="people-suspend-confirm"]').text())
+      .toContain('Suspend Alice? They are signed out everywhere until reactivated.')
+    await flushPromises()
+    expect(account('alice').account.status).toBe('active')
+    await body().find('[data-test="people-suspend-yes"]').trigger('click')
     await vi.waitFor(() => expect(account('alice').account.status).toBe('suspended'))
     await vi.waitFor(() => expect(card(wrapper, 'alice').text()).toContain('Suspended'))
+    await vi.waitFor(() => expect(body().find('[data-test="people-suspend-confirm"]').exists()).toBe(false))
     const button = card(wrapper, 'alice').find('[data-test="people-suspend"]')
     expect(button.text()).toContain('Reactivate')
     await button.trigger('click')
@@ -97,6 +105,20 @@ describe('AdminPeoplePage', () => {
     await card(wrapper, 'reader').find('[data-test="people-reset"]').trigger('click')
     await vi.waitFor(() => expect(body().find('[data-test="people-reset-password"]').exists()).toBe(true))
     expect(body().find('[data-test="people-reset-password"]').element.value).toBe('')
+  })
+
+  it("shows the node's reason for refusing a reset inside the dialog, and keeps it open", async () => {
+    const { wrapper } = await mountAdmin()
+    await card(wrapper, 'alice').find('[data-test="people-reset"]').trigger('click')
+    await vi.waitFor(() => expect(body().find('[data-test="people-reset-dialog"]').exists()).toBe(true))
+    const dialog = () => body().find('[data-test="people-reset-dialog"]')
+    expect(dialog().text()).toContain('At least 10 characters.')
+    await body().find('[data-test="people-reset-password"]').setValue('short')
+    await body().find('[data-test="people-reset-yes"]').trigger('click')
+    await vi.waitFor(() => expect(dialog().find('[data-test="admin-status"]').exists()).toBe(true))
+    expect(dialog().find('[data-test="admin-status"]').text()).toContain('password must be at least 10 characters')
+    expect(account('alice').password).toBe('correct horse battery')
+    expect(body().find('[data-test="people-reset-password"]').element.value).toBe('short')
   })
 
   it('deletes a speaker only once asked, and says how many thoughts were released', async () => {
@@ -142,7 +164,7 @@ describe('AdminPeoplePage', () => {
 
   it('shows the last login', async () => {
     const { wrapper } = await mountAdmin()
-    expect(card(wrapper, 'alice').text()).toContain('2026')
+    expect(card(wrapper, 'alice').text()).toContain(`Last signed in ${formatTimestamp('2026-12-16T09:30:00+00:00')}`)
     expect(card(wrapper, 'reader').text()).toContain('Never signed in')
   })
 
