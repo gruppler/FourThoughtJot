@@ -104,6 +104,17 @@ export function createClient ({ transport, getCsrf, getEpoch = () => 0, refreshC
     disconnectPeer: (node_id) => del(`/api/rhizome/v1/peers/${encodeURIComponent(node_id)}`),
     peerContext: (node_id) => get(`/api/rhizome/v1/peers/${encodeURIComponent(node_id)}/context`),
     peerSearch: (node_id, query) => get(`/api/rhizome/v1/peers/${encodeURIComponent(node_id)}/search`, query),
+    // The accounts on this node: `{ accounts: [{ account, speaker, authority, access }] }`.
+    adminSpeakers: () => get('/api/admin/speakers'),
+    // `speaker_name` is both the login name and the display name; 201 with the new account.
+    createSpeaker: ({ speaker_name, password, access }) => post('/api/admin/speakers', { speaker_name, password, access }),
+    // `status` 'active' or 'suspended'; `access` names only the grants that change.
+    updateSpeaker: (accountId, changes) => put(`/api/admin/speakers/${encodeURIComponent(accountId)}`, changes),
+    // Ends the account's sessions; the node answers `{ ok }`, never the password.
+    resetSpeakerPassword: (accountId, new_password) =>
+      post(`/api/admin/speakers/${encodeURIComponent(accountId)}/reset-password`, { new_password }),
+    // `{ ok, released_stakes }`; the speaker's thoughts stay.
+    removeSpeaker: (accountId) => del(`/api/admin/speakers/${encodeURIComponent(accountId)}`),
 
     stake: (payload) => post('/api/fourthought/stake', payload),
     vote: ({ id, verity, valence, peer_id }) => post('/api/fourthought/vote', {

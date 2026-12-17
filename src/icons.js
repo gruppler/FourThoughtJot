@@ -24,6 +24,8 @@ export default {
   drag: "mdi-drag-vertical",
   edit: "mdi-pencil",
   password: "mdi-form-textbox-password",
+  show_password: "mdi-eye-outline",
+  hide_password: "mdi-eye-off-outline",
   export: "mdi-download",
   privacy: "mdi-shield-lock-outline",
   timeline: "mdi-calendar-range",

@@ -35,7 +35,7 @@ function createState () {
   const accounts = [
     {
       password: 'correct horse battery',
-      account: { account_id: 'acct-alice', login_name: 'alice', authority: 'member' },
+      account: { account_id: 'acct-alice', login_name: 'alice', authority: 'member', status: 'active', created_at: '2026-11-02T10:00:00+00:00', last_login_at: '2026-12-16T09:30:00+00:00' },
       speaker: { speaker_id: 'spk-alice', display_name: 'Alice' },
       access: { stake: true, use_paid_models: true, use_local_models: true, use_agents: true }
     },
@@ -43,13 +43,13 @@ function createState () {
       // The node's administrator.
       password: 'fictional admin password',
       authority: 'admin',
-      account: { account_id: 'acct-ada', login_name: 'ada' },
+      account: { account_id: 'acct-ada', login_name: 'ada', status: 'active', created_at: '2026-11-01T09:00:00+00:00', last_login_at: '2026-12-17T08:00:00+00:00' },
       speaker: { speaker_id: 'spk-operator', display_name: 'Ada' },
       access: { stake: true, use_paid_models: true, use_local_models: true, use_agents: true }
     },
     {
       password: 'fictional reader password',
-      account: { account_id: 'acct-reader', login_name: 'reader', authority: 'member' },
+      account: { account_id: 'acct-reader', login_name: 'reader', authority: 'member', status: 'active', created_at: '2026-11-03T11:00:00+00:00', last_login_at: null },
       speaker: { speaker_id: 'spk-reader', display_name: 'Reader' },
       access: { stake: false, use_paid_models: false, use_local_models: false }
     }
@@ -109,6 +109,9 @@ function createState () {
     /** What `/api/admin/update/apply` answers: `{ status, body }`; the requests it took are kept in `updateApplied`. */
     updateApply: { status: 202, body: { status: 'restarting', target: 'v1.1.0' } },
     updateApplied: [],
+    /** What `DELETE /api/admin/speakers/<id>` says it released; Rhizome's stores release none today. */
+    releasedStakes: 0,
+    nextAccount: 1,
     /** The address `prepare_share` gives for each scope. */
     shareAddresses: { same_computer: 'https://127.0.0.1:4445', local_network: 'https://192.168.1.2:4445', internet: 'https://home.test:4445' },
     /** This node's advertised browser app, served in its manifest when set. */
@@ -183,6 +186,46 @@ function currentAccount () {
 function privateProcessing (acct) {
   const eligible = Boolean(acct.access.use_paid_models || acct.access.use_subscription_models)
   return { eligible, allow_external: eligible && acct.allowExternal === true }
+}
+
+// Rhizome's grants (rhizome/speaker_accounts.py): `CAPABILITIES` and what a new speaker gets.
+const CAPABILITIES = ['stake', 'use_local_models', 'use_paid_models', 'use_subscription_models', 'use_agents', 'use_web_search']
+const DEFAULT_SPEAKER_GRANTS = { stake: true, use_local_models: false, use_paid_models: false, use_subscription_models: false, use_agents: false, use_web_search: false }
+
+/** As Rhizome's `_validate_grants`: unknown names are refused, values made booleans; null when refused. */
+function validGrants (grants) {
+  const unknown = Object.keys(grants || {}).filter((key) => !CAPABILITIES.includes(key))
+  if (unknown.length) return null
+  return Object.fromEntries(Object.entries(grants || {}).map(([key, value]) => [key, Boolean(value)]))
+}
+
+/** An account as Rhizome's `AccountService._public` lists it: an administrator may do everything. */
+function publicAccount (acct) {
+  const authority = acct.authority ?? 'speaker'
+  const access = authority === 'admin'
+    ? Object.fromEntries(CAPABILITIES.map((key) => [key, true]))
+    : { ...DEFAULT_SPEAKER_GRANTS, ...acct.access }
+  const { account_id, login_name, status = 'active', created_at = null, last_login_at = null } = acct.account
+  return {
+    account: { account_id, login_name, status, created_at, last_login_at },
+    speaker: { ...acct.speaker },
+    authority,
+    access,
+    theme: 'light',
+    private_processing: privateProcessing({ ...acct, access })
+  }
+}
+
+/** Rhizome's `_iso(_now())`: UTC to the second, with its offset. */
+const isoNow = () => new Date().toISOString().slice(0, 19) + '+00:00'
+
+/** The admin speaker routes' checks, in Rhizome's order; the account named by `params`, or `{ response }`. */
+function adminTarget (request, params) {
+  if (currentAccount()?.authority !== 'admin') return { response: error(403, 'administrator access required') }
+  if (!csrfOk(request)) return { response: error(403, 'invalid CSRF token') }
+  if (!params) return {}
+  const id = decodeURIComponent(params.account_id)
+  return { acct: rhizome.state.accounts.find((a) => a.account.account_id === id) }
 }
 
 function payload (acct) {
@@ -521,7 +564,7 @@ const defaults = {
     const acct = rhizome.state.accounts.find(
       (a) => a.account.login_name.toLowerCase() === String(name).trim().toLowerCase() && a.password === password
     )
-    if (!acct) return error(401, 'invalid login name or password')
+    if (!acct || (acct.account.status ?? 'active') !== 'active') return error(401, 'invalid login name or password')
     rhizome.state.session = { login_name: acct.account.login_name, csrf_token: `csrf-${rhizome.state.nextCsrf++}` }
     return HttpResponse.json(payload(acct))
   },
@@ -924,6 +967,73 @@ const defaults = {
       }
     }
     return HttpResponse.json({ node_id: asking.node_id, approved })
+  },
+
+  'GET /api/admin/speakers': () => {
+    if (currentAccount()?.authority !== 'admin') return error(403, 'administrator access required')
+    return HttpResponse.json({ accounts: rhizome.state.accounts.map(publicAccount) })
+  },
+
+  // As Rhizome: the speaker's name is both its login name and display name.
+  'POST /api/admin/speakers': async ({ request }) => {
+    const { response } = adminTarget(request)
+    if (response) return response
+    const { speaker_name, login_name, password, access } = await body(request)
+    const name = String(speaker_name || login_name || '').trim()
+    if (!/^[A-Za-z0-9._-]{3,64}$/.test(name)) return error(400, 'login name must be 3-64 letters, numbers, dots, dashes, or underscores')
+    if (String(password || '').length < 10) return error(400, 'password must be at least 10 characters')
+    const grants = validGrants(access)
+    if (!grants) return error(400, `unknown access grants: ${pyList(Object.keys(access).filter((k) => !CAPABILITIES.includes(k)))}`)
+    if (rhizome.state.accounts.some((a) => a.account.login_name.toLowerCase() === name.toLowerCase())) return error(400, 'that login name is already in use')
+    const n = rhizome.state.nextAccount++
+    const acct = {
+      password,
+      account: { account_id: `rhizome:account:fake-${n}`, login_name: name, status: 'active', created_at: isoNow(), last_login_at: null },
+      speaker: { speaker_id: `fourthought:speaker:fake-${n}`, display_name: name },
+      access: { ...DEFAULT_SPEAKER_GRANTS, ...grants }
+    }
+    rhizome.state.accounts.push(acct)
+    return HttpResponse.json({ ...publicAccount(acct), adopted_stakes: 0 }, { status: 201 })
+  },
+
+  'PUT /api/admin/speakers/:account_id': async ({ request, params }) => {
+    const { response, acct } = adminTarget(request, params)
+    if (response) return response
+    const changes = await body(request)
+    if (!acct) return error(400, 'account not found')
+    if ('status' in changes) {
+      if (!['active', 'suspended'].includes(changes.status)) return error(400, 'status must be active or suspended')
+      acct.account.status = changes.status
+      // A suspended account's sessions end.
+      if (changes.status === 'suspended' && rhizome.state.session?.login_name === acct.account.login_name) rhizome.state.session = null
+    }
+    if ('access' in changes) {
+      const grants = validGrants(changes.access)
+      if (!grants) return error(400, `unknown access grants: ${pyList(Object.keys(changes.access).filter((k) => !CAPABILITIES.includes(k)))}`)
+      acct.access = { ...acct.access, ...grants }
+    }
+    return HttpResponse.json({ ok: true })
+  },
+
+  'DELETE /api/admin/speakers/:account_id': ({ request, params }) => {
+    const { response, acct } = adminTarget(request, params)
+    if (response) return response
+    if (!acct) return error(400, 'account not found')
+    if (acct.authority === 'admin') return error(400, 'the node administrator cannot be removed here')
+    // Thoughts keep their speaker; only the login goes.
+    rhizome.state.accounts = rhizome.state.accounts.filter((a) => a !== acct)
+    return HttpResponse.json({ ok: true, released_stakes: rhizome.state.releasedStakes })
+  },
+
+  'POST /api/admin/speakers/:account_id/reset-password': async ({ request, params }) => {
+    const { response, acct } = adminTarget(request, params)
+    if (response) return response
+    const { new_password } = await body(request)
+    if (!acct) return error(400, 'account not found')
+    if (String(new_password || '').length < 10) return error(400, 'password must be at least 10 characters')
+    acct.password = new_password
+    if (rhizome.state.session?.login_name === acct.account.login_name) rhizome.state.session = null
+    return HttpResponse.json({ ok: true })
   },
 
   'DELETE /api/rhizome/v1/peers/:node_id': ({ request, params }) => {
