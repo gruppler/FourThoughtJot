@@ -196,6 +196,19 @@ describe('useThreadStore', () => {
       expect(thread.references['1'].entry.thought).toBe('From the feed.')
     })
 
+    it('shows the thought the feed has at once, while the rest of its thread comes', async () => {
+      const thread = await signedIn()
+      const root = rhizome.state.entries[0]
+      useFeedStore().byId[String(root.id)] = { ...root, thought: 'As the feed has it.' }
+      const opening = thread.open(String(root.id))
+      expect(thread.loading).toBe(true)
+      expect(Object.values(thread.nodes).map((n) => n.thought)).toEqual(['As the feed has it.'])
+      expect(thread.focusId).toBe(root.id)
+      await opening
+      expect(thread.loading).toBe(false)
+      expect(Object.keys(thread.nodes).length).toBeGreaterThan(1)
+    })
+
     it("takes a thought the feed's cards cite, as the feed read it, instead of asking", async () => {
       rhizome.state.entries[2].references = [1]
       const thread = await signedIn()

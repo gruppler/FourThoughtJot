@@ -297,6 +297,16 @@ export const useThreadStore = defineStore('thread', () => {
     if (key(id) !== key(previous) || nextPeer !== peerId.value) clearThread()
     referencesFrom(nextPeer)
     peerId.value = nextPeer
+    // A thread opened from its thought in the feed shows that thought while the rest comes.
+    if (!Object.keys(nodes.value).length) {
+      const have = loaded(id, nextPeer)
+      if (have && have.reply_to == null) {
+        nodes.value = { [key(have.id)]: mark(have) }
+        rootId.value = have.id
+        focusId.value = have.id
+        fetchReferences([have], valid)
+      }
+    }
     loading.value = true
     error.value = null
     try {
