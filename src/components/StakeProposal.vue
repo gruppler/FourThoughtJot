@@ -1,5 +1,6 @@
 <template>
   <div
+    ref="root"
     class="stake-proposal"
     data-test="proposal"
     :style="{ borderLeftColor: edge }"
@@ -126,7 +127,7 @@
 </template>
 
 <script>
-import { computed, defineComponent, ref, watch } from "vue";
+import { computed, defineComponent, nextTick, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 import { useIrisName } from "src/composables/iris-name.js";
@@ -135,6 +136,7 @@ import { useRhizome } from "src/services/rhizome/index.js";
 import { ALLOWED_TYPES } from "src/constants/fourthought.js";
 import { TYPE_HEX, typeColor } from "src/utils/type-color.js";
 import ICONS from "src/icons.js";
+import { resizeFrom } from "src/utils/height-transition.js";
 import ScoreMeter from "components/ScoreMeter.vue";
 import ThoughtSliders from "components/ThoughtSliders.vue";
 import ThoughtReference from "components/ThoughtReference.vue";
@@ -166,6 +168,15 @@ export default defineComponent({
     const irisName = useIrisName();
     const chat = useChatStore();
     const editing = ref(false);
+    const root = ref(null);
+    // Opening or closing the editor eases the proposal to its new height: measured before the
+    // swap renders, then animated from there once it has.
+    watch(editing, () => {
+      const el = root.value;
+      if (!el) return;
+      const from = el.offsetHeight;
+      nextTick(() => resizeFrom(el, from));
+    }, { flush: "pre" });
     const edits = ref({});
 
     const current = computed(() => ({
@@ -272,6 +283,7 @@ export default defineComponent({
       icons: ICONS,
       chat,
       editing,
+      root,
       current,
       set,
       colors,

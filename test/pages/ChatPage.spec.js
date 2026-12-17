@@ -702,6 +702,29 @@ describe('ChatPage stake proposals', () => {
     expect(rhizome.state.entries.at(-1)).toMatchObject({ thought: 'So the town should prepare.', reply_to: parent.id })
   })
 
+  it('eases a proposal to its new height as its editor opens and closes', async () => {
+    rhizome.state.proposals.push(proposal())
+    const { wrapper } = await mountChat()
+    // As tall as what it shows: the editor, or the thought and its meters.
+    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function () {
+      return this.querySelector('[data-test="proposal-editor"]') ? 320 : 140
+    })
+    const animate = vi.fn(() => ({}))
+    const real = HTMLElement.prototype.animate
+    HTMLElement.prototype.animate = animate
+    try {
+      const el = find(wrapper, 'proposal').element
+      const heights = () => animate.mock.calls.filter((_, i) => animate.mock.instances[i] === el).map(([frames]) => frames)
+      await find(wrapper, 'proposal-edit').trigger('click')
+      await vi.waitFor(() => expect(heights()).toContainEqual([{ height: '140px' }, { height: '320px' }]))
+      await find(wrapper, 'proposal-edit').trigger('click')
+      await vi.waitFor(() => expect(heights()).toContainEqual([{ height: '320px' }, { height: '140px' }]))
+    } finally {
+      HTMLElement.prototype.animate = real
+      height.mockRestore()
+    }
+  })
+
   it('keeps a proposal the node refused, with its reason', async () => {
     rhizome.state.proposals.push(proposal())
     const { wrapper } = await mountChat()
