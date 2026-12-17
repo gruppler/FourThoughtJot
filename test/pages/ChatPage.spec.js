@@ -782,6 +782,23 @@ describe('ChatPage stake proposals', () => {
     expect(rhizome.state.entries.at(-1)).toMatchObject({ reply_to: parent.id, tier: 'private' })
   })
 
+  it('holds a proposal made after private reads to the private tier, and says why', async () => {
+    const parent = rhizome.state.entries[0]
+    parent.tier = 'local'
+    rhizome.state.proposals.push(proposal({ reply_to: parent.id, tier: 'private', private_context: true }))
+    const { wrapper } = await mountChat()
+    await vi.waitFor(() => expect(find(wrapper, 'proposal-parent').exists()).toBe(true))
+    await flushPromises()
+    expect(find(wrapper, 'proposal-private').text()).toContain('private thoughts')
+    expect(find(wrapper, 'proposal-heading').text()).toContain('Private')
+    await find(wrapper, 'proposal-edit').trigger('click')
+    expect(find(wrapper, 'proposal-domain-tier').find('[data-tier="local"]').attributes('disabled')).toBeDefined()
+    expect(find(wrapper, 'tier-limit').text()).toContain('private thoughts')
+    await find(wrapper, 'proposal-stake').trigger('click')
+    await flushPromises()
+    expect(rhizome.state.entries.at(-1)).toMatchObject({ reply_to: parent.id, tier: 'private' })
+  })
+
   it('keeps edits to a proposal across a refresh, until it is staked', async () => {
     rhizome.state.proposals.push(proposal())
     const first = await mountChat()

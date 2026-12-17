@@ -11,6 +11,10 @@
       <q-icon :name="icons[current.type] || icons.category" :class="`text-${colors.ink}`" size="18px" />
       <div class="col text-caption text-grey-7 ellipsis" data-test="proposal-heading">{{ heading }}</div>
     </div>
+    <div v-if="privateOnly" data-test="proposal-private" class="row items-center no-wrap q-gutter-x-xs text-caption text-grey-7">
+      <q-icon :name="icons.private" size="14px" />
+      <span>{{ t("proposalPrivateContext", { name: irisName }) }}</span>
+    </div>
 
     <div v-if="parentProposal" data-test="proposal-replies-to-proposal" class="stake-proposal__link text-caption">
       {{ t("Replies to your proposal") }}: “{{ parentProposal.thought }}”
@@ -61,6 +65,7 @@
         :tier="current.tier"
         :type="current.type"
         :tier-limit="tierLimit"
+        :limit-note="privateOnly ? t('proposalPrivateContext', { name: irisName }) : ''"
         @update:domain="(domain) => set({ domain })"
         @update:tier="(tier) => set({ tier })"
       />
@@ -250,11 +255,21 @@ export default defineComponent({
       { immediate: true }
     );
     const entryOf = (id) => read.value[id];
+    // Proposed after Iris read private thoughts: the node stakes it private whatever tier is
+    // sent, so the picker says so rather than offer a tier that would not hold.
+    const privateOnly = computed(() => Boolean(props.proposal.private_context));
     // A reply is no more visible than its parent: the waiting proposal's tier, or the thought's.
-    const tierLimit = computed(() => parentProposal.value?.tier ?? (parentId.value ? entryOf(parentId.value)?.tier : null) ?? null);
-    watch(tierLimit, (limit) => {
-      if (limit && !tierAllowed(current.value.tier, limit)) set({ tier: limit });
-    });
+    const tierLimit = computed(() =>
+      privateOnly.value ? "private" : parentProposal.value?.tier ?? (parentId.value ? entryOf(parentId.value)?.tier : null) ?? null
+    );
+    // Immediate, so a tier kept from an earlier visit is pulled back too.
+    watch(
+      tierLimit,
+      (limit) => {
+        if (limit && !tierAllowed(current.value.tier, limit)) set({ tier: limit });
+      },
+      { immediate: true }
+    );
 
     const scores = computed(() => {
       const { type, verity, valence } = current.value;
@@ -309,6 +324,7 @@ export default defineComponent({
       referencedProposals,
       waitsFor,
       tierLimit,
+      privateOnly,
       entryOf,
     };
   },

@@ -34,7 +34,7 @@
       </q-btn-toggle>
     </div>
     <div v-if="tierLimit && tierLimit !== 'global'" data-test="tier-limit" class="text-caption text-grey">
-      {{ t("replyTierLimit", { tier: t(capitalize(tierLimit)) }) }}
+      {{ limitNote || t("replyTierLimit", { tier: t(capitalize(tierLimit)) }) }}
     </div>
   </div>
 </template>
@@ -66,6 +66,8 @@ export default defineComponent({
     tier: { type: String, default: null },
     type: { type: String, default: "statement" },
     tierLimit: { type: String, default: null },
+    // Said in place of the reply caption when the limit has another reason.
+    limitNote: { type: String, default: "" },
     compact: { type: Boolean, default: false },
   },
   emits: ["update:domain", "update:tier"],
