@@ -31,7 +31,7 @@ async function mountButton (box, login = 'alice') {
   rhizome.signIn(login)
   rhizome.state.feedback[login === 'ada' ? 'spk-operator' : 'spk-alice'] = box
   await useSessionStore().init()
-  const router = memoryRouter([{ path: '/', component: Stub }, { path: '/t/:id', component: Stub }, { path: '/admin', component: Stub }])
+  const router = memoryRouter([{ path: '/', component: Stub }, { path: '/t/:id', component: Stub }, { path: '/admin/network', component: Stub }])
   await router.push('/')
   const wrapper = mount({ render: () => [h(NotificationsButton), h(RouterView)] }, { attachTo: document.body, global: { plugins: plugins(router) } })
   await flushPromises()
@@ -158,11 +158,11 @@ describe('NotificationsButton', () => {
       expect(rhizome.state.peers.map((p) => p.node_id)).toContain('rhizome:willow')
     })
 
-    it('opens the admin page at the asking node', async () => {
+    it('opens Network at the asking node', async () => {
       const { router, wrapper } = await mountButton({ incoming: [asking()], outgoing: [] }, 'ada')
       await openMenu(wrapper)
       inBody('notification')[0].click()
-      await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/admin'))
+      await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/admin/network'))
       expect(router.currentRoute.value.query).toEqual({ notification: 'conn-1', request: 'rhizome:willow' })
     })
 
