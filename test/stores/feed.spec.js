@@ -336,15 +336,18 @@ describe('useFeedStore', () => {
       const feed = await signedIn()
       const seen = requestsTo('/api/fourthought/list')
       await feed.setFilters({ source: 'mine' })
-      expect(params(seen[0])).toMatchObject({ speaker_id: 'spk-alice', roots: '1' })
-      expect(feed.ids).toEqual([1])
+      // One person's thoughts include their replies.
+      expect(params(seen[0])).toMatchObject({ speaker_id: 'spk-alice' })
+      expect(params(seen[0])).not.toHaveProperty('roots')
+      expect([...feed.ids].sort()).toEqual([1, 2])
     })
 
     it('sends speaker_id for a chosen speaker', async () => {
       const feed = await signedIn()
       const seen = requestsTo('/api/fourthought/list')
       await feed.setFilters({ speaker: 'spk-reader', speakerName: 'Reader' })
-      expect(params(seen[0])).toMatchObject({ speaker_id: 'spk-reader', roots: '1' })
+      expect(params(seen[0])).toMatchObject({ speaker_id: 'spk-reader' })
+      expect(params(seen[0])).not.toHaveProperty('roots')
       expect(params(seen[0])).not.toHaveProperty('speakerName')
       expect(feed.ids).toEqual([3])
     })
@@ -413,7 +416,7 @@ describe('useFeedStore', () => {
         const feed = await signedIn()
         await feed.setFilters({ source: { peer: PEER }, speaker: 'spk-far', speakerName: 'Far' })
         const url = seen.find((u) => u.includes('/peers/'))
-        expect(params(new URL(url))).toEqual({ speaker_id: 'spk-far', roots: '1', include_reply_counts: '1' })
+        expect(params(new URL(url))).toEqual({ speaker_id: 'spk-far', include_reply_counts: '1' })
       })
 
       it('defaults the reply count to 0', async () => {

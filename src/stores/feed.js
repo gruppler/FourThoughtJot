@@ -78,8 +78,10 @@ export const useFeedStore = defineStore('feed', () => {
     // Rhizome's timeline: whole days, both ends included.
     if (filters.value.dateStart) sent.date_start = filters.value.dateStart
     if (filters.value.dateEnd) sent.date_end = filters.value.dateEnd
-    // A peer's feed, like this node's, lists only thoughts that start a thread.
-    if (source?.peer) return { ...sent, ...(filters.value.speaker ? { speaker_id: filters.value.speaker } : {}), roots: 1, include_reply_counts: 1 }
+    // The feed lists only thoughts that start a thread; one person's (or a
+    // group's) thoughts include their replies, each card showing what it answers.
+    const roots = filters.value.speaker || filters.value.group || source === 'mine' ? {} : { roots: 1 }
+    if (source?.peer) return { ...sent, ...(filters.value.speaker ? { speaker_id: filters.value.speaker } : {}), ...roots, include_reply_counts: 1 }
     if (source === 'mine') {
       const speaker = owner().speakerId
       if (!speaker) throw new RhizomeError('auth', { message: 'not signed in' })
@@ -87,7 +89,7 @@ export const useFeedStore = defineStore('feed', () => {
     } else if (filters.value.speaker) {
       sent.speaker_id = filters.value.speaker
     }
-    return { ...sent, roots: 1 }
+    return { ...sent, ...roots }
   }
 
   function owner () {

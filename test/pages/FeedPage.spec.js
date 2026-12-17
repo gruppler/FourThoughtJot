@@ -168,6 +168,22 @@ describe('FeedPage', () => {
       expect(cards(wrapper).length).toBeGreaterThan(1)
     })
 
+    it("shows a speaker's replies too, each with the thought it answers, which the feed alone leaves out", async () => {
+      const all = await mountFeed()
+      expect(cards(all.wrapper).map((c) => c.props('entry').id)).not.toContain(2)
+      all.wrapper.unmount()
+      const { router, wrapper } = await mountFeed({ path: '/?speaker=spk-alice&name=Alice' })
+      const reply = cards(wrapper).find((c) => c.props('entry').id === 2)
+      expect(reply).toBeTruthy()
+      const parent = reply.find('[data-test="replying-to"]')
+      await vi.waitFor(() => expect(parent.text()).toContain('The river is rising.'))
+      // Only shown: the card itself opens the thread.
+      expect(parent.find('[role="button"]').exists()).toBe(false)
+      expect(cards(wrapper).find((c) => c.props('entry').id === 1).find('[data-test="replying-to"]').exists()).toBe(false)
+      await reply.find('[data-test="thought"]').trigger('click')
+      await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/t/2'))
+    })
+
     it('lets a search that fires late not cancel the way to a thread', async () => {
       const { router, wrapper } = await mountFeed()
       let release

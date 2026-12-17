@@ -55,6 +55,16 @@
           <q-tooltip>{{ tierTip }}</q-tooltip>
         </q-icon>
       </div>
+      <div v-if="parent" data-test="replying-to" class="thought-card__parent column no-wrap">
+        <div class="text-caption thought-card__muted">{{ t("Replying to") }}</div>
+        <thought-reference
+          :id="parent.id"
+          :entry="parent.loading ? undefined : parent.entry ?? null"
+          :reason="parent.reason || ''"
+          :loading="Boolean(parent.loading)"
+          passive
+        />
+      </div>
       <div v-if="entry.remote" data-test="remote" class="thought-card__node thought-card__muted row no-wrap items-center" :aria-label="remoteLabel">
         <q-icon :name="icons.remote" size="14px" class="q-mr-xs" />
         <span class="ellipsis">{{ t("onNode", { node: nodeName }) }}</span>
@@ -279,6 +289,8 @@ export default defineComponent({
     entry: { type: Object, required: true },
     // The thoughts it cites, `{ id, entry }` or `{ id, unavailable }`, shown above its text.
     references: { type: Array, default: () => [] },
+    // The thought it answers, shown above it where a reply stands alone (a person's feed).
+    parent: { type: Object, default: null },
     /** Whether the thread has replies since the reader last saw them. */
     newReplies: { type: Boolean, default: false },
     peerName: { type: String, default: "" },
@@ -543,6 +555,11 @@ $card-types: (
   margin: -2px 0 4px;
   font-size: 0.8rem;
 }
+.thought-card__parent {
+  gap: 2px;
+  margin-bottom: 6px;
+}
+
 .thought-card__references {
   gap: 4px;
   margin-top: 8px;

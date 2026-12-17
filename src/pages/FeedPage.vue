@@ -63,6 +63,7 @@
         :peer-name="peerName(entry)"
         :new-replies="repliesSeen.isNew(entry)"
         :references="feedReferences.of(entry)"
+        :parent="feedReferences.parentOf(entry)"
         :reply-disabled="composer.staking"
         :active="isReplying(entry) ? 'reply' : isVoting(entry) ? 'vote' : null"
         @open="open"

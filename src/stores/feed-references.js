@@ -37,7 +37,8 @@ export const useFeedReferencesStore = defineStore('feedReferences', () => {
     const asked = requested
     const current = () => asked === requested
     const unread = []
-    for (const id of entries.flatMap((entry) => entry.references ?? [])) {
+    // What each cites, and what each reply answers (a person's feed shows replies).
+    for (const id of entries.flatMap((entry) => [...(entry.references ?? []), ...(entry.reply_to != null ? [entry.reply_to] : [])])) {
       if (requested.has(key(id))) continue
       requested.add(key(id))
       const have = inFeed(id, peer)
@@ -71,6 +72,13 @@ export const useFeedReferencesStore = defineStore('feedReferences', () => {
     }
   }
 
+  /** The thought a reply answers, as `of` gives each reference; null for a thought that starts a thread. */
+  function parentOf (entry) {
+    if (entry.reply_to == null) return null
+    const got = references.value[key(entry.reply_to)]
+    return got?.entry || got?.unavailable ? { id: entry.reply_to, ...got } : { id: entry.reply_to, loading: true }
+  }
+
   /** What a card shows for each thought `entry` cites: read, unavailable, or still loading. */
   function of (entry) {
     return (entry.references ?? []).map((id) => {
@@ -90,5 +98,5 @@ export const useFeedReferencesStore = defineStore('feedReferences', () => {
     requested = new Set()
   }
 
-  return { references, read, of, entryFor, reset }
+  return { references, read, of, parentOf, entryFor, reset }
 })
