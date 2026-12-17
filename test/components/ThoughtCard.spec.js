@@ -194,7 +194,12 @@ describe('ThoughtCard', () => {
     const wrapper = mountCard({ domain: 'health', remote: true, peer_id: 'peer-1' })
     const header = wrapper.find('.thought-card__header')
     const order = header.findAll('[data-test]').map((el) => el.attributes('data-test'))
-    expect(order).toEqual(['type', 'speaker', 'domain', 'remote', 'time', 'tier'])
+    expect(order).toEqual(['type', 'speaker', 'domain', 'time', 'tier'])
+    // A peer's node has a line of its own, under the header and above the text.
+    const html = wrapper.html()
+    expect(html.indexOf('data-test="remote"')).toBeGreaterThan(html.indexOf('thought-card__header'))
+    expect(html.indexOf('data-test="remote"')).toBeLessThan(html.indexOf('data-test="thought"'))
+    expect(find(wrapper, 'remote').text()).toBe('On peer-1')
     expect(find(wrapper, 'domain').text()).toBe('· Health')
     expect(wrapper.find('.thought-card__footer [data-test="domain"]').exists()).toBe(false)
     expect(wrapper.find('.thought-card__footer [data-test="tier"]').exists()).toBe(false)
@@ -218,8 +223,11 @@ describe('ThoughtCard', () => {
   })
 
   it('marks remote entries with the peer name, or its id', () => {
-    expect(label(mountCard({ remote: true, peer_id: 'peer-1' }, { peerName: 'Peer One' }), 'remote')).toBe('Remote · Peer One')
-    expect(label(mountCard({ remote: true, peer_id: 'peer-9' }), 'remote')).toBe('Remote · peer-9')
+    expect(label(mountCard({ remote: true, peer_id: 'peer-1' }, { peerName: 'Peer One' }), 'remote')).toBe('On Peer One, a connected node')
+    expect(label(mountCard({ remote: true, peer_id: 'peer-9' }), 'remote')).toBe('On peer-9, a connected node')
+    // The node's name shows in the header; an unnamed node by the start of its id.
+    expect(find(mountCard({ remote: true, peer_id: 'peer-1' }, { peerName: 'Peer One' }), 'remote').text()).toContain('Peer One')
+    expect(find(mountCard({ remote: true, peer_id: 'rhizome:56d27c1ce3c7d9e1' }), 'remote').text()).toContain('56d27c1c')
   })
 
   it.each([
@@ -242,7 +250,7 @@ describe('ThoughtCard', () => {
       attachTo: document.body,
       global: { plugins: plugins() }
     })
-    expect(await tooltip(find(wrapper, 'remote'))).toBe('Remote · Peer One')
+    expect(await tooltip(find(wrapper, 'remote'))).toBe('On Peer One, a connected node')
   })
 
   it('names the icon-only buttons', () => {

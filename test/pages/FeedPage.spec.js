@@ -451,7 +451,7 @@ describe('FeedPage', () => {
     useFeedStore().peers = []
     await flushPromises()
     expect(cards(wrapper)[0].props('peerName')).toBe('')
-    expect(cards(wrapper)[0].find('[data-test="remote"]').attributes('aria-label')).toBe('Remote · peer-1')
+    expect(cards(wrapper)[0].find('[data-test="remote"]').attributes('aria-label')).toBe('On peer-1, a connected node')
   })
 
   it("shows skeletons, not the previous account's cards, after a re-login", async () => {

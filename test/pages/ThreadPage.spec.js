@@ -11,6 +11,7 @@ import { useSessionStore } from 'src/stores/session.js'
 import { useComposerStore } from 'src/stores/composer.js'
 import { useFeedStore } from 'src/stores/feed.js'
 import { useThreadStore } from 'src/stores/thread.js'
+import { useRhizome } from 'src/services/rhizome/index.js'
 import ThreadPage from 'src/pages/ThreadPage.vue'
 import ThoughtCard from 'src/components/ThoughtCard.vue'
 import ThoughtComposer from 'src/components/ThoughtComposer.vue'
@@ -128,9 +129,32 @@ describe('ThreadPage', () => {
     expect(card(wrapper, REMOTE).props('peerName')).toBe('Peer One')
   })
 
-  it('leaves the peer name empty for an unknown peer', async () => {
+  it("holds the replies' places under a thought from the feed until its thread comes", async () => {
+    useFeedStore().byId['1'] = { ...rhizome.state.entries[0], reply_count: 2 }
+    let answer
+    const real = useRhizome().thread
+    vi.spyOn(useRhizome(), 'thread').mockImplementation((...args) => new Promise((resolve) => { answer = () => resolve(real(...args)) }))
+    const { wrapper } = await mountThread('/t/1', { settle: false })
+    await vi.waitFor(() => expect(answer).toBeDefined())
+    await flushPromises()
+    expect(cards(wrapper)).toHaveLength(1)
+    expect(find(wrapper, 'replies-pending').findAllComponents({ name: 'ThoughtCardSkeleton' })).toHaveLength(2)
+    answer()
+    await vi.waitFor(() => expect(wrapper.find('[data-test="replies-pending"]').exists()).toBe(false))
+    expect(cards(wrapper).length).toBeGreaterThan(1)
+  })
+
+  it('reads the peers to name the node of a thread opened by a link', async () => {
     addRemoteThread()
     const { wrapper } = await mountThread(`/t/${encodeURIComponent(REMOTE)}?peer=${PEER}`)
+    await vi.waitFor(() => expect(card(wrapper, REMOTE).props('peerName')).toBe('Peer One'))
+  })
+
+  it('leaves the peer name empty for an unknown peer', async () => {
+    addRemoteThread()
+    rhizome.state.peers = []
+    const { wrapper } = await mountThread(`/t/${encodeURIComponent(REMOTE)}?peer=${PEER}`)
+    await flushPromises()
     expect(card(wrapper, REMOTE).props('peerName')).toBe('')
   })
 

@@ -75,6 +75,11 @@
       </template>
     </thread-tree>
 
+    <!-- The thought came from the feed; its replies hold their places until the thread arrives. -->
+    <div v-if="pendingReplies" data-test="replies-pending" class="thread-page__pending column no-wrap" aria-busy="true">
+      <thought-card-skeleton v-for="n in pendingReplies" :key="n" :width="SKELETON_WIDTHS[(n - 1) % SKELETON_WIDTHS.length]" />
+    </div>
+
     <!-- As the feed's Compose, out of the way while a reply or vote is open. -->
     <q-page-sticky v-if="canDiscuss && hasNodes" position="bottom-right" :offset="[18, 18]">
       <q-btn
@@ -188,11 +193,21 @@ export default defineComponent({
     let nextKey = 1;
 
     const hasNodes = computed(() => Object.keys(thread.nodes).length > 0);
+    // While only the thought from the feed is shown: one placeholder per reply it has, up to three.
+    const pendingReplies = computed(() => {
+      const shown = Object.values(thread.nodes);
+      if (!thread.loading || shown.length !== 1) return 0;
+      return Math.min(shown[0].reply_count ?? 0, 3);
+    });
     // The whole thread, oldest first, as loaded.
     const exportThread = () =>
       Object.values(thread.nodes).sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)));
     const exportName = computed(() => csvName("thread", String(thread.rootId ?? thread.focusId ?? "").split(":").slice(-2).join("-")));
     const notFound = computed(() => thread.error?.kind === "notFound" && !hasNodes.value);
+    // A peer's thread opened by a link names its node once the peers are known.
+    watch(() => thread.peerId, (peer) => {
+      if (peer && !feed.peers.length) feed.loadPeers();
+    }, { immediate: true });
     const peerName = computed(() =>
       thread.peerId ? feed.peers.find((peer) => peer.node_id === thread.peerId)?.name ?? "" : ""
     );
@@ -306,6 +321,7 @@ export default defineComponent({
       isReplying,
       isVoting,
       hasNodes,
+      pendingReplies,
       exportThread,
       exportName,
       notFound,
@@ -329,6 +345,11 @@ export default defineComponent({
 <style scoped>
 .thread-page__actions {
   height: 40px;
+}
+/* Indented one step as replies are, and as close as the tree's own cards. */
+.thread-page__pending {
+  gap: 8px;
+  margin: -8px 0 0 16px;
 }
 /* Like the feed's filters: under the header, over the page's background. */
 .thread-page__bar {

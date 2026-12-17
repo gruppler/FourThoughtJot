@@ -39,17 +39,6 @@
           <q-tooltip>{{ domainTip }}</q-tooltip>
         </span>
         <q-space />
-        <q-icon
-          v-if="entry.remote"
-          data-test="remote"
-          class="thought-card__muted"
-          size="18px"
-          role="img"
-          :name="icons.remote"
-          :aria-label="remoteLabel"
-        >
-          <q-tooltip>{{ remoteLabel }}</q-tooltip>
-        </q-icon>
         <span data-test="time" class="thought-card__muted no-wrap">
           {{ time }}
           <q-tooltip>{{ fullTime }}</q-tooltip>
@@ -65,6 +54,11 @@
         >
           <q-tooltip>{{ tierTip }}</q-tooltip>
         </q-icon>
+      </div>
+      <div v-if="entry.remote" data-test="remote" class="thought-card__node thought-card__muted row no-wrap items-center" :aria-label="remoteLabel">
+        <q-icon :name="icons.remote" size="14px" class="q-mr-xs" />
+        <span class="ellipsis">{{ t("onNode", { node: nodeName }) }}</span>
+        <q-tooltip>{{ remoteLabel }}</q-tooltip>
       </div>
       <div data-test="thought" class="thought-card__text jot-selectable">
         <template v-for="(part, i) in textParts" :key="i">
@@ -420,6 +414,8 @@ export default defineComponent({
     // Each button names its action and its count in one tooltip.
     const replyTip = computed(() => `${t("Reply")} · ${repliesTip.value}`);
     const voteTip = computed(() => `${t("Vote")} · ${votesTip.value}`);
+    // The node a peer's thought is on: its name, or a short form of its id until that is known.
+    const nodeName = computed(() => props.peerName || String(props.entry.peer_id ?? "").replace(/^rhizome:/, "").slice(0, 8));
     const remoteLabel = computed(() => t("remoteFrom", { peer: props.peerName || props.entry.peer_id }));
 
     // Loads the summary once the card is near the screen (at once without
@@ -471,6 +467,7 @@ export default defineComponent({
       repliesTip,
       lastReply,
       remoteLabel,
+      nodeName,
       root,
       voteCount,
       textParts,
@@ -540,6 +537,11 @@ $card-types: (
 }
 .thought-card__muted {
   opacity: 0.62;
+}
+/* A peer's thought names its node on a line of its own, under the speaker. */
+.thought-card__node {
+  margin: -2px 0 4px;
+  font-size: 0.8rem;
 }
 .thought-card__references {
   gap: 4px;
