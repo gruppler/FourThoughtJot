@@ -77,6 +77,8 @@ describe('type theme sources', () => {
   it('defaults the primary ink to statement\'s, per theme', () => {
     expect(APP).toMatch(/:root \{[^}]*--jot-primary-ink: #\{map\.get\(\$type-inks, "statement"\)\};/)
     expect(APP).toMatch(/\.body--dark \{\s*--jot-primary-ink: #\{map\.get\(\$type-inks-dark, "statement"\)\};/)
+    expect(APP).toMatch(/--jot-primary-ink: #\{map\.get\(\$type-inks, "statement"\)\};\s*--jot-inverse-ink: #\{map\.get\(\$type-inks-dark, "statement"\)\};/)
+    expect(APP).toMatch(/\.body--dark \{\s*--jot-primary-ink: [^\n]*\s*--jot-inverse-ink: #\{map\.get\(\$type-inks, "statement"\)\};/)
   })
 
   it('edges unknown-type cards in the neutral colour', () => {
@@ -88,5 +90,19 @@ describe('type theme sources', () => {
     expect(files.length).toBeGreaterThan(20)
     const offenders = files.filter((path) => /#(9c27b0|ab47bc)\b/i.test(read(path)))
     expect(offenders.map((path) => relative(ROOT, join(ROOT, path)))).toEqual([])
+  })
+
+  it("puts the undo toast's action on a theme's own surface, in the other theme's ink", () => {
+    // Light theme: a dark toast, so its action takes a dark-theme ink; dark theme: the reverse.
+    const toast = read('src/components/UndoToast.vue')
+    expect(toast).toMatch(/\.undo-toast \{[^}]*background: #1d1d1d;/)
+    expect(toast).toMatch(/\.body--dark \.undo-toast \{[^}]*background: #fff;/)
+    expect(toast).toMatch(/\.undo-toast__action \{[^}]*color: var\(--jot-inverse-ink\);/)
+    expect(DARK_SURFACES).toContain('#1d1d1d')
+    expect(LIGHT_SURFACES).toContain('#ffffff')
+    for (const type of ALLOWED_TYPES) {
+      expect(contrast(PRIMARY_INK_DARK[type], '#1d1d1d')).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(TYPE_INK[type], '#ffffff')).toBeGreaterThanOrEqual(4.5)
+    }
   })
 })

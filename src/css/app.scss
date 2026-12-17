@@ -75,9 +75,11 @@ $type-inks-dark: (
 :root {
   --jot-on-primary: rgba(0, 0, 0, 0.87);
   --jot-primary-ink: #{map.get($type-inks, "statement")};
+  --jot-inverse-ink: #{map.get($type-inks-dark, "statement")};
 }
 .body--dark {
   --jot-primary-ink: #{map.get($type-inks-dark, "statement")};
+  --jot-inverse-ink: #{map.get($type-inks, "statement")};
 }
 
 .text-on-primary {

@@ -101,7 +101,10 @@ export default defineComponent({
 </script>
 
 <style scoped>
-/* Inverted from the page, opaque, and raised: it reads as a passing message, not part of the chat. */
+/*
+ * Inverted from the page, opaque, and raised: it reads as a passing message, not part of the chat.
+ * Its surfaces are the themes' own (#1d1d1d, #fff), so the other theme's ink keeps its contrast on them.
+ */
 .undo-toast {
   position: relative;
   overflow: hidden;
@@ -109,19 +112,16 @@ export default defineComponent({
   padding: 6px 6px 8px 16px;
   border-radius: 8px;
   color: #fff;
-  background: #323232;
+  background: #1d1d1d;
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
 }
 .body--dark .undo-toast {
-  color: #1d1d1d;
-  background: #e8e8e8;
+  color: rgba(0, 0, 0, 0.87);
+  background: #fff;
 }
 .undo-toast__action {
-  color: var(--q-primary);
+  color: var(--jot-inverse-ink);
   font-weight: 600;
-}
-.body--dark .undo-toast__action {
-  color: var(--jot-primary-ink, var(--q-primary));
 }
 .undo-toast__timer {
   position: absolute;
@@ -129,7 +129,7 @@ export default defineComponent({
   right: 0;
   bottom: 0;
   height: 3px;
-  background: var(--q-primary);
+  background: var(--jot-inverse-ink);
   transform-origin: left;
   animation-name: undo-toast-time;
   animation-timing-function: linear;

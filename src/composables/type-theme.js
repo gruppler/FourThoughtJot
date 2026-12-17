@@ -8,7 +8,9 @@ import { onColor, primaryHex, primaryInk } from 'src/utils/type-color.js'
  * `<body>`: `--q-primary` (every `bg-primary`, `text-primary` and
  * `color="primary"`), `--jot-on-primary` (text on it) and
  * `--jot-primary-ink` (the primary colour as text or an icon on the page,
- * which depends on the theme). An unknown type counts as statement.
+ * which depends on the theme) and `--jot-inverse-ink` (the same on an inverted
+ * surface, such as the undo toast: the other theme's ink). An unknown type counts
+ * as statement.
  *
  * Install once, from the root component; it stops on unmount.
  */
@@ -25,6 +27,7 @@ export function useTypeTheme () {
       setCssVar('primary', hex, root)
       root.style.setProperty('--jot-on-primary', onColor(hex))
       root.style.setProperty('--jot-primary-ink', primaryInk(type, dark))
+      root.style.setProperty('--jot-inverse-ink', primaryInk(type, !dark))
     },
     { immediate: true }
   )

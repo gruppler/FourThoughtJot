@@ -11,6 +11,7 @@ installQuasarPlugin()
 const root = document.body
 const cssVar = (name) => root.style.getPropertyValue(name)
 const theme = () => [cssVar('--q-primary'), cssVar('--jot-on-primary'), cssVar('--jot-primary-ink')]
+const inverse = () => cssVar('--jot-inverse-ink')
 
 const Host = defineComponent({
   setup () {
@@ -27,7 +28,7 @@ function mountHost () {
 
 beforeEach(() => {
   atNodeOrigin()
-  for (const name of ['--q-primary', '--jot-on-primary', '--jot-primary-ink']) root.style.removeProperty(name)
+  for (const name of ['--q-primary', '--jot-on-primary', '--jot-primary-ink', '--jot-inverse-ink']) root.style.removeProperty(name)
 })
 afterEach(async () => {
   wrapper?.vm.$q.dark.set(false)
@@ -54,9 +55,12 @@ describe('useTypeTheme', () => {
     useComposerStore().update({ type })
     await flushPromises()
     expect(theme()).toEqual([primary, on, lightInk])
+    // An inverted surface takes the other theme's ink.
+    expect(inverse()).toBe(darkInk)
     host.vm.$q.dark.set(true)
     await flushPromises()
     expect(theme()).toEqual([primary, on, darkInk])
+    expect(inverse()).toBe(lightInk)
     host.vm.$q.dark.set(false)
     await flushPromises()
     expect(theme()).toEqual([primary, on, lightInk])
