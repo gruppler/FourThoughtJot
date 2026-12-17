@@ -334,6 +334,30 @@ export const useThreadStore = defineStore('thread', () => {
     }
   }
 
+  /**
+   * Reads the thread shown again, quietly: no skeletons and nothing cleared,
+   * so replies that arrived since join the cards already shown. A thread
+   * opened meanwhile wins. Never rejects.
+   */
+  async function refresh () {
+    if (loading.value || error.value || rootId.value == null || askedId.value == null) return
+    const started = generation
+    const valid = () => started === generation && !loading.value
+    const peer = peerId.value
+    try {
+      const withVotes = await useCapabilitiesStore().supports('thread_votes')
+      const data = await useRhizome().thread(askedId.value, peer ?? undefined, { include_votes: withVotes })
+      if (!valid()) return
+      const added = data.nodes.filter((entry) => !nodes.value[key(entry.id)])
+      nodes.value = Object.fromEntries(data.nodes.map((entry) => [key(entry.id), mark(entry)]))
+      const summaries = useVoteSummariesStore()
+      for (const node of Object.values(nodes.value)) if (node.votes) summaries.put(node, node.votes)
+      await fetchReferences(added, valid)
+    } catch {
+      // The next change or check tries again.
+    }
+  }
+
   // The thought of the thread that vote `id` is on, or `id` when it is not a vote on one shown.
   async function votedOn (id, peer) {
     try {
@@ -444,5 +468,5 @@ export const useThreadStore = defineStore('thread', () => {
     error.value = null
   }
 
-  return { rootId, focusId, askedId, peerId, loading, nodes, tree, votes, voters, known, references, error, entryOf, remember, open, loadVotes, insert, castVote, reset }
+  return { rootId, focusId, askedId, peerId, loading, nodes, tree, votes, voters, known, references, error, entryOf, remember, open, refresh, loadVotes, insert, castVote, reset }
 })

@@ -22,15 +22,16 @@ function socketUrl () {
 }
 
 /**
- * Keeps the feed told of new thoughts while the page is mounted: through the
+ * Keeps a page told of new thoughts while it is mounted (the feed by default;
+ * `onChange` for another page, such as a thread): through the
  * node's `/ws/fourthought/feed` where it offers it (capability
  * `feed_events`), whose messages only say that something changed, so the
  * feed asks again with its own filters and access; else by checking every
  * `POLL_MS`. Nothing runs while the page is hidden; showing it checks at once.
  * A dropped socket reconnects with growing pauses.
  */
-export function useFeedListener () {
-  const feed = useFeedStore()
+export function useFeedListener (onChange = null) {
+  const feed = onChange ? null : useFeedStore()
   const capabilities = useCapabilitiesStore()
   let timer = null
   let settle = null
@@ -42,7 +43,9 @@ export function useFeedListener () {
   const visible = () => typeof document === 'undefined' || document.visibilityState !== 'hidden'
 
   function check () {
-    if (visible()) feed.checkNew()
+    if (!visible()) return
+    if (onChange) onChange()
+    else feed.checkNew()
   }
 
   function schedule () {

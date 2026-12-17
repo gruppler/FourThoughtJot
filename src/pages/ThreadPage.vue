@@ -105,6 +105,7 @@ import { useIrisName } from "src/composables/iris-name.js";
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from "vue-router";
 import { cameBack, saveThreadPlace } from "src/composables/thread-scroll.js";
 import { useThreadStore } from "stores/thread";
+import { useFeedListener } from "src/composables/feed-listener.js";
 import { useComposerStore } from "stores/composer";
 import { useFeedStore } from "stores/feed";
 import { useRepliesSeenStore } from "stores/replies-seen";
@@ -142,6 +143,8 @@ export default defineComponent({
     const route = useRoute();
     const router = useRouter();
     const thread = useThreadStore();
+    // Replies that arrive while the thread is open join it.
+    useFeedListener(() => thread.refresh());
     const composer = useComposerStore();
     const feed = useFeedStore();
     // Reading a thread of this node sees its replies, up to leaving it.

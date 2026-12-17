@@ -13,6 +13,7 @@ import { useFeedStore } from 'src/stores/feed.js'
 import { useThreadStore } from 'src/stores/thread.js'
 import { useRhizome } from 'src/services/rhizome/index.js'
 import ThreadPage from 'src/pages/ThreadPage.vue'
+import { POLL_MS } from 'src/composables/feed-listener.js'
 import ThoughtCard from 'src/components/ThoughtCard.vue'
 import ThoughtComposer from 'src/components/ThoughtComposer.vue'
 import VotePanel from 'src/components/VotePanel.vue'
@@ -67,6 +68,24 @@ describe('ThreadPage', () => {
     expect(wrapper.find('.thread-tree__node--focus').text()).toContain('It rose a metre overnight.')
     expect(find(wrapper, 'skeleton').exists()).toBe(false)
     expect(wrapper.findComponent(VotePanel).exists()).toBe(false)
+  })
+
+  it('shows a reply that arrives while the thread is open, keeping what is shown', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const { wrapper } = await mountThread('/t/2')
+      expect(cards(wrapper).map((c) => c.props('entry').id)).toEqual([1, 2])
+      const shown = wrapper.find('.thread-tree__node--focus').element
+      rhizome.state.entries.push({ ...rhizome.state.entries[1], id: 9, thought: 'It is still rising.', reply_to: 2 })
+      await vi.advanceTimersByTimeAsync(POLL_MS)
+      await flushPromises()
+      expect(cards(wrapper).map((c) => c.props('entry').id)).toEqual([1, 2, 9])
+      // Not reloaded: no skeletons, and the cards already shown stay in place.
+      expect(find(wrapper, 'skeleton').exists()).toBe(false)
+      expect(wrapper.find('.thread-tree__node--focus').element).toBe(shown)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('keeps Back and the actions in a bar that casts a shadow once the thread scrolls under it', async () => {
