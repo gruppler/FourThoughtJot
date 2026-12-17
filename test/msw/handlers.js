@@ -105,7 +105,7 @@ function createState () {
     /** `/api/admin/update/status` for administrators. */
     updateStatus: { version: '1.0.0', latest: '1.0.0', update_available: false, can_apply: false, blockers: [] },
     /** What `/api/admin/update/apply` answers: `{ status, body }`; the requests it took are kept in `updateApplied`. */
-    updateApply: { status: 202, body: { status: 'restarting', target: '1.1.0' } },
+    updateApply: { status: 202, body: { status: 'restarting', target: 'v1.1.0' } },
     updateApplied: [],
     /** The address `prepare_share` gives for each scope. */
     shareAddresses: { same_computer: 'https://127.0.0.1:4445', local_network: 'https://192.168.1.2:4445', internet: 'https://home.test:4445' },

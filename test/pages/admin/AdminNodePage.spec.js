@@ -105,7 +105,7 @@ describe('AdminNodePage', () => {
   })
 
   describe('software', () => {
-    const READY = { version: '1.0.0', latest: '1.1.0', update_available: true, can_apply: true, blockers: [] }
+    const READY = { version: '1.0.0', latest: 'v1.1.0', update_available: true, can_apply: true, blockers: [], last_result: { ok: true, target: 'v1.0.0', finished_at: '2026-01-01T00:00:00Z' } }
     const confirmButton = () => document.body.querySelector('[data-test="admin-update-confirm"]')
 
     it('hides Software where the node cannot update itself', async () => {
@@ -121,19 +121,19 @@ describe('AdminNodePage', () => {
       expect(find(wrapper, 'admin-update-apply').exists()).toBe(false)
       rhizome.state.updateStatus = READY
       await find(wrapper, 'admin-update-check').trigger('click')
-      await vi.waitFor(() => expect(find(wrapper, 'admin-software').text()).toContain('Version 1.1.0 is ready'))
+      await vi.waitFor(() => expect(find(wrapper, 'admin-software').text()).toContain('Version v1.1.0 is ready'))
     })
 
     it('offers an update, and asks before applying it', async () => {
       rhizome.state.updateStatus = { ...READY, blockers: [] }
       const { wrapper } = await mountAdmin()
-      expect(find(wrapper, 'admin-software').text()).toContain('Version 1.1.0 is ready')
+      expect(find(wrapper, 'admin-software').text()).toContain('Version v1.1.0 is ready')
       await find(wrapper, 'admin-update-apply').trigger('click')
       await vi.waitFor(() => expect(confirmButton()).not.toBeNull())
       expect(rhizome.state.updateApplied).toEqual([])
       expect(document.body.querySelector('[data-test="admin-update-switch"]')).toBeNull()
       confirmButton().click()
-      await vi.waitFor(() => expect(rhizome.state.updateApplied).toEqual([{ target: '1.1.0', confirm_release_switch: false }]))
+      await vi.waitFor(() => expect(rhizome.state.updateApplied).toEqual([{ target: 'v1.1.0', confirm_release_switch: false }]))
       await vi.waitFor(() => expect(find(wrapper, 'admin-software').text()).toContain('Restarting…'))
     })
 
@@ -152,7 +152,7 @@ describe('AdminNodePage', () => {
       document.body.querySelector('[data-test="admin-update-switch"]').click()
       await vi.waitFor(() => expect(confirmButton().classList.contains('disabled')).toBe(false))
       confirmButton().click()
-      await vi.waitFor(() => expect(rhizome.state.updateApplied).toEqual([{ target: '1.1.0', confirm_release_switch: true }]))
+      await vi.waitFor(() => expect(rhizome.state.updateApplied).toEqual([{ target: 'v1.1.0', confirm_release_switch: true }]))
     })
 
     it('shows why the node refused an update, and offers it again', async () => {
@@ -185,6 +185,22 @@ describe('AdminNodePage', () => {
       await vi.advanceTimersByTimeAsync(3000)
       expect(reload).not.toHaveBeenCalled()
       rhizome.state.updateStatus = { ...READY, version: '1.1.0', update_available: false }
+      await vi.advanceTimersByTimeAsync(3000)
+      await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+    })
+
+    it('reloads when the update was rolled back, the version unchanged', async () => {
+      const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {})
+      rhizome.state.updateStatus = { ...READY }
+      const { wrapper } = await mountAdmin()
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+      await find(wrapper, 'admin-update-apply').trigger('click')
+      await vi.waitFor(() => expect(confirmButton()).not.toBeNull())
+      confirmButton().click()
+      await vi.waitFor(() => expect(find(wrapper, 'admin-software').text()).toContain('Restarting…'))
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(reload).not.toHaveBeenCalled()
+      rhizome.state.updateStatus = { ...READY, last_result: { ok: false, target: 'v1.1.0', rolled_back: true, finished_at: '2026-02-01T00:00:00Z' } }
       await vi.advanceTimersByTimeAsync(3000)
       await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
     })

@@ -348,8 +348,10 @@ export default defineComponent({
       poll = null;
     };
 
-    // A restarting node is asked its version until it answers with the target's.
-    function waitForRestart(target) {
+    // A restarting node is asked until it answers with the target's version
+    // (tags carry a "v" the running version lacks), or with a new update
+    // result, which also covers a release rolled back to the old version.
+    function waitForRestart(target, previous) {
       const started = Date.now();
       restarting.value = true;
       poll = setInterval(async () => {
@@ -361,7 +363,8 @@ export default defineComponent({
         }
         try {
           const now = await useRhizome().updateStatus();
-          if (now?.version === target) {
+          const finished = now?.last_result?.finished_at ?? null;
+          if (now?.version === target.replace(/^v/, "") || (finished && finished !== previous)) {
             stopPolling();
             window.location.reload();
           }
@@ -373,12 +376,13 @@ export default defineComponent({
 
     async function apply() {
       const target = update.value.latest;
+      const previous = update.value.last_result?.finished_at ?? null;
       const switched = !!update.value.managed_transition && switching.value;
       asking.value = false;
       switching.value = false;
       const answer = await run("update", () => useRhizome().applyUpdate(target, switched), { failed: t("Could not start the update") });
       if (answer) {
-        waitForRestart(answer.target ?? target);
+        waitForRestart(answer.target ?? target, previous);
         return;
       }
       // A refusal comes with the status it was judged by; read it again if not.
