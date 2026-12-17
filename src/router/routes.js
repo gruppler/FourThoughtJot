@@ -4,7 +4,7 @@ import { ADMIN_PAGES } from 'src/pages/admin/pages.js'
 const ADMIN_COMPONENTS = {
   node: () => import('pages/admin/AdminNodePage.vue'),
   network: () => import('pages/admin/AdminNetworkPage.vue'),
-  approvals: () => import('pages/admin/AdminSoonPage.vue'),
+  approvals: () => import('pages/admin/AdminApprovalsPage.vue'),
   people: () => import('pages/admin/AdminPeoplePage.vue'),
   iris: () => import('pages/admin/AdminIrisPage.vue'),
   usage: () => import('pages/admin/AdminSoonPage.vue')

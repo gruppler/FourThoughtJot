@@ -92,6 +92,17 @@ export function createClient ({ transport, getCsrf, getEpoch = () => 0, refreshC
     connectPeer: (address) => post('/api/rhizome/v1/peers', { address }),
     pairRequests: () => get('/api/rhizome/v1/pair/requests'),
     exchanges: () => get('/api/fourthought/exchanges'),
+    // This node's speakers a held claim may be recognized as: `{ accounts, speakers }`,
+    // each `[{ speaker_id, name }]`; `speakers` adds representations without a login.
+    recognitionCandidates: () => get('/api/admin/source-recognition'),
+    // Keeps (or declines) a speaker from another node, by its request's `key`: `{ key, tracked }`.
+    decideSource: (key, approve) => post('/api/admin/source-recognition', { key, approve }),
+    // Decides a held exchange; `sources` maps a source's key to a local speaker_id,
+    // and a source left out becomes a new source. Answers the exchange.
+    decideExchange: (id, approve, sources = {}) =>
+      post(`/api/admin/source-recognition/${encodeURIComponent(id)}`, { approve, sources }),
+    // Tries again to copy a thought's references: `{ status }`.
+    retryRetention: (id) => post(`/api/fourthought/reference-retention/${encodeURIComponent(id)}/retry`, {}),
     updateStatus: () => get('/api/admin/update/status'),
     // Asks the origin for new releases, then answers the status.
     checkUpdate: () => post('/api/admin/update/check', {}),

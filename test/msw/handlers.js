@@ -104,6 +104,10 @@ function createState () {
     pairDecisions: [],
     /** `/api/fourthought/exchanges` for administrators. */
     exchanges: { admin: true, exchanges: [], source_requests: [], reference_retention: [] },
+    /** Held exchange ids a decision is refused on, as Rhizome refuses one outside its view. */
+    decided: [],
+    /** Decisions on sources and held exchanges, in order: `{ key, approve }` or `{ id, approve, sources }`. */
+    recognitionDecisions: [],
     /** `/api/admin/update/status` for administrators. */
     updateStatus: { version: '1.0.0', latest: '1.0.0', update_available: false, can_apply: false, blockers: [] },
     /** What `/api/admin/update/apply` answers: `{ status, body }`; the requests it took are kept in `updateApplied`. */
@@ -905,6 +909,72 @@ const defaults = {
   'GET /api/fourthought/exchanges': () => {
     if (currentAccount()?.authority !== 'admin') return error(403, 'administrator access required')
     return rhizome.state.exchanges ? HttpResponse.json(rhizome.state.exchanges) : error(404, 'Not Found')
+  },
+
+  // As Rhizome's `recognition_candidates`: `speakers` also holds representations without a login.
+  'GET /api/admin/source-recognition': () => {
+    if (currentAccount()?.authority !== 'admin') return error(403, 'administrator access required')
+    const speakers = rhizome.state.accounts.map((a) => ({ speaker_id: a.speaker.speaker_id, name: a.speaker.display_name }))
+    return HttpResponse.json({ accounts: speakers, speakers, represented: [], historical: [] })
+  },
+
+  // As Rhizome's `decide_source_tracking`: the source's held exchanges go
+  // through once it is kept, and are rejected when it is declined.
+  'POST /api/admin/source-recognition': async ({ request }) => {
+    const { response } = adminTarget(request)
+    if (response) return response
+    const { key, approve } = await body(request)
+    if (typeof approve !== 'boolean') return error(400, 'approval decision required')
+    const queue = rhizome.state.exchanges
+    if (!queue?.source_requests?.some((r) => r.key === key)) return error(404, 'speaker tracking request not found')
+    rhizome.state.recognitionDecisions.push({ key, approve })
+    queue.source_requests = queue.source_requests.filter((r) => r.key !== key)
+    for (const row of queue.exchanges) {
+      const source = row.status === 'held' && row.sources.find((s) => s.key === key)
+      if (!source) continue
+      if (!approve) row.status = 'rejected'
+      else {
+        source.local_speaker_id = `fourthought:speaker:remote-${key}`
+        if (row.sources.every((s) => s.local_speaker_id)) row.status = 'accepted'
+      }
+    }
+    return HttpResponse.json({ key, tracked: approve })
+  },
+
+  // As Rhizome's `decide_source_recognition`. An approval here leaves the
+  // exchange held until the other node approves it too.
+  'POST /api/admin/source-recognition/:eid': async ({ request, params }) => {
+    const { response } = adminTarget(request)
+    if (response) return response
+    const row = rhizome.state.exchanges?.exchanges.find((e) => e.id === params.eid)
+    if (!row) return error(404, 'exchange not found')
+    if (rhizome.state.decided.includes(row.id)) return error(403, 'Exchange is outside this view')
+    if (['accepted', 'rejected'].includes(row.status)) return HttpResponse.json(row)
+    const { approve, sources = {} } = await body(request)
+    if (approve === true) {
+      const known = rhizome.state.accounts.map((a) => a.speaker.speaker_id)
+      if (Object.values(sources).some((id) => id && !known.includes(id))) return error(400, 'choose an existing local speaker or create a remote representation')
+      for (const source of row.sources) source.local_speaker_id ||= sources[source.key] || `fourthought:speaker:remote-${source.key}`
+      row.approved = true
+    } else if (approve === false) {
+      row.status = 'rejected'
+    } else {
+      return error(400, 'approval decision required')
+    }
+    rhizome.state.recognitionDecisions.push({ id: row.id, approve, sources })
+    return HttpResponse.json(row)
+  },
+
+  // As Rhizome's `retry_job`: an administrator sees every job.
+  'POST /api/fourthought/reference-retention/:id/retry': ({ request, params }) => {
+    const acct = currentAccount()
+    if (!acct) return error(401, 'authentication required')
+    if (!csrfOk(request)) return error(403, 'invalid CSRF token')
+    const jobs = acct.authority === 'admin' ? rhizome.state.exchanges?.reference_retention ?? [] : []
+    const job = jobs.find((j) => j.id === params.id)
+    if (!job) return error(404, 'reference retention request not found')
+    if (job.status !== 'retained') job.status = 'pending'
+    return HttpResponse.json({ status: job.status })
   },
 
   'GET /api/admin/update/status': () => {
