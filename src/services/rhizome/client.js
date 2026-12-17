@@ -91,6 +91,12 @@ export function createClient ({ transport, getCsrf, getEpoch = () => 0, refreshC
     pairRequests: () => get('/api/rhizome/v1/pair/requests'),
     exchanges: () => get('/api/fourthought/exchanges'),
     updateStatus: () => get('/api/admin/update/status'),
+    // Asks the origin for new releases, then answers the status.
+    checkUpdate: () => post('/api/admin/update/check', {}),
+    // Hands the update to the launcher; 202 `{ status: 'restarting', target }`, 409 `{ error, status }` when it cannot start.
+    applyUpdate: (target, confirmReleaseSwitch) => post('/api/admin/update/apply', { target, confirm_release_switch: confirmReleaseSwitch }),
+    // Chooses which of the node's addresses `addresses[0]` is: 'same_computer', 'local_network' or 'internet'.
+    prepareShare: (scope) => post('/api/rhizome/v1/settings', { prepare_share: true, address_scope: scope }),
     decidePairRequest: (node_id, approve) =>
       post(`/api/rhizome/v1/pair/requests/${encodeURIComponent(node_id)}/${approve ? 'approve' : 'reject'}`, {}),
     disconnectPeer: (node_id) => del(`/api/rhizome/v1/peers/${encodeURIComponent(node_id)}`),

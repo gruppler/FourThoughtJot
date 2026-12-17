@@ -16,7 +16,8 @@ export function notificationRoute (item, peerIds = [], { feedback = true } = {})
   // node for a connection request, Node for listeners turned away.
   if (ADMIN_EVENTS.has(item?.event)) {
     const query = { notification: item.id }
-    if (item.event !== 'connection') return { path: '/admin/node', query }
+    // The Node page scrolls to its live feed card.
+    if (item.event !== 'connection') return { path: '/admin/node', query, hash: '#listeners' }
     if (item.sender?.node_id) query.request = item.sender.node_id
     return { path: '/admin/network', query }
   }

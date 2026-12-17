@@ -26,6 +26,6 @@ describe('notificationRoute', () => {
     expect(notificationRoute({ id: 'n', event: 'connection', sender: { node_id: 'rhizome:willow' }, target: { thought: '' } }))
       .toEqual({ path: '/admin/network', query: { notification: 'n', request: 'rhizome:willow' } })
     expect(notificationRoute({ id: 'l', event: 'listeners', sender: {}, target: {} }))
-      .toEqual({ path: '/admin/node', query: { notification: 'l' } })
+      .toEqual({ path: '/admin/node', query: { notification: 'l' }, hash: '#listeners' })
   })
 })

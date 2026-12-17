@@ -94,7 +94,7 @@ function createState () {
     votes: [],
     peers: [{ node_id: 'peer-1', name: 'Peer One', url: 'https://peer.test' }],
     /** `/api/rhizome/v1/settings` for administrators; `feed` is null on a node without listener stats. */
-    nodeSettings: { name: 'Home', iris_name: 'Iris', broadcasting: true, addresses: ['https://home.test:4445'], feed: null },
+    nodeSettings: { name: 'Home', iris_name: 'Iris', broadcasting: true, addresses: ['https://home.test:4445'], feed: null, app_url: '', web_push_contact: { value: 'mailto:ops@home.test', saved: '', default: 'mailto:ops@home.test' } },
     warmChecks: 2,
     /** Nodes asking to connect: `{ node_id, name, address, fingerprint }`. */
     pairRequests: [],
@@ -104,6 +104,11 @@ function createState () {
     exchanges: { admin: true, exchanges: [], source_requests: [], reference_retention: [] },
     /** `/api/admin/update/status` for administrators. */
     updateStatus: { version: '1.0.0', latest: '1.0.0', update_available: false, can_apply: false, blockers: [] },
+    /** What `/api/admin/update/apply` answers: `{ status, body }`; the requests it took are kept in `updateApplied`. */
+    updateApply: { status: 202, body: { status: 'restarting', target: '1.1.0' } },
+    updateApplied: [],
+    /** The address `prepare_share` gives for each scope. */
+    shareAddresses: { same_computer: 'https://127.0.0.1:4445', local_network: 'https://192.168.1.2:4445', internet: 'https://home.test:4445' },
     /** This node's advertised browser app, served in its manifest when set. */
     appUrl: null,
     irisName: null,
@@ -834,6 +839,16 @@ const defaults = {
     if ('name' in changes) settings.name = changes.name
     if ('iris_name' in changes) settings.iris_name = changes.iris_name
     if ('broadcasting' in changes) settings.broadcasting = changes.broadcasting
+    if ('app_url' in changes) settings.app_url = changes.app_url
+    if ('web_push_contact' in changes) {
+      const saved = changes.web_push_contact
+      settings.web_push_contact = { ...settings.web_push_contact, saved, value: saved || settings.web_push_contact.default }
+    }
+    if (changes.prepare_share) {
+      const address = rhizome.state.shareAddresses[changes.address_scope]
+      if (!address) return error(400, 'address_scope must be one of same_computer, local_network, internet')
+      settings.addresses = [address]
+    }
     return HttpResponse.json(settings)
   },
 
@@ -850,6 +865,20 @@ const defaults = {
   'GET /api/admin/update/status': () => {
     if (currentAccount()?.authority !== 'admin') return error(403, 'administrator access required')
     return rhizome.state.updateStatus ? HttpResponse.json(rhizome.state.updateStatus) : error(404, 'Not Found')
+  },
+
+  'POST /api/admin/update/check': ({ request }) => {
+    if (currentAccount()?.authority !== 'admin') return error(403, 'administrator access required')
+    if (!csrfOk(request)) return error(403, 'invalid CSRF token')
+    return rhizome.state.updateStatus ? HttpResponse.json(rhizome.state.updateStatus) : error(404, 'Not Found')
+  },
+
+  'POST /api/admin/update/apply': async ({ request }) => {
+    if (currentAccount()?.authority !== 'admin') return error(403, 'administrator access required')
+    if (!csrfOk(request)) return error(403, 'invalid CSRF token')
+    rhizome.state.updateApplied.push(await body(request))
+    const { status, body: answer } = rhizome.state.updateApply
+    return HttpResponse.json(answer, { status })
   },
 
   'POST /api/rhizome/v1/pair/requests/:node_id/:decision': ({ request, params }) => {
