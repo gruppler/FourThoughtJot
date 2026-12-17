@@ -70,7 +70,7 @@ describe('ThoughtCard', () => {
     const long = mountCard({ username: '', speaker_id: 'speaker-0123456789abcdef' })
     expect(find(long, 'speaker').text()).toBe('speaker-01…')
     expect(find(long, 'speaker').attributes('title')).toBeUndefined()
-    expect(await tooltip(find(long, 'speaker'))).toBe('Show thoughts by speaker-01… · speaker-0123456789abcdef')
+    expect(await tooltip(find(long, 'speaker'))).toBe('Show thoughts by speaker-01…')
     expect(find(mountCard({ username: undefined, speaker_id: undefined }), 'speaker').text()).toBe('')
   })
 

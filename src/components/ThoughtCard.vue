@@ -33,8 +33,7 @@
           @keydown.enter.stop
           @keydown.space.stop
         >{{ speaker }}<q-tooltip>{{ speakerTip }}</q-tooltip></router-link>
-        <span v-else data-test="speaker" class="thought-card__speaker text-weight-medium ellipsis">{{ speaker
-          }}<q-tooltip v-if="entry.speaker_id">{{ entry.speaker_id }}</q-tooltip></span>
+        <span v-else data-test="speaker" class="thought-card__speaker text-weight-medium ellipsis">{{ speaker }}</span>
         <span v-if="entry.domain" data-test="domain" class="thought-card__muted no-wrap" :aria-label="domainTip">
           · {{ label(entry.domain) }}
           <q-tooltip>{{ domainTip }}</q-tooltip>
@@ -335,7 +334,7 @@ export default defineComponent({
     const colors = computed(() => typeColor(props.entry.type));
     // A local speaker's name opens the feed filtered to their thoughts.
     const speakerLink = computed(() => speakerRoute(props.entry, speaker.value));
-    const speakerTip = computed(() => `${t("speakerFilterTip", { name: speaker.value || props.entry.speaker_id })} · ${props.entry.speaker_id}`);
+    const speakerTip = computed(() => t("speakerFilterTip", { name: speaker.value }));
     const speaker = computed(() => {
       const { username, local_username: local, speaker_id: id = "" } = props.entry;
       if (username || local) return username || local;
