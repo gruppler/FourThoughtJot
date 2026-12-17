@@ -679,6 +679,10 @@ describe('ChatPage stake proposals', () => {
     expect(cards()[0].find('[data-test="proposal-parent"]').text()).toContain('The river is rising.')
     // Its parent shows once; the other reference beneath.
     await vi.waitFor(() => expect(cards()[0].findAll('[data-test="proposal-reference"]').map((r) => r.text())).toEqual([expect.stringContaining('It rose a metre overnight.')]))
+    // The parent comes before the proposed words, the references after them.
+    const html = cards()[0].html()
+    expect(html.indexOf('data-test="proposal-parent"')).toBeLessThan(html.indexOf('data-test="proposal-thought"'))
+    expect(html.indexOf('data-test="proposal-references"')).toBeGreaterThan(html.indexOf('data-test="proposal-thought"'))
     // The reply sits under its parent, waiting for it.
     expect(cards()[1].attributes('data-depth')).toBe('1')
     expect(cards()[1].find('[data-test="proposal-replies-to-proposal"]').text()).toContain('The river will crest on Friday.')

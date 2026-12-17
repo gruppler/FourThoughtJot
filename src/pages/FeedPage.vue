@@ -61,9 +61,12 @@
       <thought-card
         :entry="entry"
         :peer-name="peerName(entry)"
+        :new-replies="repliesSeen.isNew(entry)"
+        :references="feedReferences.of(entry)"
         :reply-disabled="composer.staking"
         :active="isReplying(entry) ? 'reply' : isVoting(entry) ? 'vote' : null"
         @open="open"
+        @open-reference="(id) => openReference(entry, id)"
         @reply="reply"
         @vote="vote"
       />
@@ -123,6 +126,8 @@ import { useI18n } from "vue-i18n";
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
 import { DEFAULT_FILTERS, useFeedStore } from "stores/feed";
 import { useComposerStore } from "stores/composer";
+import { useRepliesSeenStore } from "stores/replies-seen";
+import { useFeedReferencesStore } from "stores/feed-references";
 import FeedFilters from "components/FeedFilters.vue";
 import ThoughtCard from "components/ThoughtCard.vue";
 import ThoughtCardSkeleton from "components/ThoughtCardSkeleton.vue";
@@ -155,6 +160,14 @@ export default defineComponent({
     const route = useRoute();
     const router = useRouter();
     const feed = useFeedStore();
+    const repliesSeen = useRepliesSeenStore();
+    // The thoughts each card cites, read as cards arrive, as in a thread.
+    const feedReferences = useFeedReferencesStore();
+    watch(() => feed.entries, (entries) => feedReferences.read(entries, feed.filters.source?.peer ?? null), { immediate: true });
+    function openReference(entry, id) {
+      const peer = entry.remote && String(id).startsWith("fourthought:stake:") ? entry.peer_id : null;
+      router.push({ path: `/t/${encodeURIComponent(id)}`, query: peer ? { peer } : {} });
+    }
     const composer = useComposerStore();
     const { open: composeOpen, setOpen } = useComposeDialog();
 
@@ -183,7 +196,12 @@ export default defineComponent({
 
     function staked(entry) {
       const parent = feed.byId[entry.reply_to];
-      if (parent) feed.upsert({ ...parent, reply_count: (parent.reply_count ?? 0) + 1 });
+      if (parent) {
+        const latest = parent.last_reply_at !== undefined ? { last_reply_at: entry.timestamp, last_activity: entry.timestamp } : {};
+        feed.upsert({ ...parent, ...latest, reply_count: (parent.reply_count ?? 0) + 1 });
+        // The reader's own reply is not news to them.
+        repliesSeen.markSeen(parent.id);
+      }
       closeReply();
     }
 
@@ -237,6 +255,8 @@ export default defineComponent({
     // New thoughts wait above the list until asked for, so it does not move while read.
     useFeedListener();
     const newLabel = computed(() => {
+      // Thoughts a reply has moved up are activity, not new thoughts.
+      if (feed.waiting.some((entry) => entry.id in feed.byId)) return t("newActivity");
       const count = feed.waiting.length;
       return feed.waitingMore ? t("newThoughtsMore", { count }) : t("newThoughts", { count }, count);
     });
@@ -246,6 +266,7 @@ export default defineComponent({
     }
 
     onMounted(() => {
+      repliesSeen.start();
       feed.loadPeers();
       show(route.query);
     });
@@ -292,6 +313,9 @@ export default defineComponent({
     onBeforeUnmount(() => observer?.disconnect());
 
     return {
+      feedReferences,
+      openReference,
+      repliesSeen,
       newLabel,
       showNew,
       SKELETON_WIDTHS,

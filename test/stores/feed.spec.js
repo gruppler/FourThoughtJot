@@ -7,6 +7,7 @@ import { atNodeOrigin, resetApp } from '../helpers/app.js'
 import { KEYS, getKV } from 'src/persistence/index.js'
 import { useRhizome } from 'src/services/rhizome/index.js'
 import { RhizomeError } from 'src/services/rhizome/errors.js'
+import { useCapabilitiesStore } from 'src/stores/capabilities.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { DEFAULT_FILTERS, useFeedStore } from 'src/stores/feed.js'
 import { useVoteSummariesStore } from 'src/stores/vote-summaries.js'
@@ -17,6 +18,8 @@ afterEach(resetApp)
 async function signedIn () {
   rhizome.signIn('alice')
   await useSessionStore().init()
+  // Known before the feed asks, so a load's request goes out at once.
+  await useCapabilitiesStore().load()
   return useFeedStore()
 }
 
@@ -387,7 +390,7 @@ describe('useFeedStore', () => {
         await feed.setFilters({ source: { peer: PEER }, q: 'over' })
         const url = seen.find((u) => u.includes('/peers/'))
         expect(url).toContain('/api/rhizome/v1/peers/rhizome%3Apeer/search')
-        expect(params(new URL(url))).toEqual({ q: 'over', include_reply_counts: '1' })
+        expect(params(new URL(url))).toEqual({ q: 'over', roots: '1', include_reply_counts: '1' })
         expect(feed.ids).toEqual([stakeId])
         expect(feed.byId[stakeId]).toEqual({
           stake_id: stakeId,
@@ -410,7 +413,7 @@ describe('useFeedStore', () => {
         const feed = await signedIn()
         await feed.setFilters({ source: { peer: PEER }, speaker: 'spk-far', speakerName: 'Far' })
         const url = seen.find((u) => u.includes('/peers/'))
-        expect(params(new URL(url))).toEqual({ speaker_id: 'spk-far', include_reply_counts: '1' })
+        expect(params(new URL(url))).toEqual({ speaker_id: 'spk-far', roots: '1', include_reply_counts: '1' })
       })
 
       it('defaults the reply count to 0', async () => {
@@ -506,7 +509,7 @@ describe('useFeedStore', () => {
       feed.nextCursor = 'p2'
       const search = vi.spyOn(useRhizome(), 'peerSearch').mockResolvedValue({ entries: [{ stake_id: 's2' }] })
       await feed.loadMore()
-      expect(search).toHaveBeenCalledWith('peer-1', { include_reply_counts: 1, cursor: 'p2' })
+      expect(search).toHaveBeenCalledWith('peer-1', { roots: 1, include_reply_counts: 1, cursor: 'p2' })
       expect(feed.ids).toEqual(['fourthought:stake:peer.test:101', 's2'])
       expect(feed.nextCursor).toBeNull()
     })
@@ -798,6 +801,34 @@ describe('new thoughts', () => {
     await feed.showNew()
     expect(feed.ids).toEqual([two.id, one.id, ...before])
     expect(feed.waiting).toEqual([])
+  })
+
+  it('asks for activity order where the node has it, and moves up a thread a reply revived', async () => {
+    rhizome.state.features = ['activity_order']
+    const feed = await signedIn()
+    const list = vi.spyOn(useRhizome(), 'list')
+    const a = { id: 1, last_activity: '2026-01-03T00:00:00Z' }
+    const b = { id: 2, last_activity: '2026-01-02T00:00:00Z' }
+    list.mockResolvedValueOnce({ entries: [a, b], next_cursor: null })
+    await feed.load()
+    expect(list.mock.calls[0][0]).toMatchObject({ roots: 1, sort: 'activity' })
+
+    const revived = { ...b, last_activity: '2026-01-04T00:00:00Z', last_reply_at: '2026-01-04T00:00:00Z' }
+    list.mockResolvedValueOnce({ entries: [revived, a], next_cursor: null })
+    await feed.checkNew()
+    expect(feed.waiting).toEqual([revived])
+    expect(feed.waitingMore).toBe(false)
+
+    await feed.showNew()
+    expect(feed.ids).toEqual([2, 1])
+    expect(feed.byId[2]).toEqual(revived)
+  })
+
+  it('keeps time order where the node lacks activity order', async () => {
+    const feed = await signedIn()
+    const list = vi.spyOn(useRhizome(), 'list').mockResolvedValue({ entries: [], next_cursor: null })
+    await feed.load()
+    expect(list.mock.calls[0][0]).not.toHaveProperty('sort')
   })
 
   it('forgets waiting thoughts when the list loads again', async () => {

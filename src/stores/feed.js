@@ -78,7 +78,8 @@ export const useFeedStore = defineStore('feed', () => {
     // Rhizome's timeline: whole days, both ends included.
     if (filters.value.dateStart) sent.date_start = filters.value.dateStart
     if (filters.value.dateEnd) sent.date_end = filters.value.dateEnd
-    if (source?.peer) return { ...sent, ...(filters.value.speaker ? { speaker_id: filters.value.speaker } : {}), include_reply_counts: 1 }
+    // A peer's feed, like this node's, lists only thoughts that start a thread.
+    if (source?.peer) return { ...sent, ...(filters.value.speaker ? { speaker_id: filters.value.speaker } : {}), roots: 1, include_reply_counts: 1 }
     if (source === 'mine') {
       const speaker = owner().speakerId
       if (!speaker) throw new RhizomeError('auth', { message: 'not signed in' })
@@ -126,6 +127,10 @@ export const useFeedStore = defineStore('feed', () => {
       if (local instanceof Promise) local = await local
       if (!local) return { entries: [], nextCursor: null }
       sent = cursor ? { ...local, cursor } : local
+      // A node that can puts a thread whose latest reply is newest first.
+      const capabilities = useCapabilitiesStore()
+      const activity = capabilities.features ? capabilities.has('activity_order') : await capabilities.supports('activity_order')
+      if (activity) sent = { ...sent, sort: 'activity' }
       const data = await useRhizome().list({ ...sent, include_votes: 1 })
       // Each entry's vote summary comes with it, so its card needs no request of its own.
       const summaries = useVoteSummariesStore()
@@ -255,10 +260,11 @@ export const useFeedStore = defineStore('feed', () => {
         if (page.entries.length) show(page.entries, page.nextCursor)
         return
       }
+      // A thought already shown counts too when a reply has moved it up.
       const fresh = []
       let overlap = false
       for (const entry of page.entries) {
-        if (entry.id in byId.value) {
+        if (entry.id in byId.value && !moved(entry)) {
           overlap = true
           break
         }
@@ -278,11 +284,18 @@ export const useFeedStore = defineStore('feed', () => {
    */
   function showNew () {
     if (waitingMore.value) return load()
-    const fresh = waiting.value.filter((entry) => !(entry.id in byId.value))
+    const fresh = waiting.value.filter((entry) => !(entry.id in byId.value) || moved(entry))
+    const top = new Set(fresh.map((entry) => entry.id))
     for (const entry of fresh) byId.value[entry.id] = entry
-    ids.value.unshift(...fresh.map((entry) => entry.id))
+    ids.value = [...fresh.map((entry) => entry.id), ...ids.value.filter((id) => !top.has(id))]
     waiting.value = []
     return Promise.resolve()
+  }
+
+  // Whether `entry` is shown with an older latest activity than it now has.
+  function moved (entry) {
+    const shown = byId.value[entry.id]
+    return Boolean(shown && entry.last_activity && entry.last_activity !== shown.last_activity)
   }
 
   /** Repeats the request that set `error`: the next page, or else page 1. */

@@ -19,6 +19,8 @@
       <thought-reference :id="parentId" :entry="entryOf(parentId)" :loading="entryOf(parentId) === undefined" data-test="proposal-parent" @open="open(parentId)" />
     </div>
 
+    <div v-if="!editing" class="stake-proposal__text jot-selectable" data-test="proposal-thought">{{ current.thought }}</div>
+
     <div v-if="referenceIds.length || referencedProposals.length" data-test="proposal-references" class="stake-proposal__links column no-wrap">
       <div class="text-caption text-grey-7">{{ t("Refers to") }}</div>
       <thought-reference
@@ -36,7 +38,6 @@
     </div>
 
     <template v-if="!editing">
-      <div class="stake-proposal__text jot-selectable" data-test="proposal-thought">{{ current.thought }}</div>
       <div class="row items-center no-wrap q-gutter-x-md stake-proposal__meters">
         <score-meter
           v-for="score in scores"

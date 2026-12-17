@@ -102,6 +102,7 @@ import { cameBack, saveThreadPlace } from "src/composables/thread-scroll.js";
 import { useThreadStore } from "stores/thread";
 import { useComposerStore } from "stores/composer";
 import { useFeedStore } from "stores/feed";
+import { useRepliesSeenStore } from "stores/replies-seen";
 import ThreadTree from "components/ThreadTree.vue";
 import ThoughtCardSkeleton from "components/ThoughtCardSkeleton.vue";
 import InlineActions, { revealBy } from "components/InlineActions.vue";
@@ -138,6 +139,13 @@ export default defineComponent({
     const thread = useThreadStore();
     const composer = useComposerStore();
     const feed = useFeedStore();
+    // Reading a thread of this node sees its replies, up to leaving it.
+    const repliesSeen = useRepliesSeenStore();
+    const seeReplies = () => {
+      if (thread.rootId != null && thread.peerId == null) repliesSeen.markSeen(thread.rootId);
+    };
+    watch(() => [thread.rootId, thread.peerId, thread.loading], seeReplies);
+    onBeforeUnmount(seeReplies);
     const chat = useChatStore();
     const session = useSessionStore();
     // As in Rhizome: agents, and some model to run them on.
@@ -251,6 +259,7 @@ export default defineComponent({
 
     function staked(entry) {
       thread.insert(entry);
+      seeReplies();
       const parent = feed.byId[entry.reply_to];
       if (parent) feed.upsert({ ...parent, reply_count: (parent.reply_count ?? 0) + 1 });
       closeReply();

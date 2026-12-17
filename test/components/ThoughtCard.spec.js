@@ -435,10 +435,10 @@ describe('ThoughtCard more actions', () => {
 })
 
 describe('ThoughtCard references', () => {
-  it('lists the cited thoughts above its text, in their type colours, each opening its own', async () => {
+  it('lists the cited thoughts below its text, in their type colours, each opening its own', async () => {
     const wrapper = mountCard({}, { references: [{ id: 7, entry: { id: 7, type: 'question', thought: 'Why?', username: 'Ada' } }, { id: 8, unavailable: true }] })
     const html = wrapper.html()
-    expect(html.indexOf('data-test="references"')).toBeLessThan(html.indexOf('data-test="thought"'))
+    expect(html.indexOf('data-test="references"')).toBeGreaterThan(html.indexOf('data-test="thought"'))
     const strip = wrapper.find('[data-test="reference"]')
     expect(strip.text()).toBe('Why?')
     expect(strip.attributes('style')).toContain('border-left-color')
@@ -548,6 +548,25 @@ describe('ThoughtCard speaker mentions', () => {
     expect(found[0].attributes('title')).toBeUndefined()
     expect(await tooltip(found[1])).toBe('Show thoughts by Carol')
     expect(find(wrapper, 'thought').text()).toBe('Ask @Bob and @Carol, not @Dan.')
+  })
+})
+
+describe('ThoughtCard latest reply', () => {
+  it('shows when the thread was last answered, highlighted while it is new to the reader', async () => {
+    const reply = new Date(Date.now() - 5 * 60000).toISOString()
+    const wrapper = mountCard({ last_reply_at: reply, type: 'prediction' })
+    const line = find(wrapper, 'last-reply')
+    expect(line.text()).toContain('Latest reply 5 minutes ago')
+    expect(line.classes()).not.toContain('text-prediction-ink')
+    await wrapper.setProps({ newReplies: true })
+    expect(find(wrapper, 'last-reply').text()).toContain('New replies · 5 minutes ago')
+    expect(find(wrapper, 'last-reply').classes()).toContain('text-prediction-ink')
+    await find(wrapper, 'last-reply').trigger('click')
+    expect(wrapper.emitted('open')).toHaveLength(1)
+  })
+
+  it('shows nothing for a thought without a reply time', () => {
+    expect(mountCard().find('[data-test="last-reply"]').exists()).toBe(false)
   })
 })
 

@@ -66,17 +66,6 @@
           <q-tooltip>{{ tierTip }}</q-tooltip>
         </q-icon>
       </div>
-      <div v-if="references.length" data-test="references" class="thought-card__references column">
-        <thought-reference
-          v-for="item in references"
-          :id="item.id"
-          :key="String(item.id)"
-          :entry="item.loading ? undefined : item.entry ?? null"
-          :reason="item.reason || ''"
-          :loading="Boolean(item.loading)"
-          @open="$emit('open-reference', item.id)"
-        />
-      </div>
       <div data-test="thought" class="thought-card__text jot-selectable">
         <template v-for="(part, i) in textParts" :key="i">
           <router-link
@@ -97,6 +86,31 @@
           ><template v-else>{{ part.text }}</template>
         </template>
       </div>
+      <div v-if="references.length" data-test="references" class="thought-card__references column">
+        <thought-reference
+          v-for="item in references"
+          :id="item.id"
+          :key="String(item.id)"
+          :entry="item.loading ? undefined : item.entry ?? null"
+          :reason="item.reason || ''"
+          :loading="Boolean(item.loading)"
+          @open="$emit('open-reference', item.id)"
+        />
+      </div>
+      <button
+        v-if="lastReply"
+        type="button"
+        data-test="last-reply"
+        class="thought-card__last-reply row items-center no-wrap"
+        :class="newReplies ? ['thought-card__last-reply--new', 'text-weight-medium', `text-${colors.ink}`] : 'thought-card__muted'"
+        @click.stop="$emit('open', entry)"
+        @keydown.enter.stop
+        @keydown.space.stop
+      >
+        <q-icon :name="icons.reply" size="16px" class="q-mr-xs" />
+        {{ newReplies ? t("newReplies", { time: lastReply }) : t("latestReply", { time: lastReply }) }}
+        <q-tooltip>{{ formatTimestamp(entry.last_reply_at) }}</q-tooltip>
+      </button>
     </div>
 
     <div class="thought-card__footer row items-center no-wrap">
@@ -271,6 +285,8 @@ export default defineComponent({
     entry: { type: Object, required: true },
     // The thoughts it cites, `{ id, entry }` or `{ id, unavailable }`, shown above its text.
     references: { type: Array, default: () => [] },
+    /** Whether the thread has replies since the reader last saw them. */
+    newReplies: { type: Boolean, default: false },
     peerName: { type: String, default: "" },
     replyDisabled: { type: Boolean, default: false },
     // Which of this thought's forms is open below it: 'reply', 'vote' or null.
@@ -341,6 +357,8 @@ export default defineComponent({
       return id.length > MAX_ID ? `${id.slice(0, MAX_ID - 2)}…` : id;
     });
     const time = computed(() => relativeTime(props.entry.timestamp, locale.value));
+    // The thread's latest reply, as an activity-ordered feed gives it.
+    const lastReply = computed(() => (props.entry.last_reply_at ? relativeTime(props.entry.last_reply_at, locale.value) : ""));
     // The exact time, in the browser's own date and time format.
     const fullTime = computed(() => formatTimestamp(props.entry.timestamp));
     const label = (value) => (KNOWN.has(value) ? t(capitalize(value)) : value);
@@ -451,6 +469,7 @@ export default defineComponent({
       tierTip,
       replies,
       repliesTip,
+      lastReply,
       remoteLabel,
       root,
       voteCount,
@@ -524,7 +543,21 @@ $card-types: (
 }
 .thought-card__references {
   gap: 4px;
-  margin-bottom: 6px;
+  margin-top: 8px;
+}
+.thought-card__last-reply {
+  align-self: flex-start;
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+.thought-card__last-reply:hover {
+  text-decoration: underline;
 }
 .thought-card__mention {
   padding: 0 3px;

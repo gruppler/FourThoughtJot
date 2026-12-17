@@ -12,6 +12,7 @@ import { forgetThreadPlaces } from 'src/composables/thread-scroll.js'
 import { forgetPlaces } from 'src/utils/places.js'
 import { useMentionableStore } from 'src/stores/mentionable.js'
 import { useNotificationSettingsStore } from 'src/stores/notification-settings.js'
+import { useFeedReferencesStore } from 'src/stores/feed-references.js'
 
 /**
  * Resets the account-scoped stores (the feed, the open thread, the
@@ -44,6 +45,7 @@ export function resetOnSessionChange () {
     chat.reset()
     notifications.reset()
     feed.reset()
+    useFeedReferencesStore().reset()
     thread.reset()
     forgetThreadPlaces()
     useMentionableStore().reset()
