@@ -344,7 +344,15 @@
 
 
         <chat-references v-model:open="finding" class="q-px-md" :class="{ 'q-pt-sm': chat.attached.length || finding }" />
-        <form ref="composerEl" class="chat-page__composer row items-end no-wrap q-pa-md" data-test="composer" @submit.prevent="send">
+        <!-- On a phone the message gets the full width, and the tools and Send
+             share a row beneath it, each still a full-size target. -->
+        <form
+          ref="composerEl"
+          class="chat-page__composer row items-end no-wrap q-pa-md"
+          :class="{ 'chat-page__composer--stacked': narrow }"
+          data-test="composer"
+          @submit.prevent="send"
+        >
           <!-- Above the box, as wide as it: typing `/` keeps the input focused;
                the `/` button puts the focus in the list instead. -->
           <q-menu
@@ -407,50 +415,52 @@
               </q-item>
             </q-list>
           </q-menu>
-          <q-btn
-            data-test="chat-reference-open"
-            round
-            flat
-            :color="finding ? 'primary' : undefined"
-            :icon="icons.reference"
-            :aria-label="t('referToThought', { name: irisName })"
-            :aria-expanded="String(finding)"
-            :disable="!chat.loaded"
-            @click="finding = !finding"
-          >
-            <q-tooltip>{{ t("referToThought", { name: irisName }) }}</q-tooltip>
-          </q-btn>
-          <q-btn
-            data-test="chat-commands-open"
-            round
-            flat
-            :color="commandList ? 'primary' : undefined"
-            icon="mdi-slash-forward-box"
-            :aria-label="t('Commands')"
-            :aria-expanded="String(Boolean(commandList))"
-            :disable="!chat.loaded"
-            @click="toggleCommands"
-          >
-            <q-tooltip>{{ t("Commands") }}</q-tooltip>
-          </q-btn>
-          <q-btn
-            v-if="chat.thinks"
-            data-test="chat-think"
-            round
-            flat
-            :color="settings.thinkFirst ? 'primary' : undefined"
-            :icon="icons.think"
-            :aria-label="t('thinkFirst', { name: irisName })"
-            :aria-pressed="String(settings.thinkFirst)"
-            @click="settings.setThinkFirst(!settings.thinkFirst)"
-          >
-            <q-tooltip>{{ t(settings.thinkFirst ? "thinkFirstOn" : "thinkFirstOff", { name: irisName }) }}</q-tooltip>
-          </q-btn>
+          <div class="chat-page__tools row no-wrap items-center" data-test="chat-tools">
+            <q-btn
+              data-test="chat-reference-open"
+              round
+              flat
+              :color="finding ? 'primary' : undefined"
+              :icon="icons.reference"
+              :aria-label="t('referToThought', { name: irisName })"
+              :aria-expanded="String(finding)"
+              :disable="!chat.loaded"
+              @click="finding = !finding"
+            >
+              <q-tooltip>{{ t("referToThought", { name: irisName }) }}</q-tooltip>
+            </q-btn>
+            <q-btn
+              data-test="chat-commands-open"
+              round
+              flat
+              :color="commandList ? 'primary' : undefined"
+              icon="mdi-slash-forward-box"
+              :aria-label="t('Commands')"
+              :aria-expanded="String(Boolean(commandList))"
+              :disable="!chat.loaded"
+              @click="toggleCommands"
+            >
+              <q-tooltip>{{ t("Commands") }}</q-tooltip>
+            </q-btn>
+            <q-btn
+              v-if="chat.thinks"
+              data-test="chat-think"
+              round
+              flat
+              :color="settings.thinkFirst ? 'primary' : undefined"
+              :icon="icons.think"
+              :aria-label="t('thinkFirst', { name: irisName })"
+              :aria-pressed="String(settings.thinkFirst)"
+              @click="settings.setThinkFirst(!settings.thinkFirst)"
+            >
+              <q-tooltip>{{ t(settings.thinkFirst ? "thinkFirstOn" : "thinkFirstOff", { name: irisName }) }}</q-tooltip>
+            </q-btn>
+          </div>
           <q-input
             ref="input"
             v-model="draft"
             data-test="input"
-            class="col"
+            class="chat-page__input col"
             type="textarea"
             autogrow
             outlined
@@ -466,6 +476,7 @@
           <q-btn
             v-if="chat.running"
             data-test="stop"
+            class="chat-page__send"
             round
             color="negative"
             text-color="white"
@@ -478,6 +489,7 @@
           <q-btn
             v-else
             data-test="send"
+            class="chat-page__send"
             type="submit"
             round
             color="primary"
@@ -1163,6 +1175,31 @@ export default defineComponent({
 }
 .body--dark .chat-page__composer {
   box-shadow: 0 -4px 6px -2px rgba(0, 0, 0, 0.6);
+}
+.chat-page__tools {
+  gap: 8px;
+}
+.chat-page__composer--stacked {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas:
+    "input input"
+    "tools send";
+  align-items: center;
+  row-gap: 8px;
+  column-gap: 8px;
+  padding-top: 12px;
+  padding-bottom: 8px;
+}
+.chat-page__composer--stacked .chat-page__input {
+  grid-area: input;
+}
+.chat-page__composer--stacked .chat-page__tools {
+  grid-area: tools;
+  gap: 4px;
+}
+.chat-page__composer--stacked .chat-page__send {
+  grid-area: send;
 }
 </style>
 
