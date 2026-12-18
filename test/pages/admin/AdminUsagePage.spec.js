@@ -108,6 +108,43 @@ describe('AdminUsagePage', () => {
     ])
   })
 
+  it('lists models by cost', async () => {
+    rhizome.state.cost.by_model = [
+      { model: 'qwen3:8b', calls: 70, cost: 0 },
+      { model: 'claude-sonnet', calls: 50, cost: 12.3456 }
+    ]
+    const { wrapper } = await mountAdmin()
+    const rows = wrapper.findAll('[data-test="admin-usage-model"]').map((r) => r.findAll('td').map((c) => c.text()))
+    expect(rows).toEqual([['claude-sonnet', '50', '$12.35'], ['qwen3:8b', '70', '$0.00']])
+  })
+
+  it("lists the node's last calls, newest first as the node sends them, in local time", async () => {
+    rhizome.state.cost.recent = [
+      { timestamp: '2026-12-17T16:51:29.989611', module: 'cognicist', model: 'qwen3:8b', input_tokens: 5196, output_tokens: 654, cost: 0, model_run_id: null },
+      { timestamp: '2026-12-17T09:05:00', module: 'distill', model: 'claude-sonnet', input_tokens: 1200, output_tokens: 80, cost: 0.0123, model_run_id: 'run-1' }
+    ]
+    const { wrapper } = await mountAdmin()
+    expect(wrapper.find('[data-test="admin-usage-calls"]').text()).toContain("The node's last 2 model calls, newest first.")
+    const rows = wrapper.findAll('[data-test="admin-usage-call"]').map((r) => r.findAll('td').map((c) => c.text()))
+    const when = (iso) => new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso))
+    expect(rows).toEqual([
+      [when('2026-12-17T16:51:29.989'), 'cognicist', 'qwen3:8b', '5,196', '654', '$0.00'],
+      [when('2026-12-17T09:05:00'), 'distill', 'claude-sonnet', '1,200', '80', '$0.01']
+    ])
+    expect(rows[0][0]).toMatch(/Dec 17, 2026, 4:51\sPM/)
+  })
+
+  it('shows a time it cannot read as the node wrote it', async () => {
+    rhizome.state.cost.recent = [{ timestamp: 'yesterday', module: 'chat', model: 'm', input_tokens: 1, output_tokens: 1, cost: 0 }]
+    const { wrapper } = await mountAdmin()
+    expect(wrapper.find('[data-test="admin-usage-call"] td').text()).toBe('yesterday')
+  })
+
+  it('leaves out the calls when the node lists none', async () => {
+    const { wrapper } = await mountAdmin()
+    expect(wrapper.find('[data-test="admin-usage-calls"]').exists()).toBe(false)
+  })
+
   it('says the node keeps no usage', async () => {
     rhizome.state.cost = null
     const { wrapper } = await mountAdmin()

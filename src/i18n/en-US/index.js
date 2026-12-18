@@ -620,4 +620,11 @@ export default {
   "The model settings could not be saved.": "The model settings could not be saved.",
   "ChatGPT could not be connected.": "ChatGPT could not be connected.",
   "ChatGPT could not be disconnected.": "ChatGPT could not be disconnected.",
+  "By model": "By model",
+  Model: "Model",
+  "Recent calls": "Recent calls",
+  recentCallsHelp: "The node's last {n} model calls, newest first.",
+  Time: "Time",
+  "Tokens in": "Tokens in",
+  "Tokens out": "Tokens out",
 };

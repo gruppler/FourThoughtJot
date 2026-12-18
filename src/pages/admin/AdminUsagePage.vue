@@ -82,6 +82,57 @@
           </q-markup-table>
         </q-card-section>
       </q-card>
+
+      <q-card v-if="!empty && byModel.length" flat bordered>
+        <q-card-section class="jot-stack">
+          <div class="text-subtitle1">{{ t("By model") }}</div>
+          <q-markup-table flat dense>
+            <thead>
+              <tr>
+                <th class="text-left">{{ t("Model") }}</th>
+                <th class="text-right">{{ t("Calls") }}</th>
+                <th class="text-right">{{ t("Cost") }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in byModel" :key="row.model" data-test="admin-usage-model">
+                <td class="text-left">{{ row.model }}</td>
+                <td class="text-right">{{ count(row.calls) }}</td>
+                <td class="text-right">{{ money(row.cost) }}</td>
+              </tr>
+            </tbody>
+          </q-markup-table>
+        </q-card-section>
+      </q-card>
+
+      <q-card v-if="!empty && calls.length" flat bordered data-test="admin-usage-calls">
+        <q-card-section class="jot-stack">
+          <div class="text-subtitle1">{{ t("Recent calls") }}</div>
+          <div class="text-caption text-grey-7">{{ t("recentCallsHelp", { n: calls.length }) }}</div>
+          <q-markup-table flat dense class="admin-usage__calls">
+            <thead>
+              <tr>
+                <th class="text-left">{{ t("Time") }}</th>
+                <th class="text-left">{{ t("Module") }}</th>
+                <th class="text-left">{{ t("Model") }}</th>
+                <th class="text-right">{{ t("Tokens in") }}</th>
+                <th class="text-right">{{ t("Tokens out") }}</th>
+                <th class="text-right">{{ t("Cost") }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(call, i) in calls" :key="i" data-test="admin-usage-call">
+                <td class="text-left">{{ call.when }}</td>
+                <td class="text-left">{{ call.module }}</td>
+                <td class="text-left">{{ call.model }}</td>
+                <td class="text-right">{{ count(call.input_tokens) }}</td>
+                <td class="text-right">{{ count(call.output_tokens) }}</td>
+                <td class="text-right">{{ money(call.cost) }}</td>
+              </tr>
+            </tbody>
+          </q-markup-table>
+        </q-card-section>
+      </q-card>
     </template>
   </div>
 </template>
@@ -105,7 +156,8 @@ function cutoffDate() {
 
 /**
  * What the node's model use has cost, for administrators: today against the
- * daily budget, the last 30 days, and which modules spent it. It reads when
+ * daily budget, the last 30 days, which modules and models spent it, and the
+ * node's last 50 calls. It reads when
  * opened and when the window gains focus, and does not poll: the figures
  * only move while someone is using the node.
  */
@@ -151,6 +203,18 @@ export default defineComponent({
     });
     const empty = computed(() => !days.value.length && !(usage.value?.by_module ?? []).length);
     const modules = computed(() => [...(usage.value?.by_module ?? [])].sort((a, b) => b.cost - a.cost));
+    const byModel = computed(() => [...(usage.value?.by_model ?? [])].sort((a, b) => b.cost - a.cost));
+
+    // Rhizome's last 50 calls, newest first. It stamps them in the node's
+    // local time with no offset, which Date reads as this browser's local
+    // time; the two match for a node in the same zone.
+    const calls = computed(() => (usage.value?.recent ?? []).map((call) => {
+      const at = new Date(String(call.timestamp ?? "").replace(/(\.\d{3})\d+/, "$1"));
+      const when = Number.isNaN(at.getTime())
+        ? String(call.timestamp ?? "")
+        : new Intl.DateTimeFormat(locale.value, { dateStyle: "medium", timeStyle: "short" }).format(at);
+      return { ...call, when };
+    }));
 
     // A read that started before a newer one must not put back older figures.
     let seq = 0;
@@ -182,12 +246,16 @@ export default defineComponent({
     });
     onBeforeUnmount(() => window.removeEventListener("focus", load));
 
-    return { t, usage, failed, loaded, budget, days, modules, empty, money, count, NEARLY };
+    return { t, usage, failed, loaded, budget, days, modules, byModel, calls, empty, money, count, NEARLY };
   },
 });
 </script>
 
 <style scoped>
+.admin-usage__calls {
+  max-height: 480px;
+  overflow: auto;
+}
 .admin-usage__days {
   display: flex;
   align-items: flex-end;

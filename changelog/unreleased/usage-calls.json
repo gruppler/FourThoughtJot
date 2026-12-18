@@ -1,0 +1,9 @@
+{
+  "bump": "minor",
+  "changes": [
+    {
+      "type": "added",
+      "description": "Admin's Usage page lists what each model cost and the node's last 50 model calls."
+    }
+  ]
+}
