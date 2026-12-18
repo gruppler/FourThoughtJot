@@ -8,8 +8,9 @@ its updates.
 
 - **Name:** FourThought Jot
 - **Homepage:** none
-- **Privacy policy:** https://gruppler.github.io/fourthought-jot/privacy.html
-  (GitHub Pages; a copy of `public/privacy.html`. On AMO, paste the policy's
+- **Privacy policy:** https://gruppler.github.io/FourThoughtJot/privacy.html
+  (GitHub Pages, from the repo's `gh-pages` branch: a copy of
+  `public/privacy.html`, so copy it there again when it changes. On AMO, paste the policy's
   text into the listing's Privacy Policy field as well.)
 - **Support:** https://github.com/gruppler/FourThoughtJot/issues (AMO's support site field; leave its support email
   empty). The Chrome dashboard still asks for a verified contact email on the
