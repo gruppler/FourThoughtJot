@@ -1,8 +1,11 @@
 /* eslint-env node */
 import { configure } from 'quasar/wrappers'
 import { config as configDotenv } from 'dotenv'
+import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import VueI18nPlugin from '@intlify/unplugin-vue-i18n/vite'
+
+const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'))
 
 let envParsed = {}
 try {
@@ -47,7 +50,8 @@ export default configure(function (ctx) {
         node: 'node20'
       },
       vueRouterMode: ctx.modeName === 'bex' ? 'hash' : 'history',
-      env: envParsed,
+      // APP_VERSION feeds Settings' version and the What's new dialog.
+      env: { ...envParsed, APP_VERSION: pkg.version },
 
       vitePlugins: [
         [

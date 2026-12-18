@@ -1,0 +1,13 @@
+{
+  "bump": "minor",
+  "changes": [
+    {
+      "type": "added",
+      "description": "After an update, What's new lists what changed since your last visit. Turn it off in Settings."
+    },
+    {
+      "type": "added",
+      "description": "Settings shows which version of Jot you have, and can check for a new one."
+    }
+  ]
+}

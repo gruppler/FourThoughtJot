@@ -12,6 +12,12 @@ import { useSessionStore } from 'src/stores/session.js'
 import { useOutboxStore } from 'src/stores/outbox.js'
 import AppLayout from 'src/layouts/AppLayout.vue'
 import OutboxBadge from 'src/components/OutboxBadge.vue'
+import { useSettingsStore } from 'src/stores/settings.js'
+import { shouldShowAfterUpdate } from 'src/utils/changelog.js'
+
+// src/changelog.json has no releases until the first one, so whether this
+// load follows an update is decided here.
+vi.mock('src/utils/changelog.js', async (original) => ({ ...(await original()), shouldShowAfterUpdate: vi.fn(() => false) }))
 
 installQuasarPlugin()
 
@@ -55,6 +61,23 @@ async function openMenu (wrapper) {
 }
 
 describe('AppLayout', () => {
+  it("opens What's new once after an update with unseen releases, as its setting asks", async () => {
+    shouldShowAfterUpdate.mockReturnValueOnce(true)
+    const { router } = await mountLayout()
+    await vi.waitFor(() => expect(router.currentRoute.value.hash).toBe('#whats-new'))
+    expect(shouldShowAfterUpdate).toHaveBeenLastCalledWith(useSettingsStore().whatsNewAfterUpdate)
+    expect(document.body.querySelector('[data-test="whats-new"]')).not.toBeNull()
+  })
+
+  it("leaves What's new closed otherwise, and closes it on request", async () => {
+    const { router, wrapper } = await mountLayout()
+    expect(router.currentRoute.value.hash).toBe('')
+    await router.push('/#whats-new')
+    await flushPromises()
+    wrapper.findComponent({ name: 'WhatsNewDialog' }).vm.$emit('update:modelValue', false)
+    await vi.waitFor(() => expect(router.currentRoute.value.hash).toBe(''))
+  })
+
   it('shows the title, the outbox badge and the routed page', async () => {
     useOutboxStore().items = [{ clientId: 'c', kind: 'vote', payload: {}, queuedAt: '', attempts: 0, lastError: null, state: 'queued', speakerId: 'spk-alice', nodeUrl: 'http://node.test' }]
     const { wrapper } = await mountLayout()

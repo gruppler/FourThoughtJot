@@ -13,7 +13,8 @@ const BOOLEANS = [true, false]
  * with, and where the extension's Open Jot opens the app (`openIn`: the
  * browser's side panel, `'panel'`, or a new `'tab'`), and whether staking a
  * thought or casting a vote directly asks first (`confirmStakes`), and
- * whether Iris thinks before answering where the node can (`thinkFirst`). Stored
+ * whether Iris thinks before answering where the node can (`thinkFirst`), and
+ * whether What's new opens after an update (`whatsNewAfterUpdate`). Stored
  * fields that are not valid values are ignored on `load()`.
  */
 export const useSettingsStore = defineStore('settings', () => {
@@ -23,6 +24,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const openIn = ref('panel')
   const confirmStakes = ref(true)
   const thinkFirst = ref(false)
+  const whatsNewAfterUpdate = ref(true)
 
   let loading = null
   // Fields set since the running `load()` started. Their values are newer than
@@ -31,7 +33,7 @@ export const useSettingsStore = defineStore('settings', () => {
 
   /** Writes the current settings. Best-effort: a storage failure is ignored. */
   function persist () {
-    const value = { dark: dark.value, defaultTier: defaultTier.value, defaultDomain: defaultDomain.value, openIn: openIn.value, confirmStakes: confirmStakes.value, thinkFirst: thinkFirst.value }
+    const value = { dark: dark.value, defaultTier: defaultTier.value, defaultDomain: defaultDomain.value, openIn: openIn.value, confirmStakes: confirmStakes.value, thinkFirst: thinkFirst.value, whatsNewAfterUpdate: whatsNewAfterUpdate.value }
     return getKV().set(KEYS.settings, value).then(() => {}, () => {})
   }
 
@@ -51,7 +53,8 @@ export const useSettingsStore = defineStore('settings', () => {
       [defaultDomain, 'defaultDomain', ALLOWED_DOMAINS],
       [openIn, 'openIn', OPEN_IN],
       [confirmStakes, 'confirmStakes', BOOLEANS],
-      [thinkFirst, 'thinkFirst', BOOLEANS]
+      [thinkFirst, 'thinkFirst', BOOLEANS],
+      [whatsNewAfterUpdate, 'whatsNewAfterUpdate', BOOLEANS]
     ]
     let applied = false
     for (const [field, key, allowed] of fields) {
@@ -135,5 +138,12 @@ export const useSettingsStore = defineStore('settings', () => {
     return persist()
   }
 
-  return { dark, defaultTier, defaultDomain, openIn, confirmStakes, thinkFirst, load, setDark, setDefaults, setOpenIn, setConfirmStakes, setThinkFirst }
+  /** Sets whether What's new opens after an update. */
+  function setWhatsNewAfterUpdate (value) {
+    whatsNewAfterUpdate.value = Boolean(value)
+    dirty.add('whatsNewAfterUpdate')
+    return persist()
+  }
+
+  return { dark, defaultTier, defaultDomain, openIn, confirmStakes, thinkFirst, whatsNewAfterUpdate, load, setDark, setDefaults, setOpenIn, setConfirmStakes, setThinkFirst, setWhatsNewAfterUpdate }
 })

@@ -568,4 +568,20 @@ export default {
       "Certainly True",
     ],
   },
+
+  // What's new and Check for updates.
+  About: "About",
+  "FourThought Jot {version}": "FourThought Jot {version}",
+  "What's new": "What's new",
+  "Check for updates": "Check for updates",
+  "A new version is ready.": "A new version is ready.",
+  "You have the latest version.": "You have the latest version.",
+  "Could not check for updates. Try again when you're online.": "Could not check for updates. Try again when you're online.",
+  "Show what's new after an update": "Show what's new after an update",
+  "No releases yet.": "No releases yet.",
+  New: "New",
+  Added: "Added",
+  Changed: "Changed",
+  Fixed: "Fixed",
+  Removed: "Removed",
 };

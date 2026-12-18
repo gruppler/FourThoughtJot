@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { CHECK_MS, FRESH_MS, applyUpdate, holdUpdate, offerUpdate, resetAppUpdate, setBusy, state, watchForUpdates } from 'src/services/app-update.js'
+import { CHECK_MS, FRESH_MS, applyUpdate, checkForUpdate, holdUpdate, offerUpdate, resetAppUpdate, setBusy, state, watchForUpdates } from 'src/services/app-update.js'
 
 let hidden = false
 let reload
@@ -99,5 +99,47 @@ describe('app updates', () => {
     holdUpdate('chat-draft', false)
     worker.dispatchEvent(new Event('controllerchange'))
     expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  describe('checkForUpdate', () => {
+    it('says there is no service worker to ask until one registers', async () => {
+      expect(state.registered).toBe(false)
+      expect(await checkForUpdate()).toBe('unsupported')
+      watchForUpdates({ ...fakeRegistration(), waiting: null })
+      expect(state.registered).toBe(true)
+    })
+
+    it('reports no new version', async () => {
+      const registration = { ...fakeRegistration(), waiting: null }
+      watchForUpdates(registration)
+      expect(await checkForUpdate()).toBe('current')
+      expect(registration.update).toHaveBeenCalled()
+      expect(state.ready).toBe(false)
+    })
+
+    it('offers a version found waiting, and one still downloading through the updated() hook', async () => {
+      const registration = fakeRegistration()
+      watchForUpdates(registration)
+      expect(await checkForUpdate()).toBe('found')
+      expect(state.ready).toBe(true)
+      resetAppUpdate()
+      watchForUpdates({ ...fakeRegistration(), waiting: null, installing: {} })
+      expect(await checkForUpdate()).toBe('found')
+      expect(state.ready).toBe(false)
+    })
+
+    it('says a version is already waiting without asking again', async () => {
+      const registration = fakeRegistration()
+      watchForUpdates(registration)
+      offerUpdate(registration)
+      registration.update.mockClear()
+      expect(await checkForUpdate()).toBe('ready')
+      expect(registration.update).not.toHaveBeenCalled()
+    })
+
+    it('rejects when the request fails', async () => {
+      watchForUpdates({ ...fakeRegistration(), update: vi.fn().mockRejectedValue(new Error('offline')) })
+      await expect(checkForUpdate()).rejects.toThrow('offline')
+    })
   })
 })

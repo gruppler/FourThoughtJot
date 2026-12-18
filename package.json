@@ -21,7 +21,12 @@
     "build:chrome": "quasar build -m bex -T chrome",
     "build:firefox": "quasar build -m bex -T firefox",
     "deploy:pwa": "sh deploy/deploy-pwa.sh",
-    "extension": "node deploy/extension.mjs"
+    "extension": "node deploy/extension.mjs",
+    "changelog": "node scripts/changelog.mjs",
+    "changelog:check": "node scripts/changelog.mjs --check",
+    "changelog:unreleased": "node scripts/changelog.mjs --unreleased",
+    "changelog:collect": "node scripts/changelog.mjs --collect",
+    "changelog:release": "node scripts/changelog.mjs --release"
   },
   "dependencies": {
     "@quasar/extras": "^1.16.9",

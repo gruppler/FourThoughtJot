@@ -73,6 +73,8 @@
         <outbox-list />
       </q-card-section>
     </q-card>
+
+    <about-card />
   </q-page>
 </template>
 
@@ -87,6 +89,7 @@ import OutboxList from "components/OutboxList.vue";
 import ChangePasswordForm from "components/ChangePasswordForm.vue";
 import ExtensionCard from "components/ExtensionCard.vue";
 import NotificationsCard from "components/NotificationsCard.vue";
+import AboutCard from "components/AboutCard.vue";
 
 const THEME_LABELS = new Map([
   ["auto", "Auto theme"],
@@ -102,7 +105,7 @@ const NEXT_THEME = new Map([
 
 export default defineComponent({
   name: "SettingsPage",
-  components: { DefaultsSelects, OutboxList, ChangePasswordForm, ExtensionCard, NotificationsCard },
+  components: { DefaultsSelects, OutboxList, ChangePasswordForm, ExtensionCard, NotificationsCard, AboutCard },
   setup() {
     const { t } = useI18n();
     const session = useSessionStore();

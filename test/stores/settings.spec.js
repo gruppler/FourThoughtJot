@@ -7,7 +7,7 @@ import { useSettingsStore } from 'src/stores/settings.js'
 beforeEach(() => atNodeOrigin())
 afterEach(resetApp)
 
-const DEFAULTS = { dark: 'auto', defaultTier: 'local', defaultDomain: 'cognicism', openIn: 'panel', confirmStakes: true, thinkFirst: false }
+const DEFAULTS = { dark: 'auto', defaultTier: 'local', defaultDomain: 'cognicism', openIn: 'panel', confirmStakes: true, thinkFirst: false, whatsNewAfterUpdate: true }
 
 const state = (settings) => ({
   dark: settings.dark,
@@ -15,7 +15,8 @@ const state = (settings) => ({
   defaultDomain: settings.defaultDomain,
   openIn: settings.openIn,
   confirmStakes: settings.confirmStakes,
-  thinkFirst: settings.thinkFirst
+  thinkFirst: settings.thinkFirst,
+  whatsNewAfterUpdate: settings.whatsNewAfterUpdate
 })
 
 /** A fresh Pinia, as after a page reload. */
@@ -40,7 +41,7 @@ describe('useSettingsStore', () => {
     await settings.load()
     await settings.setDark(true)
     await settings.setDefaults({ tier: 'global', domain: 'health' })
-    const stored = { dark: true, defaultTier: 'global', defaultDomain: 'health', openIn: 'panel', confirmStakes: true, thinkFirst: false }
+    const stored = { dark: true, defaultTier: 'global', defaultDomain: 'health', openIn: 'panel', confirmStakes: true, thinkFirst: false, whatsNewAfterUpdate: true }
     expect(await getKV().get(KEYS.settings)).toEqual(stored)
 
     const again = reload()
@@ -226,6 +227,19 @@ describe('useSettingsStore', () => {
       const again = reload()
       await again.load()
       expect(again.thinkFirst).toBe(true)
+    })
+  })
+
+  describe('setWhatsNewAfterUpdate', () => {
+    it('opens by default, and remembers being told not to', async () => {
+      const settings = useSettingsStore()
+      await settings.load()
+      expect(settings.whatsNewAfterUpdate).toBe(true)
+      await settings.setWhatsNewAfterUpdate(false)
+      expect(await getKV().get(KEYS.settings)).toEqual({ ...DEFAULTS, whatsNewAfterUpdate: false })
+      const again = reload()
+      await again.load()
+      expect(again.whatsNewAfterUpdate).toBe(false)
     })
   })
 

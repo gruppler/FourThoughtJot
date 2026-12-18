@@ -27,6 +27,20 @@ yarn
 | `yarn build:firefox` | `dist/bex-firefox` |
 | `yarn build` | all three |
 
+## Releases
+
+Every change people will notice brings a changelog entry in `changelog/unreleased/`, written with the change (format and rules: `changelog/unreleased/README.md`). To release:
+
+```bash
+yarn changelog:unreleased   # preview, and list commits since the last release
+yarn changelog:collect      # entries -> src/changelog.json and the version
+yarn changelog:release      # commit, tag vX.Y.Z, fast-forward main
+yarn deploy:pwa
+yarn extension              # publish the extension at the same version
+```
+
+The PWA and the extension share `package.json`'s version. After an update, the app's What's new dialog lists the releases since the version the person last saw; Settings shows the running version and checks for a new one.
+
 ## Deploying the PWA
 
 The PWA must be served from the same origin as the node's API. Rhizome rejects any write whose `Origin` header differs from the node's own origin, it sends no CORS headers, and its session cookie is `SameSite=Lax`. A reverse proxy on one origin satisfies all three: `/api/*` and `/.well-known/rhizome` go to Rhizome, and every other path serves `dist/pwa`. The PWA uses `window.location.origin` as its home node, so the PWA has no node setting.

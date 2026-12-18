@@ -77,6 +77,7 @@
           </template>
         </q-banner>
       </q-page-sticky>
+      <whats-new-dialog :model-value="whatsNew" @update:model-value="setWhatsNew" />
     </q-page-container>
 
     <q-footer v-if="!wide" bordered class="text-on-primary">
@@ -97,19 +98,23 @@
 </template>
 
 <script>
-import { computed, defineComponent, watch } from "vue";
+import { computed, defineComponent, onMounted, watch } from "vue";
 import appIcon from "src/assets/app-icon.svg";
 import { useI18n } from "vue-i18n";
 import { useIrisName } from "src/composables/iris-name.js";
 import { useQuasar } from "quasar";
 import { useSessionStore } from "stores/session";
 import { useComposerStore } from "stores/composer";
+import { useSettingsStore } from "stores/settings";
 import { useChatStore } from "stores/chat";
 import { useRoute } from "vue-router";
 import { applyUpdate, setBusy, state as update } from "src/services/app-update.js";
 import { useLogout } from "src/composables/logout.js";
 import OutboxBadge from "components/OutboxBadge.vue";
 import NotificationsButton from "components/NotificationsButton.vue";
+import WhatsNewDialog from "components/WhatsNewDialog.vue";
+import { useRouteDialog } from "src/composables/route-dialog.js";
+import { shouldShowAfterUpdate } from "src/utils/changelog.js";
 import ICONS from "src/icons.js";
 
 /**
@@ -119,7 +124,7 @@ import ICONS from "src/icons.js";
  */
 export default defineComponent({
   name: "AppLayout",
-  components: { OutboxBadge, NotificationsButton },
+  components: { OutboxBadge, NotificationsButton, WhatsNewDialog },
   setup() {
     const { t } = useI18n();
     const irisName = useIrisName();
@@ -156,7 +161,16 @@ export default defineComponent({
     const chat = useChatStore();
     setBusy(() => composer.staking || composer.reviewing || chat.running || Boolean(route.hash));
 
-    return { t, irisName, appIcon, icons: ICONS, session, wide, setBar, nav, loggingOut, logout, nodeHost, update, applyUpdate };
+    // What's new, opened from Settings or once after an update brings releases
+    // this browser hasn't seen.
+    const { open: whatsNew, setOpen: setWhatsNew } = useRouteDialog("whats-new");
+    const settings = useSettingsStore();
+    onMounted(async () => {
+      await settings.load();
+      if (shouldShowAfterUpdate(settings.whatsNewAfterUpdate)) setWhatsNew(true);
+    });
+
+    return { t, irisName, appIcon, icons: ICONS, session, wide, setBar, nav, loggingOut, logout, nodeHost, update, applyUpdate, whatsNew, setWhatsNew };
   },
 });
 </script>

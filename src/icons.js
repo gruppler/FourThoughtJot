@@ -9,6 +9,12 @@ export default {
   unavailable: "mdi-link-variant-off",
   requestFeedback: "mdi-account-question-outline",
   add: "mdi-plus",
+  // What's new: one per changelog change type.
+  added: "mdi-plus-circle-outline",
+  changed: "mdi-pencil-circle-outline",
+  fixed: "mdi-bug-check-outline",
+  removed: "mdi-minus-circle-outline",
+  whats_new: "mdi-gift-outline",
   arrow_drop_down: "mdi-menu-down",
   arrow_left: "mdi-chevron-left",
   cancel: "mdi-close-circle",

@@ -16,10 +16,13 @@ export const FRESH_MS = 3000
  * lost; otherwise it waits for that, while `state.ready` lets the layout offer
  * Reload. Taking it tells the waiting worker to take over, then reloads.
  *
+ * `checkForUpdate()` asks at once, for Settings' Check for updates;
+ * `state.registered` says whether there is a service worker to ask.
+ *
  * `holdUpdate(key, on)` marks work a reload would lose (a chat message being
  * typed); `setBusy(fn)` adds a check of the app's own (a stake under way).
  */
-export const state = reactive({ ready: false, applying: false })
+export const state = reactive({ ready: false, applying: false, registered: false })
 
 let registration = null
 let busy = () => false
@@ -61,6 +64,7 @@ function onVisibility () {
 
 export function watchForUpdates (reg) {
   registration = reg
+  state.registered = true
   clearInterval(timer)
   timer = setInterval(check, CHECK_MS)
   if (!listening && typeof document !== 'undefined') {
@@ -85,6 +89,24 @@ function maybeApply ({ fresh = false } = {}) {
   if (hidden() || fresh) applyUpdate()
 }
 
+/**
+ * Asks for a new version now: `'ready'` when one was already waiting,
+ * `'found'` when one is now downloading or waiting (the layout then offers
+ * Reload), `'current'` when there is none, and `'unsupported'` without a
+ * service worker. Rejects when the request fails.
+ */
+export async function checkForUpdate () {
+  if (state.ready) return 'ready'
+  if (!registration) return 'unsupported'
+  await registration.update()
+  if (registration.waiting) {
+    offerUpdate(registration)
+    return 'found'
+  }
+  // Once it has installed, the registration's updated() hook offers it.
+  return registration.installing ? 'found' : 'current'
+}
+
 /** Has the waiting worker take over, then reloads into the new version. */
 export function applyUpdate () {
   const waiting = registration?.waiting
@@ -107,6 +129,7 @@ export function resetAppUpdate () {
   holds.clear()
   state.ready = false
   state.applying = false
+  state.registered = false
   if (listening) {
     document.removeEventListener('visibilitychange', onVisibility)
     navigator.serviceWorker?.removeEventListener('controllerchange', onTakenElsewhere)
