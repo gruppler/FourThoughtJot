@@ -10,7 +10,8 @@ export const SEARCH_LIMIT = 6
 /**
  * A search for a thought to refer to, as the chat and the composer both
  * offer: a thought's id or link reads that thought, and words find thoughts
- * on this node that contain them. `query` is what was typed; `results` the
+ * on this node that contain them, leaving out votes (entries assessing
+ * another), which have no thought of their own to refer to. `query` is what was typed; `results` the
  * thoughts found, leaving out those `taken(entry)` says are referred to
  * already; `searching` and `failed` say how it went. A newer query drops the
  * answer to an older one. `clear()` empties it.
@@ -41,9 +42,9 @@ export function useThoughtSearch ({ taken = () => false, extra = () => 0 } = {})
         const { entry } = await useRhizome().reference(id)
         found = entry ? [entry] : []
       } else {
-        // Ask for enough that those referred to already still leave a full list.
-        const { entries } = await useRhizome().list({ q: value, limit: SEARCH_LIMIT + extra() })
-        found = entries ?? []
+        // Ask for enough that votes, and those referred to already, still leave a full list.
+        const { entries } = await useRhizome().list({ q: value, limit: SEARCH_LIMIT * 3 + extra() })
+        found = (entries ?? []).filter((entry) => entry.assessment_of == null)
       }
       if (started !== asked) return
       results.value = found.filter((entry) => !taken(entry)).slice(0, SEARCH_LIMIT)

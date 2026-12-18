@@ -121,6 +121,22 @@ describe('ReferencePicker', () => {
     expect(ids[1]).not.toBe(1)
   })
 
+  it('leaves votes out of what it finds', async () => {
+    const wrapper = await mountPicker()
+    const list = vi.spyOn(useRhizome(), 'list').mockResolvedValue({
+      entries: [
+        { id: 40, type: 'statement', thought: 'The river is rising.', assessment_of: 1 },
+        { id: 1, type: 'statement', thought: 'The river is rising.' }
+      ]
+    })
+    await find(wrapper, 'reference-picker-open').trigger('click')
+    await find(wrapper, 'reference-input').setValue('river')
+    await vi.waitFor(() => expect(wrapper.findAll('[data-test="reference-option"]')).toHaveLength(1))
+    await wrapper.findAll('[data-test="reference-option"]')[0].trigger('click')
+    expect(useComposerStore().draft.references.map((r) => r.id)).toEqual([1])
+    expect(list.mock.calls[0][0].limit).toBeGreaterThan(6)
+  })
+
   it('says when no thought has those words', async () => {
     const wrapper = await mountPicker()
     await find(wrapper, 'reference-picker-open').trigger('click')
