@@ -254,7 +254,7 @@ Open `http://<the node's address>:4450`. Over plain HTTP, Jot works as an ordina
 
 ### Run as a user service (Nginx Proxy Manager)
 
-This setup serves `https://jot.gruppler.us` from Nginx Proxy Manager (NPM) running in Docker, next to a Rhizome node that already runs as `rhizome.service` under gunicorn on `192.168.1.2:4444`. NPM sends `/api/` and `/.well-known/rhizome` straight to gunicorn and everything else to `jot.service`, which serves the PWA on `192.168.1.2:4450`.
+This setup serves `https://jot.example.com` from Nginx Proxy Manager (NPM) running in Docker, next to a Rhizome node that already runs as `rhizome.service` under gunicorn on `192.168.1.2:4444`. NPM sends `/api/` and `/.well-known/rhizome` straight to gunicorn and everything else to `jot.service`, which serves the PWA on `192.168.1.2:4450`.
 
 `deploy/serve.mjs` is the static server. It needs Node 22 and no packages, and it reads `JOT_HOST` (default `127.0.0.1`), `JOT_PORT` (default `4450`) and `JOT_ROOT` (default `dist/pwa`). It falls back to `index.html` for app routes, answers 404 for a missing file that has an extension, and sends the same `Cache-Control` rules as the other configs. Its other settings are under [One port with `serve.mjs`](#one-port-with-servemjs).
 
@@ -274,13 +274,13 @@ The unit's `ExecStart` names nvm's Node 22 binary on this machine. On another ma
 
 #### DNS
 
-Add a record for `jot.gruppler.us` pointing at the same public address as `rhizome.gruppler.us`: either an `A` record with that IP, or a `CNAME` to `rhizome.gruppler.us`.
+Add a record for `jot.example.com` pointing at the same public address as `rhizome.example.com`: either an `A` record with that IP, or a `CNAME` to `rhizome.example.com`.
 
 #### NPM proxy host
 
 Add a proxy host:
 
-- **Details:** domain `jot.gruppler.us`, scheme `http`, forward hostname `192.168.1.2`, forward port `4450`. Turn on Block Common Exploits. Leave Cache Assets off, because `serve.mjs` sets the caching headers. Websockets Support is not needed here, because the `/ws/` location below carries the chat's websocket.
+- **Details:** domain `jot.example.com`, scheme `http`, forward hostname `192.168.1.2`, forward port `4450`. Turn on Block Common Exploits. Leave Cache Assets off, because `serve.mjs` sets the caching headers. Websockets Support is not needed here, because the `/ws/` location below carries the chat's websocket.
 - **SSL:** request a new Let's Encrypt certificate. Turn on Force SSL, HTTP/2 Support and HSTS.
 - **Custom locations:** add three, each with scheme `http`, forward hostname `192.168.1.2` and forward port `4444`:
   - location `/api/`
@@ -306,9 +306,9 @@ Without the `/ws/` location chat still works: the page polls the run's status in
 
 Rhizome ignores this header as long as `RHIZOME_TRUSTED_PROXY_IPS` is unset. The line makes sure that if you ever set it, Rhizome receives NPM's value and never the client's.
 
-This setup needs no change to `rhizome.env`. gunicorn takes the https scheme from NPM, and Rhizome compares a write's `Origin` with `https://` plus the `Host` header NPM forwards, which is `https://jot.gruppler.us`. The session cookie has no `Domain` attribute, so a login on `jot.gruppler.us` is separate from a login on `rhizome.gruppler.us`.
+This setup needs no change to `rhizome.env`. gunicorn takes the https scheme from NPM, and Rhizome compares a write's `Origin` with `https://` plus the `Host` header NPM forwards, which is `https://jot.example.com`. The session cookie has no `Domain` attribute, so a login on `jot.example.com` is separate from a login on `rhizome.example.com`.
 
-To check, open `https://jot.gruppler.us`, log in, and stake a thought. A 403 from the login means the request reached Rhizome without NPM's headers.
+To check, open `https://jot.example.com`, log in, and stake a thought. A 403 from the login means the request reached Rhizome without NPM's headers.
 
 #### Redeploy
 

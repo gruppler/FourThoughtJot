@@ -1,15 +1,19 @@
 # Store listing: FourThought Jot
 
 Text and answers for the Chrome Web Store and addons.mozilla.org (AMO), with
-the images in this folder. Firefox starts unlisted, so its listing text is
-needed only once the add-on goes on the public listing.
+the images in this folder. Both stores list the extension publicly and serve
+its updates.
 
 ## Names and addresses
 
 - **Name:** FourThought Jot
-- **Homepage:** https://jot.gruppler.us
-- **Privacy policy:** https://jot.gruppler.us/privacy.html
-- **Support:** CONTACT_EMAIL
+- **Homepage:** none
+- **Privacy policy:** https://gruppler.github.io/fourthought-jot/privacy.html
+  (GitHub Pages; a copy of `public/privacy.html`. On AMO, paste the policy's
+  text into the listing's Privacy Policy field as well.)
+- **Support:** https://github.com/gruppler/FourThoughtJot/issues (AMO's support site field; leave its support email
+  empty). The Chrome dashboard still asks for a verified contact email on the
+  developer account.
 - **Chrome category:** Productivity → Workflow & Planning
 - **Firefox categories:** Social & Communication; Search Tools
 - **Language:** English
@@ -89,8 +93,12 @@ Check all three certifications: the data is not sold to third parties, not used 
 
 ## Firefox
 
-- **Channel:** unlisted (`AMO_CHANNEL=unlisted`). Mozilla signs each release, and Jot hosts it at `/extension/` with its own update manifest.
-- **Add-on id:** set `FIREFOX_ADDON_ID` before the first signing. The id can never change afterwards.
+- **Channel:** listed (`AMO_CHANNEL=listed`, `JOT_PUBLIC_URL` empty). The
+  first version waits for Mozilla's review; AMO serves it and its updates.
+- **Add-on id:** keep the build's `jot@fourthought.invalid`. An id only has to
+  look like an email address, so this one names no real domain. Set
+  `FIREFOX_ADDON_ID` only to change it, before the first upload; the id can
+  never change afterwards.
 - **Notes for reviewers** (AMO asks for these with the source upload):
 
 > The extension is a Vue 3 + Quasar app bundled with Vite. To rebuild it from the attached source with Node 22 and Yarn 1:
@@ -100,9 +108,6 @@ Check all three certifications: the data is not sold to third parties, not used 
 >
 > The output is dist/bex-firefox. The extension talks only to the Rhizome node the user enters in its options, after asking for host permission for that one origin.
 
-### Moving to the public listing later
+## Chrome visibility
 
-AMO keeps listed and unlisted versions under one add-on id, so the move needs no new add-on:
-
-1. Fill in this listing on AMO, publish with `AMO_CHANNEL=listed`, and set `FIREFOX_LISTING_URL`.
-2. A listed release has no `update_url`, so copies installed from Jot's site stop updating from there. People who installed the self-hosted version need to install once more from the listing. Settings links to the listing once `FIREFOX_LISTING_URL` is set.
+Publish as **Public** in the dashboard's Distribution tab.
