@@ -55,8 +55,8 @@
           <q-tooltip>{{ tierTip }}</q-tooltip>
         </q-icon>
       </div>
-      <div v-if="parent" data-test="replying-to" class="thought-card__parent column no-wrap">
-        <div class="text-caption thought-card__muted">{{ t("Replying to") }}</div>
+      <div v-if="parent" :data-test="isVote ? 'voted-on' : 'replying-to'" class="thought-card__parent column no-wrap">
+        <div class="text-caption thought-card__muted">{{ isVote ? t("Voted on") : t("Replying to") }}</div>
         <thought-reference
           :id="parent.id"
           :entry="parent.loading ? undefined : parent.entry ?? null"
@@ -70,7 +70,7 @@
         <span class="ellipsis">{{ t("onNode", { node: nodeName }) }}</span>
         <q-tooltip>{{ remoteLabel }}</q-tooltip>
       </div>
-      <div data-test="thought" class="thought-card__text jot-selectable">
+      <div v-if="showText" data-test="thought" class="thought-card__text jot-selectable">
         <template v-for="(part, i) in textParts" :key="i">
           <router-link
             v-if="part.mention && mentionLink(part.mention)"
@@ -133,6 +133,7 @@
       </div>
       <q-btn-group flat class="thought-card__actions">
         <q-btn
+          v-if="!isVote"
           data-test="reply"
           flat
           dense
@@ -159,6 +160,7 @@
           <q-tooltip>{{ replyTip }}</q-tooltip>
         </q-btn>
         <q-btn
+          v-if="!isVote"
           data-test="vote"
           flat
           dense
@@ -355,6 +357,14 @@ export default defineComponent({
 
     const colors = computed(() => typeColor(props.entry.type));
     // A local speaker's name opens the feed filtered to their thoughts.
+    // A vote repeats the words of the thought it votes on, so where that
+    // thought is shown above it, its own copy is left out; reply and vote
+    // belong to the thought voted on, not to the vote.
+    const isVote = computed(() => props.entry.assessment_of != null);
+    const showText = computed(() => {
+      const above = props.parent;
+      return !isVote.value || !above || Boolean(above.unavailable) || (!above.entry && !above.loading);
+    });
     const speakerLink = computed(() => speakerRoute(props.entry, speaker.value));
     const speakerTip = computed(() => t("speakerFilterTip", { name: speaker.value }));
     const speaker = computed(() => {
@@ -453,6 +463,8 @@ export default defineComponent({
     onBeforeUnmount(() => observer?.disconnect());
 
     return {
+      isVote,
+      showText,
       canAskIris,
       askIris,
       irisName,

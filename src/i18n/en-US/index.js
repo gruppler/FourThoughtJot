@@ -470,6 +470,7 @@ export default {
   "Password changed.": "Password changed.",
   "Could not change the password.": "Could not change the password.",
   "Replying to": "Replying to",
+  "Voted on": "Voted on",
   "Replying to {name}": "Replying to {name}",
   Retry: "Retry",
   Save: "Save",

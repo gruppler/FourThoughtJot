@@ -184,6 +184,33 @@ describe('FeedPage', () => {
       await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/t/2'))
     })
 
+    it("shows a speaker's vote as a vote on the thought, not as a reply repeating it", async () => {
+      const voted = rhizome.state.entries[0]
+      rhizome.state.entries.push({ ...voted, id: 50, speaker_id: 'spk-reader', username: 'Reader', reply_to: voted.id, assessment_of: voted.id, verity: 0.9, valence: 0.5, references: [], timestamp: '2026-12-17T12:00:00Z' })
+      const { router, wrapper } = await mountFeed({ path: '/?speaker=spk-reader&name=Reader' })
+      const vote = cards(wrapper).find((c) => c.props('entry').id === 50)
+      expect(vote).toBeTruthy()
+      const on = vote.find('[data-test="voted-on"]')
+      await vi.waitFor(() => expect(on.text()).toContain(voted.thought))
+      expect(on.text()).toContain('Voted on')
+      expect(vote.find('[data-test="replying-to"]').exists()).toBe(false)
+      expect(vote.find('[data-test="thought"]').exists()).toBe(false)
+      expect(vote.find('[data-test="reply"]').exists()).toBe(false)
+      expect(vote.find('[data-test="vote"]').exists()).toBe(false)
+      expect(vote.find('[data-test="verity"]').exists()).toBe(true)
+      await vote.find('[data-test="open"]').trigger('click')
+      await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/t/50'))
+    })
+
+    it('shows the words of a vote whose thought cannot be read', async () => {
+      const voted = rhizome.state.entries[0]
+      rhizome.state.entries.push({ ...voted, id: 51, speaker_id: 'spk-reader', username: 'Reader', reply_to: 9999, assessment_of: 9999, references: [], timestamp: '2026-12-17T12:00:00Z' })
+      const { wrapper } = await mountFeed({ path: '/?speaker=spk-reader&name=Reader' })
+      const vote = cards(wrapper).find((c) => c.props('entry').id === 51)
+      await vi.waitFor(() => expect(vote.find('[data-test="thought"]').text()).toBe(voted.thought))
+      expect(vote.find('[data-test="voted-on"]').text()).toContain('Voted on')
+    })
+
     it('lets a search that fires late not cancel the way to a thread', async () => {
       const { router, wrapper } = await mountFeed()
       let release
