@@ -1,9 +1,0 @@
-{
-  "bump": "major",
-  "changes": [
-    {
-      "type": "added",
-      "description": "Initial release."
-    }
-  ]
-}

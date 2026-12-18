@@ -1,3 +1,14 @@
 {
-  "releases": []
+  "releases": [
+    {
+      "version": "1.0.0",
+      "date": "2026-12-18",
+      "changes": [
+        {
+          "type": "added",
+          "description": "Initial release."
+        }
+      ]
+    }
+  ]
 }
