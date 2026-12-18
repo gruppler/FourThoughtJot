@@ -98,6 +98,29 @@ function createState () {
     warmChecks: 2,
     /** `/api/protocol` for administrators (null: a node without it): Iris's goal and protocol text, and the protocol's version. */
     protocol: { goal: 'Help the town think clearly', protocol: 'Ask before assuming.', version: 3 },
+    /**
+     * `/api/cost` for administrators (null: a node without it), as Rhizome's CostTracker.get_costs answers:
+     * amounts are dollars as numbers, `daily_totals` is newest first and lists only days with calls, and
+     * `budget` is the daily budget in dollars (0 for none).
+     */
+    cost: {
+      total: 12.3456,
+      total_calls: 120,
+      today: 2.5,
+      by_module: [
+        { module: 'chat', calls: 80, cost: 9, input_tokens: 1000, output_tokens: 500 },
+        { module: 'distill', calls: 40, cost: 3.3456, input_tokens: 800, output_tokens: 200 }
+      ],
+      by_model: [{ model: 'claude-sonnet', calls: 120, cost: 12.3456, input_tokens: 1800, output_tokens: 700 }],
+      recent: [],
+      daily_totals: [
+        { date: '2026-12-17', cost: 2.5, calls: 30 },
+        { date: '2026-12-16', cost: 4, calls: 50 },
+        { date: '2026-12-15', cost: 5.8456, calls: 40 }
+      ],
+      budget: 10,
+      fourthought_db: '/data/fourthought.db'
+    },
     /** Nodes asking to connect: `{ node_id, name, address, fingerprint }`. */
     pairRequests: [],
     /** Requests this node sent, as `pairRequests().outgoing` lists them. */
@@ -865,6 +888,14 @@ const defaults = {
       rhizome.state.nodeSettings.model_warmth = { ...warmth, loading: false, loaded: true, expires_at: '2318-01-01T00:00:00Z' }
     }
     return HttpResponse.json(rhizome.state.nodeSettings)
+  },
+
+  'GET /api/cost': () => {
+    const acct = currentAccount()
+    if (!acct) return error(401, 'authentication required')
+    if (acct.authority !== 'admin') return error(403, 'administrator access required')
+    if (!rhizome.state.cost) return error(404, 'not found')
+    return HttpResponse.json(rhizome.state.cost)
   },
 
   'GET /api/protocol': () => {

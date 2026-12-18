@@ -92,6 +92,10 @@ export function createClient ({ transport, getCsrf, getEpoch = () => 0, refreshC
     // A save takes `goal` and/or `protocol` and answers the same; only a protocol change makes a new version.
     protocol: () => get('/api/protocol'),
     saveProtocol: (changes) => post('/api/protocol', changes),
+    // What the node's model use has cost, administrators only. Amounts are
+    // dollars as numbers; `daily_totals` lists newest first, only days with
+    // calls; `budget` is the daily budget (0 for none).
+    costs: () => get('/api/cost'),
     // Asks the node at `address` to connect: 202 `{ request, status: 'pending', fingerprint }`, or 400 `{ error }` when it cannot be reached.
     connectPeer: (address) => post('/api/rhizome/v1/peers', { address }),
     pairRequests: () => get('/api/rhizome/v1/pair/requests'),
