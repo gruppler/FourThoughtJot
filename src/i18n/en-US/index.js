@@ -235,6 +235,7 @@ export default {
   "Trying again": "Trying again",
   "Could not retry": "Could not retry",
   "This node's approvals could not be read.": "This node's approvals could not be read.",
+  "This node's speakers could not be read.": "This node's speakers could not be read.",
   referenceCount: "{count} reference | {count} references",
   "Suspend {name}? They are signed out everywhere until reactivated.": "Suspend {name}? They are signed out everywhere until reactivated.",
   "At least 10 characters.": "At least 10 characters.",

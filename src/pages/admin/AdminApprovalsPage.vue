@@ -27,7 +27,7 @@
                   flat
                   no-caps
                   :label="t('Decline')"
-                  :disable="Boolean(busy)"
+                  :disable="locked"
                   :loading="busy === `source:${request.key}:decline`"
                   @click="decideSource(request, false)"
                 />
@@ -38,7 +38,7 @@
                   color="primary"
                   text-color="on-primary"
                   :label="t('Approve')"
-                  :disable="Boolean(busy)"
+                  :disable="locked"
                   :loading="busy === `source:${request.key}:approve`"
                   @click="decideSource(request, true)"
                 />
@@ -72,9 +72,12 @@
                   :label="`${source.name} · ${sourceNode(exchange, source)}`"
                   :options="speakerOptions"
                   :model-value="choices[exchange.id]?.[source.key] ?? ''"
-                  :disable="Boolean(busy)"
+                  :disable="locked"
                   @update:model-value="(id) => choose(exchange, source, id)"
                 />
+                <div v-if="exchange.action === 'claim' && candidatesFailed" data-test="approvals-candidates-error" role="status" class="text-body2 text-negative">
+                  {{ candidatesFailed }}
+                </div>
                 <admin-status :status="statusOf(`exchange:${exchange.id}`)" />
                 <div class="row justify-end approvals-page__actions">
                   <q-btn
@@ -82,7 +85,7 @@
                     flat
                     no-caps
                     :label="t('Decline')"
-                    :disable="Boolean(busy)"
+                    :disable="locked"
                     :loading="busy === `exchange:${exchange.id}:decline`"
                     @click="decideExchange(exchange, false)"
                   />
@@ -93,7 +96,7 @@
                     color="primary"
                     text-color="on-primary"
                     :label="t('Approve')"
-                    :disable="Boolean(busy)"
+                    :disable="locked || (exchange.action === 'claim' && Boolean(candidatesFailed))"
                     :loading="busy === `exchange:${exchange.id}:approve`"
                     @click="decideExchange(exchange, true)"
                   />
@@ -136,7 +139,7 @@
                 flat
                 no-caps
                 :label="t('Retry')"
-                :disable="Boolean(busy)"
+                :disable="locked"
                 :loading="busy === `retention:${job.id}:retry`"
                 @click="retry(job)"
               />
@@ -185,12 +188,19 @@ export default defineComponent({
   setup() {
     const { t } = useI18n();
     const { status, busy, run } = useAdminAction();
+    // Set from a decision until its list is read again: the old list must not be decided on.
+    const reloading = ref(false);
+    const locked = computed(() => Boolean(busy.value) || reloading.value);
     const admin = useAdminStore();
 
     const groups = ref(null);
     const failed = ref("");
     const peerNames = ref({});
     const candidates = ref([]);
+    // Why this node's speakers could not be read; a claim is not approved without them.
+    const candidatesFailed = ref("");
+    // Only the latest read fills the page, so a slow earlier answer cannot replace it.
+    let loads = 0;
     // The local speaker chosen for each unrecognized source: `{ [exchangeId]: { [sourceKey]: speaker_id } }`.
     const choices = reactive({});
     // The item the last outcome belongs to, so it shows there.
@@ -239,6 +249,7 @@ export default defineComponent({
 
     async function load() {
       const rhizome = useRhizome();
+      const started = ++loads;
       try {
         let data;
         try {
@@ -256,15 +267,20 @@ export default defineComponent({
           rhizome.peers(),
           claims ? rhizome.recognitionCandidates() : Promise.resolve(null),
         ]);
+        if (started !== loads) return;
         if (peers.status === "fulfilled") {
           peerNames.value = Object.fromEntries((peers.value?.peers ?? []).map((peer) => [peer.node_id, peer.name]));
         }
-        if (recognition.status === "fulfilled" && recognition.value) {
-          candidates.value = recognition.value.speakers ?? recognition.value.accounts ?? [];
+        if (recognition.status === "rejected") {
+          candidatesFailed.value = recognition.reason?.message || t("This node's speakers could not be read.");
+        } else {
+          candidatesFailed.value = "";
+          if (recognition.value) candidates.value = recognition.value.speakers ?? recognition.value.accounts ?? [];
         }
         groups.value = found;
         failed.value = "";
       } catch (err) {
+        if (started !== loads) return;
         failed.value = err?.message || t("This node's approvals could not be read.");
       }
     }
@@ -272,10 +288,16 @@ export default defineComponent({
     // Each decision reads the queue again, whether or not it went through,
     // and brings the badge up to date.
     async function decide(item, what, fn, done, failure) {
+      if (locked.value) return;
+      reloading.value = true;
       statusItem.value = item;
-      await run(`${item}:${what}`, fn, { done, failed: failure });
-      await load();
-      admin.refresh();
+      try {
+        await run(`${item}:${what}`, fn, { done, failed: failure });
+        await load();
+        await admin.refresh();
+      } finally {
+        reloading.value = false;
+      }
     }
 
     const decideSource = (request, approve) =>
@@ -310,6 +332,8 @@ export default defineComponent({
       groups,
       failed,
       busy,
+      locked,
+      candidatesFailed,
       empty,
       choices,
       speakerOptions,

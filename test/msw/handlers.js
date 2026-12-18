@@ -930,7 +930,8 @@ const defaults = {
     rhizome.state.recognitionDecisions.push({ key, approve })
     queue.source_requests = queue.source_requests.filter((r) => r.key !== key)
     for (const row of queue.exchanges) {
-      const source = row.status === 'held' && row.sources.find((s) => s.key === key)
+      // Claims are decided on their own, as Rhizome's `decide_source_tracking` leaves them.
+      const source = row.status === 'held' && row.action !== 'claim' && row.sources.find((s) => s.key === key)
       if (!source) continue
       if (!approve) row.status = 'rejected'
       else {

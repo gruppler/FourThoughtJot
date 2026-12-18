@@ -3,7 +3,9 @@ import { h } from 'vue'
 import { RouterView } from 'vue-router'
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
+import { HttpResponse } from 'msw'
 import { rhizome } from '../../msw/handlers.js'
+import { server } from '../../msw/server.js'
 import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { useAdminStore } from 'src/stores/admin.js'
@@ -170,6 +172,43 @@ describe('AdminApprovalsPage', () => {
     expect(wrapper.find('[data-test="approvals-decide"][data-id="x-other"] [data-test="admin-status"]').exists()).toBe(false)
     expect(exchange('x-gone').status).toBe('held')
     await vi.waitFor(() => expect(find(wrapper, 'approvals-request').exists()).toBe(true))
+  })
+
+  it('keeps every decision closed until the list is read again', async () => {
+    queue().exchanges = [claim('x-one'), claim('x-two')]
+    const { wrapper } = await mountAdmin()
+    let open
+    const gate = new Promise((resolve) => { open = resolve })
+    let reads = 0
+    server.use(...rhizome({
+      'GET /api/fourthought/exchanges': async () => {
+        reads++
+        await gate
+        return HttpResponse.json(rhizome.state.exchanges)
+      }
+    }))
+    const item = (id) => wrapper.find(`[data-test="approvals-decide"][data-id="${id}"]`)
+    await item('x-one').find('[data-test="approvals-approve"]').trigger('click')
+    await vi.waitFor(() => expect(reads).toBe(1))
+    await flushPromises()
+    // The approved claim is still on screen while the list is read again.
+    expect(item('x-one').exists()).toBe(true)
+    const buttons = wrapper.findAll('[data-test="approvals-approve"], [data-test="approvals-decline"]')
+    expect(buttons.length).toBeGreaterThan(0)
+    expect(buttons.every((b) => b.attributes('disabled') !== undefined)).toBe(true)
+    open()
+    await vi.waitFor(() => expect(item('x-one').exists()).toBe(false))
+    expect(item('x-two').find('[data-test="approvals-approve"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it('will not approve a claim while this node\'s speakers cannot be read', async () => {
+    queue().exchanges = [claim()]
+    server.use(...rhizome({ 'GET /api/admin/source-recognition': () => HttpResponse.json({ error: 'speakers are unavailable' }, { status: 502 }) }))
+    const { wrapper } = await mountAdmin()
+    const item = find(wrapper, 'approvals-decide')
+    expect(item.find('[data-test="approvals-candidates-error"]').text()).toBe('speakers are unavailable')
+    expect(item.find('[data-test="approvals-approve"]').attributes('disabled')).toBeDefined()
+    expect(item.find('[data-test="approvals-decline"]').attributes('disabled')).toBeUndefined()
   })
 
   it('says nothing waits when the queue is empty, or the node has no queue', async () => {
