@@ -3,11 +3,12 @@
     <div
       data-test="open"
       class="thought-card__body cursor-pointer"
-      role="link"
+      :role="isVote ? 'button' : 'link'"
       tabindex="0"
-      @click="$emit('open', entry)"
-      @keydown.enter="$emit('open', entry)"
-      @keydown.space.prevent="$emit('open', entry)"
+      :aria-expanded="isVote ? String(expanded) : undefined"
+      @click="activate"
+      @keydown.enter="activate"
+      @keydown.space.prevent="activate"
     >
       <div class="thought-card__header row items-center no-wrap">
         <q-avatar
@@ -57,22 +58,24 @@
       </div>
       <div v-if="parent" :data-test="isVote ? 'voted-on' : 'replying-to'" class="thought-card__parent column no-wrap">
         <div class="text-caption thought-card__muted">{{ isVote ? t("Voted on") : t("Replying to") }}</div>
-        <thought-reference
-          :id="parent.id"
-          :entry="parent.loading ? undefined : parent.entry ?? null"
-          :reason="parent.reason || ''"
-          :loading="Boolean(parent.loading)"
-          passive
-        />
-        <vote-breakdown
-          v-if="isVote && voted"
-          data-test="vote-comparison"
-          class="thought-card__comparison"
-          :entry="voted"
-          :summary="votedSummary"
-          :values="{ verity: entry.verity, valence: entry.valence }"
-          :values-label="t('speakerVote', { name: speaker })"
-        />
+        <div
+          data-test="parent-open"
+          class="thought-card__parent-link"
+          role="link"
+          tabindex="0"
+          :aria-label="isVote ? t('Open the thought voted on') : t('Open the thought replied to')"
+          @click.stop="$emit('open-reference', parent.id)"
+          @keydown.enter.stop="$emit('open-reference', parent.id)"
+          @keydown.space.stop.prevent="$emit('open-reference', parent.id)"
+        >
+          <thought-reference
+            :id="parent.id"
+            :entry="parent.loading ? undefined : parent.entry ?? null"
+            :reason="parent.reason || ''"
+            :loading="Boolean(parent.loading)"
+            passive
+          />
+        </div>
       </div>
       <div v-if="entry.remote" data-test="remote" class="thought-card__node thought-card__muted row no-wrap items-center" :aria-label="remoteLabel">
         <q-icon :name="icons.remote" size="14px" class="q-mr-xs" />
@@ -127,7 +130,11 @@
     </div>
 
     <div class="thought-card__footer row items-center no-wrap">
-      <div v-if="!isVote" class="thought-card__meters row items-center no-wrap">
+      <div
+        class="thought-card__meters row items-center no-wrap"
+        :class="{ 'cursor-pointer': isVote }"
+        @click="toggleDetails"
+      >
         <score-meter
           v-for="score in scores"
           :key="score.name"
@@ -136,11 +143,11 @@
           :tip="score.tip"
           :fill="score.fill"
           :mark="score.mark"
+          :origin="score.origin"
           :striped="score.striped"
           :color="colors.color"
         />
       </div>
-      <q-space v-if="isVote" />
       <q-btn-group flat class="thought-card__actions">
         <q-btn
           v-if="!isVote"
@@ -249,6 +256,16 @@
       @update:model-value="setFeedbackOpen"
       @click.stop
     />
+  <q-slide-transition>
+      <div v-if="isVote && voted && expanded" data-test="vote-comparison" class="thought-card__comparison">
+        <vote-breakdown
+          :entry="voted"
+          :summary="votedSummary"
+          :values="{ verity: entry.verity, valence: entry.valence }"
+          :values-label="t('speakerVote', { name: speaker })"
+        />
+      </div>
+    </q-slide-transition>
   </q-card>
 </template>
 
@@ -314,7 +331,7 @@ export default defineComponent({
     active: { type: String, default: null },
   },
   emits: ["open", "reply", "vote", "open-reference"],
-  setup(props) {
+  setup(props, { emit }) {
     const { t, locale } = useI18n();
     const voteSummaries = useVoteSummariesStore();
     const composer = useComposerStore();
@@ -415,11 +432,29 @@ export default defineComponent({
       return `${parts[0]} · ${t("Average")}: ${parts.slice(1).join(", ")}`;
     });
 
+    // A vote's meters mark the thought it votes on: its original (a diamond) and its average.
+    const votedAverage = computed(() =>
+      averageVote({ aggregate: votedSummary.value?.aggregate, question: voted.value?.type === "question" })
+    );
+    const votedOriginal = computed(() =>
+      voted.value ? votedSummary.value?.original ?? { verity: voted.value.verity, valence: voted.value.valence } : null
+    );
+    const expanded = ref(false);
+    const toggleDetails = () => {
+      if (isVote.value) expanded.value = !expanded.value;
+    };
+    // A vote's card opens and closes its comparison; any other opens its thread.
+    const activate = () => (isVote.value ? toggleDetails() : emit("open", props.entry));
+
     const scores = computed(() => {
       const { type, verity, valence } = props.entry;
       const hasVerity = type !== "question" && isScore(verity);
       const hasValence = isScore(valence);
-      const average = aggregate.value;
+      const average = isVote.value ? votedAverage.value : aggregate.value;
+      const original = isVote.value ? votedOriginal.value : null;
+      const originalNote = (value) => (value ? ` · ${t("Original")} ${value}` : "");
+      const origVerity = hasVerity && isScore(original?.verity) ? original.verity : null;
+      const origValence = isScore(original?.valence) ? original.valence : null;
       const averageNote = (value) => (value ? ` · ${t("Average")} ${value}` : "");
       const avgVerity = hasVerity && isScore(average?.verity) ? average.verity : null;
       const avgValence = isScore(average?.valence) ? average.valence : null;
@@ -431,9 +466,11 @@ export default defineComponent({
             type === "question"
               ? t("Questions have no verity")
               : t("verityTip", { value: hasVerity ? `${Math.round(verity * 100)}%` : "—" }) +
+                originalNote(origVerity === null ? "" : `${Math.round(origVerity * 100)}%`) +
                 averageNote(avgVerity === null ? "" : `${Math.round(avgVerity * 100)}%`),
           fill: percent(hasVerity ? verity : 0),
           mark: avgVerity === null ? "" : percent(avgVerity),
+          origin: origVerity === null ? "" : percent(origVerity),
           // A question has no verity: its track is striped, not empty.
           striped: type === "question",
         },
@@ -442,9 +479,11 @@ export default defineComponent({
           icon: ICONS.valence,
           tip:
             t("valenceTip", { value: hasValence ? signed(valence) : "—" }) +
+            originalNote(origValence === null ? "" : signed(origValence)) +
             averageNote(avgValence === null ? "" : signed(avgValence)),
           fill: percent(hasValence ? (valence + 1) / 2 : 0),
           mark: avgValence === null ? "" : percent((avgValence + 1) / 2),
+          origin: origValence === null ? "" : percent((origValence + 1) / 2),
         },
       ];
     });
@@ -462,22 +501,19 @@ export default defineComponent({
     // Loads the summary once the card is near the screen (at once without
     // IntersectionObserver).
     let observer = null;
-    const seen = ref(false);
-    // A vote's comparison needs the summary of the thought it votes on, read once that thought is.
+    // A vote's marks need the summary of the thought it votes on, asked once that thought is read.
     watchEffect(() => {
-      if (seen.value && voted.value) voteSummaries.request(voted.value);
+      if (voted.value) voteSummaries.request(voted.value);
     });
     onMounted(() => {
       const el = root.value?.$el;
       if (typeof IntersectionObserver !== "function" || !el) {
-        seen.value = true;
         voteSummaries.request(props.entry);
         return;
       }
       observer = new IntersectionObserver(
         (entries) => {
           if (!entries.some((item) => item.isIntersecting)) return;
-          seen.value = true;
           voteSummaries.request(props.entry);
           observer.disconnect();
           observer = null;
@@ -493,6 +529,9 @@ export default defineComponent({
       showText,
       voted,
       votedSummary,
+      expanded,
+      toggleDetails,
+      activate,
       canAskIris,
       askIris,
       irisName,
@@ -595,8 +634,15 @@ $card-types: (
   margin: -2px 0 4px;
   font-size: 0.8rem;
 }
+.thought-card__parent-link {
+  cursor: pointer;
+  border-radius: 4px;
+}
+.thought-card__parent-link:focus-visible {
+  outline: 2px solid currentColor;
+}
 .thought-card__comparison {
-  margin-top: 6px;
+  padding: 0 16px 12px;
 }
 .thought-card__parent {
   gap: 2px;

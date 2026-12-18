@@ -472,6 +472,8 @@ export default {
   "Replying to": "Replying to",
   "Voted on": "Voted on",
   speakerVote: "{name}'s vote",
+  "Open the thought voted on": "Open the thought voted on",
+  "Open the thought replied to": "Open the thought replied to",
   "Replying to {name}": "Replying to {name}",
   Retry: "Retry",
   Save: "Save",

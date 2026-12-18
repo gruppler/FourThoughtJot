@@ -180,13 +180,19 @@ describe('FeedPage', () => {
       // Only shown: the card itself opens the thread.
       expect(parent.find('[role="button"]').exists()).toBe(false)
       expect(cards(wrapper).find((c) => c.props('entry').id === 1).find('[data-test="replying-to"]').exists()).toBe(false)
-      await reply.find('[data-test="thought"]').trigger('click')
+      // The thought it answers opens its own thread; the rest of the card opens the reply's.
+      await reply.find('[data-test="parent-open"] .thought-reference').trigger('click')
+      await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/t/1'))
+      await router.push('/?speaker=spk-alice&name=Alice')
+      await flushPromises()
+      await cards(wrapper).find((c) => c.props('entry').id === 2).find('[data-test="thought"]').trigger('click')
       await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/t/2'))
     })
 
     it("shows a speaker's vote as a vote on the thought, not as a reply repeating it", async () => {
       const voted = rhizome.state.entries[0]
       rhizome.state.entries.push({ ...voted, id: 50, speaker_id: 'spk-reader', username: 'Reader', reply_to: voted.id, assessment_of: voted.id, verity: 0.9, valence: 0.5, references: [], timestamp: '2026-12-17T12:00:00Z' })
+      rhizome.state.votes.push({ id: voted.id, speaker_id: 'spk-reader', verity: 0.9, valence: 0.5 })
       const { router, wrapper } = await mountFeed({ path: '/?speaker=spk-reader&name=Reader' })
       const vote = cards(wrapper).find((c) => c.props('entry').id === 50)
       expect(vote).toBeTruthy()
@@ -197,14 +203,24 @@ describe('FeedPage', () => {
       expect(vote.find('[data-test="thought"]').exists()).toBe(false)
       expect(vote.find('[data-test="reply"]').exists()).toBe(false)
       expect(vote.find('[data-test="vote"]').exists()).toBe(false)
-      // The vote beside the original and the average, in place of the card's meters.
+      // Its meters show the vote, marked where the voted thought's original and average sit.
+      const verity = vote.find('[data-test="verity"]')
+      expect(verity.find('.score-meter__fill').attributes('style')).toContain('width: 90%')
+      await vi.waitFor(() => expect(verity.find('[data-test="origin"]').attributes('style')).toContain(`left: ${voted.verity * 100}%`))
+      await vi.waitFor(() => expect(verity.find('[data-test="mark"]').exists()).toBe(true))
+      // The full comparison waits until the card is tapped, which opens no thread.
+      expect(vote.find('[data-test="vote-comparison"]').exists()).toBe(false)
+      const body = vote.find('[data-test="open"]')
+      expect(body.attributes('aria-expanded')).toBe('false')
+      await body.trigger('click')
       const compared = vote.find('[data-test="vote-comparison"]')
-      await vi.waitFor(() => expect(compared.find('[data-test="row-vote"]').text()).toContain('90%'))
       expect(compared.find('[data-test="row-vote"]').text()).toContain("Reader's vote")
       expect(compared.find('[data-test="row-original"]').exists()).toBe(true)
-      expect(vote.find('[data-test="verity"]').exists()).toBe(false)
-      await vote.find('[data-test="open"]').trigger('click')
-      await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/t/50'))
+      expect(body.attributes('aria-expanded')).toBe('true')
+      expect(router.currentRoute.value.path).toBe('/')
+      // The thought voted on opens its own thread.
+      await vote.find('[data-test="parent-open"] .thought-reference').trigger('click')
+      await vi.waitFor(() => expect(router.currentRoute.value.path).toBe(`/t/${voted.id}`))
     })
 
     it('shows the words of a vote whose thought cannot be read', async () => {
