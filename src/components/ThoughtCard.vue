@@ -203,6 +203,7 @@
           <q-tooltip>{{ voteTip }}</q-tooltip>
         </q-btn>
         <q-btn
+          v-if="subject"
           data-test="more"
           flat
           dense
@@ -243,16 +244,16 @@
       </q-btn-group>
     </div>
     <share-dialog
-      v-if="shareOpen"
+      v-if="shareOpen && subject"
       :model-value="shareOpen"
-      :entry="entry"
+      :entry="subject"
       @update:model-value="setShareOpen"
       @click.stop
     />
     <request-feedback-dialog
-      v-if="feedbackOpen"
+      v-if="feedbackOpen && subject"
       :model-value="feedbackOpen"
-      :entry="entry"
+      :entry="subject"
       @update:model-value="setFeedbackOpen"
       @click.stop
     />
@@ -338,28 +339,48 @@ export default defineComponent({
     const session = useSessionStore();
     const route = useRoute();
     const router = useRouter();
+    // A vote repeats the words of the thought it votes on, so where that
+    // thought is shown above it, its own copy is left out; reply and vote
+    // belong to the thought voted on, not to the vote.
+    const isVote = computed(() => props.entry.assessment_of != null);
+    const showText = computed(() => {
+      const above = props.parent;
+      return !isVote.value || !above || Boolean(above.unavailable) || (!above.entry && !above.loading);
+    });
+    // The thought this vote is on, once read, and its votes so far (my own left out).
+    const voted = computed(() => (isVote.value ? props.parent?.entry ?? null : null));
+    const votedSummary = computed(() => {
+      const summary = voted.value ? voteSummaries.get(voted.value) : null;
+      return summary ? { original: summary.original, aggregate: summary.aggregate, iris: summary.iris } : null;
+    });
+    // What the menu acts on: the thought itself, or for a vote the thought voted on (null until read).
+    const subject = computed(() => (isVote.value ? voted.value : props.entry));
     // One dialog per thought, so Back closes the one this card opened.
+    const dialogKey = computed(() => {
+      const on = subject.value ?? props.entry;
+      return `${on.peer_id ? `${on.peer_id}-` : ""}${on.stake_id || on.id}`;
+    });
     const { open: feedbackOpen, setOpen: setFeedbackOpen } = useRouteDialog(
-      () => `feedback-${props.entry.peer_id ? `${props.entry.peer_id}-` : ""}${props.entry.stake_id || props.entry.id}`
+      () => `feedback-${dialogKey.value}`
     );
     const { open: shareOpen, setOpen: setShareOpen } = useRouteDialog(
-      () => `share-${props.entry.peer_id ? `${props.entry.peer_id}-` : ""}${props.entry.stake_id || props.entry.id}`
+      () => `share-${dialogKey.value}`
     );
     // Rhizome shares only non-private thoughts, and only a staker may ask.
-    const canShare = computed(() => props.entry.tier !== "private");
+    const canShare = computed(() => subject.value?.tier !== "private");
     const canAskIris = computed(() => session.canChat);
     const irisName = useIrisName();
 
     /** Points the next chat message at this thought and opens the chat. */
     function askIris() {
-      useChatStore().attach(props.entry);
+      useChatStore().attach(subject.value);
       router.push("/chat");
     }
-    const canRequestFeedback = computed(() => props.entry.tier !== "private" && session.canStake);
+    const canRequestFeedback = computed(() => subject.value?.tier !== "private" && session.canStake);
 
     /** Cites this thought in the compose draft and opens it, keeping the feed's filters. */
     function reference() {
-      const { entry } = props;
+      const entry = subject.value;
       composer.addReference(
         entry.remote
           ? { id: entry.stake_id || entry.id, peer_id: entry.peer_id, preview: entry.thought, type: entry.type }
@@ -387,20 +408,6 @@ export default defineComponent({
 
     const colors = computed(() => typeColor(props.entry.type));
     // A local speaker's name opens the feed filtered to their thoughts.
-    // A vote repeats the words of the thought it votes on, so where that
-    // thought is shown above it, its own copy is left out; reply and vote
-    // belong to the thought voted on, not to the vote.
-    const isVote = computed(() => props.entry.assessment_of != null);
-    const showText = computed(() => {
-      const above = props.parent;
-      return !isVote.value || !above || Boolean(above.unavailable) || (!above.entry && !above.loading);
-    });
-    // The thought this vote is on, once read, and its votes so far (my own left out).
-    const voted = computed(() => (isVote.value ? props.parent?.entry ?? null : null));
-    const votedSummary = computed(() => {
-      const summary = voted.value ? voteSummaries.get(voted.value) : null;
-      return summary ? { original: summary.original, aggregate: summary.aggregate, iris: summary.iris } : null;
-    });
     const speakerLink = computed(() => speakerRoute(props.entry, speaker.value));
     const speakerTip = computed(() => t("speakerFilterTip", { name: speaker.value }));
     const speaker = computed(() => {
@@ -529,6 +536,7 @@ export default defineComponent({
       showText,
       voted,
       votedSummary,
+      subject,
       expanded,
       toggleDetails,
       activate,

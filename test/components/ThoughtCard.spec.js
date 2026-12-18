@@ -410,6 +410,27 @@ describe('ThoughtCard more actions', () => {
     wrapper.unmount()
   })
 
+  it("acts on the thought a vote is on, not the vote, and has no menu until that thought is read", async () => {
+    const { rhizome } = await import('../msw/handlers.js')
+    const { useSessionStore } = await import('src/stores/session.js')
+    const { useChatStore } = await import('src/stores/chat.js')
+    const { memoryRouter } = await import('../helpers/app.js')
+    const Stub = { render: () => null }
+    const router = memoryRouter([{ path: '/', component: Stub }, { path: '/chat', component: Stub }])
+    rhizome.signIn('alice')
+    await useSessionStore().init()
+    const voted = { ...ENTRY, id: 7, thought: 'The levee will hold.' }
+    const vote = { ...ENTRY, id: 8, thought: voted.thought, reply_to: 7, assessment_of: 7, verity: 0.9 }
+    const wrapper = mount(ThoughtCard, { props: { entry: vote, parent: { id: 7, loading: true } }, attachTo: document.body, global: { plugins: plugins(router) } })
+    expect(wrapper.find('[data-test="more"]').exists()).toBe(false)
+    await wrapper.setProps({ parent: { id: 7, entry: voted } })
+    await openMore(wrapper)
+    document.body.querySelector('[data-test="ask-iris"]').click()
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/chat'))
+    expect(useChatStore().attached).toEqual([{ id: '7', peer_id: null, type: voted.type, thought: voted.thought }])
+    wrapper.unmount()
+  })
+
   it('has no Ask Iris for an account without agents', async () => {
     const { rhizome } = await import('../msw/handlers.js')
     const { useSessionStore } = await import('src/stores/session.js')
