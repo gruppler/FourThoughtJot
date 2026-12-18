@@ -7,16 +7,19 @@ export const ADMIN_EVENTS = new Set(['connection', 'listeners'])
 export const requestedLabel = (item) => LABELS[item?.action] ?? LABELS.either
 
 /**
- * The Jot route of `item`: the admin page for an administrator's, else its thought, through `?peer=` when its node is one
+ * The Jot route of `item`: the admin page it concerns for an administrator's, else its thought, through `?peer=` when its node is one
  * of `peerIds` (this node's own thoughts need none), with `?feedback=` so the
  * thread can say what was asked.
  */
 export function notificationRoute (item, peerIds = [], { feedback = true } = {}) {
-  // An administrator's: the node's administration, at the asking node.
+  // An administrator's: the admin page it concerns, Network at the asking
+  // node for a connection request, Node for listeners turned away.
   if (ADMIN_EVENTS.has(item?.event)) {
     const query = { notification: item.id }
-    if (item.event === 'connection' && item.sender?.node_id) query.request = item.sender.node_id
-    return { path: '/admin', query }
+    // The Node page scrolls to its live feed card.
+    if (item.event !== 'connection') return { path: '/admin/node', query, hash: '#listeners' }
+    if (item.sender?.node_id) query.request = item.sender.node_id
+    return { path: '/admin/network', query }
   }
   const thought = item?.target?.thought
   if (!thought) return null

@@ -18,6 +18,13 @@ export const SINGLE_CLAIM_MESSAGE =
 const PROTECTED_DOT = '\u2024'
 const protect = (match) => match.replaceAll('.', PROTECTED_DOT)
 
+/** The local date `n` days before today as `YYYY-MM-DD`, as Rhizome's cost log dates its days. */
+export function daysAgo (n) {
+  const d = new Date()
+  d.setDate(d.getDate() - n)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
 /**
  * Port of Rhizome's `validate_stake_sentence` boundary check: abbreviations,
  * initials before a capitalised word, and dots inside words (decimals, URLs)
@@ -35,7 +42,7 @@ function createState () {
   const accounts = [
     {
       password: 'correct horse battery',
-      account: { account_id: 'acct-alice', login_name: 'alice', authority: 'member' },
+      account: { account_id: 'acct-alice', login_name: 'alice', authority: 'member', status: 'active', created_at: '2026-11-02T10:00:00+00:00', last_login_at: '2026-12-16T09:30:00+00:00' },
       speaker: { speaker_id: 'spk-alice', display_name: 'Alice' },
       access: { stake: true, use_paid_models: true, use_local_models: true, use_agents: true }
     },
@@ -43,13 +50,13 @@ function createState () {
       // The node's administrator.
       password: 'fictional admin password',
       authority: 'admin',
-      account: { account_id: 'acct-ada', login_name: 'ada' },
+      account: { account_id: 'acct-ada', login_name: 'ada', status: 'active', created_at: '2026-11-01T09:00:00+00:00', last_login_at: '2026-12-17T08:00:00+00:00' },
       speaker: { speaker_id: 'spk-operator', display_name: 'Ada' },
       access: { stake: true, use_paid_models: true, use_local_models: true, use_agents: true }
     },
     {
       password: 'fictional reader password',
-      account: { account_id: 'acct-reader', login_name: 'reader', authority: 'member' },
+      account: { account_id: 'acct-reader', login_name: 'reader', authority: 'member', status: 'active', created_at: '2026-11-03T11:00:00+00:00', last_login_at: null },
       speaker: { speaker_id: 'spk-reader', display_name: 'Reader' },
       access: { stake: false, use_paid_models: false, use_local_models: false }
     }
@@ -94,12 +101,55 @@ function createState () {
     votes: [],
     peers: [{ node_id: 'peer-1', name: 'Peer One', url: 'https://peer.test' }],
     /** `/api/rhizome/v1/settings` for administrators; `feed` is null on a node without listener stats. */
-    nodeSettings: { name: 'Home', iris_name: 'Iris', broadcasting: true, addresses: ['https://home.test:4445'], feed: null },
+    nodeSettings: { name: 'Home', iris_name: 'Iris', broadcasting: true, addresses: ['https://home.test:4445'], feed: null, app_url: '', web_push_contact: { value: 'mailto:ops@home.test', saved: '', default: 'mailto:ops@home.test' } },
     warmChecks: 2,
+    /** `/api/protocol` for administrators (null: a node without it): Iris's goal and protocol text, and the protocol's version. */
+    protocol: { goal: 'Help the town think clearly', protocol: 'Ask before assuming.', version: 3 },
+    /**
+     * `/api/cost` for administrators (null: a node without it), as Rhizome's CostTracker.get_costs answers:
+     * amounts are dollars as numbers, `daily_totals` is newest first and lists only days with calls, and
+     * `budget` is the daily budget in dollars (0 for none).
+     */
+    cost: {
+      total: 12.3456,
+      total_calls: 120,
+      today: 2.5,
+      by_module: [
+        { module: 'chat', calls: 80, cost: 9, input_tokens: 1000, output_tokens: 500 },
+        { module: 'distill', calls: 40, cost: 3.3456, input_tokens: 800, output_tokens: 200 }
+      ],
+      by_model: [{ model: 'claude-sonnet', calls: 120, cost: 12.3456, input_tokens: 1800, output_tokens: 700 }],
+      recent: [],
+      daily_totals: [
+        { date: daysAgo(0), cost: 2.5, calls: 30 },
+        { date: daysAgo(1), cost: 4, calls: 50 },
+        { date: daysAgo(2), cost: 5.8456, calls: 40 }
+      ],
+      budget: 10,
+      fourthought_db: '/data/fourthought.db'
+    },
     /** Nodes asking to connect: `{ node_id, name, address, fingerprint }`. */
     pairRequests: [],
+    /** Requests this node sent, as `pairRequests().outgoing` lists them. */
+    pairOutgoing: [],
     /** Decisions on them, in order: `{ node_id, approved }`. */
     pairDecisions: [],
+    /** `/api/fourthought/exchanges` for administrators. */
+    exchanges: { admin: true, exchanges: [], source_requests: [], reference_retention: [] },
+    /** Held exchange ids a decision is refused on, as Rhizome refuses one outside its view. */
+    decided: [],
+    /** Decisions on sources and held exchanges, in order: `{ key, approve }` or `{ id, approve, sources }`. */
+    recognitionDecisions: [],
+    /** `/api/admin/update/status` for administrators. */
+    updateStatus: { version: '1.0.0', latest: '1.0.0', update_available: false, can_apply: false, blockers: [] },
+    /** What `/api/admin/update/apply` answers: `{ status, body }`; the requests it took are kept in `updateApplied`. */
+    updateApply: { status: 202, body: { status: 'restarting', target: 'v1.1.0' } },
+    updateApplied: [],
+    /** What `DELETE /api/admin/speakers/<id>` says it released; Rhizome's stores release none today. */
+    releasedStakes: 0,
+    nextAccount: 1,
+    /** The address `prepare_share` gives for each scope. */
+    shareAddresses: { same_computer: 'https://127.0.0.1:4445', local_network: 'https://192.168.1.2:4445', internet: 'https://home.test:4445' },
     /** This node's advertised browser app, served in its manifest when set. */
     appUrl: null,
     irisName: null,
@@ -172,6 +222,46 @@ function currentAccount () {
 function privateProcessing (acct) {
   const eligible = Boolean(acct.access.use_paid_models || acct.access.use_subscription_models)
   return { eligible, allow_external: eligible && acct.allowExternal === true }
+}
+
+// Rhizome's grants (rhizome/speaker_accounts.py): `CAPABILITIES` and what a new speaker gets.
+const CAPABILITIES = ['stake', 'use_local_models', 'use_paid_models', 'use_subscription_models', 'use_agents', 'use_web_search']
+const DEFAULT_SPEAKER_GRANTS = { stake: true, use_local_models: false, use_paid_models: false, use_subscription_models: false, use_agents: false, use_web_search: false }
+
+/** As Rhizome's `_validate_grants`: unknown names are refused, values made booleans; null when refused. */
+function validGrants (grants) {
+  const unknown = Object.keys(grants || {}).filter((key) => !CAPABILITIES.includes(key))
+  if (unknown.length) return null
+  return Object.fromEntries(Object.entries(grants || {}).map(([key, value]) => [key, Boolean(value)]))
+}
+
+/** An account as Rhizome's `AccountService._public` lists it: an administrator may do everything. */
+function publicAccount (acct) {
+  const authority = acct.authority ?? 'speaker'
+  const access = authority === 'admin'
+    ? Object.fromEntries(CAPABILITIES.map((key) => [key, true]))
+    : { ...DEFAULT_SPEAKER_GRANTS, ...acct.access }
+  const { account_id, login_name, status = 'active', created_at = null, last_login_at = null } = acct.account
+  return {
+    account: { account_id, login_name, status, created_at, last_login_at },
+    speaker: { ...acct.speaker },
+    authority,
+    access,
+    theme: 'light',
+    private_processing: privateProcessing({ ...acct, access })
+  }
+}
+
+/** Rhizome's `_iso(_now())`: UTC to the second, with its offset. */
+const isoNow = () => new Date().toISOString().slice(0, 19) + '+00:00'
+
+/** The admin speaker routes' checks, in Rhizome's order; the account named by `params`, or `{ response }`. */
+function adminTarget (request, params) {
+  if (currentAccount()?.authority !== 'admin') return { response: error(403, 'administrator access required') }
+  if (!csrfOk(request)) return { response: error(403, 'invalid CSRF token') }
+  if (!params) return {}
+  const id = decodeURIComponent(params.account_id)
+  return { acct: rhizome.state.accounts.find((a) => a.account.account_id === id) }
 }
 
 function payload (acct) {
@@ -510,7 +600,7 @@ const defaults = {
     const acct = rhizome.state.accounts.find(
       (a) => a.account.login_name.toLowerCase() === String(name).trim().toLowerCase() && a.password === password
     )
-    if (!acct) return error(401, 'invalid login name or password')
+    if (!acct || (acct.account.status ?? 'active') !== 'active') return error(401, 'invalid login name or password')
     rhizome.state.session = { login_name: acct.account.login_name, csrf_token: `csrf-${rhizome.state.nextCsrf++}` }
     return HttpResponse.json(payload(acct))
   },
@@ -807,6 +897,39 @@ const defaults = {
     return HttpResponse.json(rhizome.state.nodeSettings)
   },
 
+  'GET /api/cost': () => {
+    const acct = currentAccount()
+    if (!acct) return error(401, 'authentication required')
+    if (acct.authority !== 'admin') return error(403, 'administrator access required')
+    if (!rhizome.state.cost) return error(404, 'not found')
+    return HttpResponse.json(rhizome.state.cost)
+  },
+
+  'GET /api/protocol': () => {
+    const acct = currentAccount()
+    if (!acct) return error(401, 'authentication required')
+    if (acct.authority !== 'admin') return error(403, 'administrator access required')
+    // Null stands for a node without the protocol endpoint.
+    if (!rhizome.state.protocol) return error(404, 'not found')
+    return HttpResponse.json(rhizome.state.protocol)
+  },
+
+  // Like Rhizome: a goal or protocol, either or both; a changed protocol makes a new version, a goal does not.
+  'POST /api/protocol': async ({ request }) => {
+    const acct = currentAccount()
+    if (acct?.authority !== 'admin') return error(403, 'administrator access required')
+    if (!csrfOk(request)) return error(403, 'invalid CSRF token')
+    const changes = await body(request)
+    const { protocol } = rhizome.state
+    if (changes.protocol == null && changes.goal == null) return error(400, 'nothing to update; pass `protocol` and/or `goal`')
+    if (changes.goal != null) protocol.goal = changes.goal
+    if (changes.protocol != null && changes.protocol !== protocol.protocol) {
+      protocol.protocol = changes.protocol
+      protocol.version += 1
+    }
+    return HttpResponse.json(protocol)
+  },
+
   'POST /api/rhizome/v1/settings': async ({ request }) => {
     const acct = currentAccount()
     if (acct?.authority !== 'admin') return error(403, 'administrator access required')
@@ -830,12 +953,137 @@ const defaults = {
     if ('name' in changes) settings.name = changes.name
     if ('iris_name' in changes) settings.iris_name = changes.iris_name
     if ('broadcasting' in changes) settings.broadcasting = changes.broadcasting
+    // As Rhizome normalizes them: the address without a trailing slash, a
+    // bare email address as a mailto: one.
+    if ('app_url' in changes) settings.app_url = String(changes.app_url ?? '').trim().replace(/\/+$/, '')
+    if ('web_push_contact' in changes) {
+      const contact = String(changes.web_push_contact ?? '').trim()
+      const saved = /^[^@\s:/]+@[^@\s/]+\.[^@\s/]+$/.test(contact) ? `mailto:${contact}` : contact
+      settings.web_push_contact = { ...settings.web_push_contact, saved, value: saved || settings.web_push_contact.default }
+    }
+    if (changes.prepare_share) {
+      const address = rhizome.state.shareAddresses[changes.address_scope]
+      if (!address) return error(400, 'address_scope must be one of same_computer, local_network, internet')
+      settings.addresses = [address]
+    }
     return HttpResponse.json(settings)
   },
 
   'GET /api/rhizome/v1/pair/requests': () => {
     if (currentAccount()?.authority !== 'admin') return error(403, 'administrator access required')
-    return HttpResponse.json({ incoming: rhizome.state.pairRequests, outgoing: [] })
+    return HttpResponse.json({ incoming: rhizome.state.pairRequests, outgoing: rhizome.state.pairOutgoing })
+  },
+
+  'GET /api/fourthought/exchanges': () => {
+    if (currentAccount()?.authority !== 'admin') return error(403, 'administrator access required')
+    return rhizome.state.exchanges ? HttpResponse.json(rhizome.state.exchanges) : error(404, 'Not Found')
+  },
+
+  // As Rhizome's `recognition_candidates`: `speakers` also holds representations without a login.
+  'GET /api/admin/source-recognition': () => {
+    if (currentAccount()?.authority !== 'admin') return error(403, 'administrator access required')
+    const speakers = rhizome.state.accounts.map((a) => ({ speaker_id: a.speaker.speaker_id, name: a.speaker.display_name }))
+    return HttpResponse.json({ accounts: speakers, speakers, represented: [], historical: [] })
+  },
+
+  // As Rhizome's `decide_source_tracking`: the source's held exchanges go
+  // through once it is kept, and are rejected when it is declined.
+  'POST /api/admin/source-recognition': async ({ request }) => {
+    const { response } = adminTarget(request)
+    if (response) return response
+    const { key, approve } = await body(request)
+    if (typeof approve !== 'boolean') return error(400, 'approval decision required')
+    const queue = rhizome.state.exchanges
+    if (!queue?.source_requests?.some((r) => r.key === key)) return error(404, 'speaker tracking request not found')
+    rhizome.state.recognitionDecisions.push({ key, approve })
+    queue.source_requests = queue.source_requests.filter((r) => r.key !== key)
+    for (const row of queue.exchanges) {
+      // Claims are decided on their own, as Rhizome's `decide_source_tracking` leaves them.
+      const source = row.status === 'held' && row.action !== 'claim' && row.sources.find((s) => s.key === key)
+      if (!source) continue
+      if (!approve) row.status = 'rejected'
+      else {
+        source.local_speaker_id = `fourthought:speaker:remote-${key}`
+        if (row.sources.every((s) => s.local_speaker_id)) row.status = 'accepted'
+      }
+    }
+    return HttpResponse.json({ key, tracked: approve })
+  },
+
+  // As Rhizome's `decide_source_recognition`. An approval here leaves the
+  // exchange held until the other node approves it too.
+  'POST /api/admin/source-recognition/:eid': async ({ request, params }) => {
+    const { response } = adminTarget(request)
+    if (response) return response
+    const row = rhizome.state.exchanges?.exchanges.find((e) => e.id === params.eid)
+    if (!row) return error(404, 'exchange not found')
+    if (rhizome.state.decided.includes(row.id)) return error(403, 'Exchange is outside this view')
+    if (['accepted', 'rejected'].includes(row.status)) return HttpResponse.json(row)
+    const { approve, sources = {} } = await body(request)
+    if (approve === true) {
+      const known = rhizome.state.accounts.map((a) => a.speaker.speaker_id)
+      if (Object.values(sources).some((id) => id && !known.includes(id))) return error(400, 'choose an existing local speaker or create a remote representation')
+      for (const source of row.sources) source.local_speaker_id ||= sources[source.key] || `fourthought:speaker:remote-${source.key}`
+      row.approved = true
+    } else if (approve === false) {
+      row.status = 'rejected'
+    } else {
+      return error(400, 'approval decision required')
+    }
+    rhizome.state.recognitionDecisions.push({ id: row.id, approve, sources })
+    return HttpResponse.json(row)
+  },
+
+  // As Rhizome's `retry_job`: an administrator sees every job.
+  'POST /api/fourthought/reference-retention/:id/retry': ({ request, params }) => {
+    const acct = currentAccount()
+    if (!acct) return error(401, 'authentication required')
+    if (!csrfOk(request)) return error(403, 'invalid CSRF token')
+    const jobs = acct.authority === 'admin' ? rhizome.state.exchanges?.reference_retention ?? [] : []
+    const job = jobs.find((j) => j.id === params.id)
+    if (!job) return error(404, 'reference retention request not found')
+    if (job.status !== 'retained') job.status = 'pending'
+    return HttpResponse.json({ status: job.status })
+  },
+
+  'GET /api/admin/update/status': () => {
+    if (currentAccount()?.authority !== 'admin') return error(403, 'administrator access required')
+    return rhizome.state.updateStatus ? HttpResponse.json(rhizome.state.updateStatus) : error(404, 'Not Found')
+  },
+
+  'POST /api/admin/update/check': ({ request }) => {
+    if (currentAccount()?.authority !== 'admin') return error(403, 'administrator access required')
+    if (!csrfOk(request)) return error(403, 'invalid CSRF token')
+    return rhizome.state.updateStatus ? HttpResponse.json(rhizome.state.updateStatus) : error(404, 'Not Found')
+  },
+
+  'POST /api/admin/update/apply': async ({ request }) => {
+    if (currentAccount()?.authority !== 'admin') return error(403, 'administrator access required')
+    if (!csrfOk(request)) return error(403, 'invalid CSRF token')
+    rhizome.state.updateApplied.push(await body(request))
+    const { status, body: answer } = rhizome.state.updateApply
+    return HttpResponse.json(answer, { status })
+  },
+
+  // As Rhizome does: the node's id is `rhizome:` and a hex key, its fingerprint the key's first 16.
+  'POST /api/rhizome/v1/peers': async ({ request }) => {
+    if (currentAccount()?.authority !== 'admin') return error(403, 'administrator access required')
+    if (!csrfOk(request)) return error(403, 'invalid CSRF token')
+    const { address } = await body(request)
+    if (!address || address === 'bad.test') return error(400, 'could not reach that node')
+    const key = [...address].reduce((hex, ch) => hex + ch.charCodeAt(0).toString(16), '').padEnd(32, '0').slice(0, 32)
+    const host = (address.match(/^(?:https?:\/\/)?([^.:/]+)/) ?? [])[1] ?? 'node'
+    const pending = {
+      node_id: `rhizome:${key}`,
+      direction: 'outgoing',
+      address,
+      name: host.charAt(0).toUpperCase() + host.slice(1),
+      fingerprint: key.slice(0, 16),
+      requested_at: Date.now() / 1000,
+      challenge: 'challenge-' + key.slice(0, 8)
+    }
+    rhizome.state.pairOutgoing = [...rhizome.state.pairOutgoing.filter((r) => r.node_id !== pending.node_id), pending]
+    return HttpResponse.json({ request: pending, status: 'pending', fingerprint: pending.fingerprint }, { status: 202 })
   },
 
   'POST /api/rhizome/v1/pair/requests/:node_id/:decision': ({ request, params }) => {
@@ -858,6 +1106,73 @@ const defaults = {
       }
     }
     return HttpResponse.json({ node_id: asking.node_id, approved })
+  },
+
+  'GET /api/admin/speakers': () => {
+    if (currentAccount()?.authority !== 'admin') return error(403, 'administrator access required')
+    return HttpResponse.json({ accounts: rhizome.state.accounts.map(publicAccount) })
+  },
+
+  // As Rhizome: the speaker's name is both its login name and display name.
+  'POST /api/admin/speakers': async ({ request }) => {
+    const { response } = adminTarget(request)
+    if (response) return response
+    const { speaker_name, login_name, password, access } = await body(request)
+    const name = String(speaker_name || login_name || '').trim()
+    if (!/^[A-Za-z0-9._-]{3,64}$/.test(name)) return error(400, 'login name must be 3-64 letters, numbers, dots, dashes, or underscores')
+    if (String(password || '').length < 10) return error(400, 'password must be at least 10 characters')
+    const grants = validGrants(access)
+    if (!grants) return error(400, `unknown access grants: ${pyList(Object.keys(access).filter((k) => !CAPABILITIES.includes(k)))}`)
+    if (rhizome.state.accounts.some((a) => a.account.login_name.toLowerCase() === name.toLowerCase())) return error(400, 'that login name is already in use')
+    const n = rhizome.state.nextAccount++
+    const acct = {
+      password,
+      account: { account_id: `rhizome:account:fake-${n}`, login_name: name, status: 'active', created_at: isoNow(), last_login_at: null },
+      speaker: { speaker_id: `fourthought:speaker:fake-${n}`, display_name: name },
+      access: { ...DEFAULT_SPEAKER_GRANTS, ...grants }
+    }
+    rhizome.state.accounts.push(acct)
+    return HttpResponse.json({ ...publicAccount(acct), adopted_stakes: 0 }, { status: 201 })
+  },
+
+  'PUT /api/admin/speakers/:account_id': async ({ request, params }) => {
+    const { response, acct } = adminTarget(request, params)
+    if (response) return response
+    const changes = await body(request)
+    if (!acct) return error(400, 'account not found')
+    if ('status' in changes) {
+      if (!['active', 'suspended'].includes(changes.status)) return error(400, 'status must be active or suspended')
+      acct.account.status = changes.status
+      // A suspended account's sessions end.
+      if (changes.status === 'suspended' && rhizome.state.session?.login_name === acct.account.login_name) rhizome.state.session = null
+    }
+    if ('access' in changes) {
+      const grants = validGrants(changes.access)
+      if (!grants) return error(400, `unknown access grants: ${pyList(Object.keys(changes.access).filter((k) => !CAPABILITIES.includes(k)))}`)
+      acct.access = { ...acct.access, ...grants }
+    }
+    return HttpResponse.json({ ok: true })
+  },
+
+  'DELETE /api/admin/speakers/:account_id': ({ request, params }) => {
+    const { response, acct } = adminTarget(request, params)
+    if (response) return response
+    if (!acct) return error(400, 'account not found')
+    if (acct.authority === 'admin') return error(400, 'the node administrator cannot be removed here')
+    // Thoughts keep their speaker; only the login goes.
+    rhizome.state.accounts = rhizome.state.accounts.filter((a) => a !== acct)
+    return HttpResponse.json({ ok: true, released_stakes: rhizome.state.releasedStakes })
+  },
+
+  'POST /api/admin/speakers/:account_id/reset-password': async ({ request, params }) => {
+    const { response, acct } = adminTarget(request, params)
+    if (response) return response
+    const { new_password } = await body(request)
+    if (!acct) return error(400, 'account not found')
+    if (String(new_password || '').length < 10) return error(400, 'password must be at least 10 characters')
+    acct.password = new_password
+    if (rhizome.state.session?.login_name === acct.account.login_name) rhizome.state.session = null
+    return HttpResponse.json({ ok: true })
   },
 
   'DELETE /api/rhizome/v1/peers/:node_id': ({ request, params }) => {

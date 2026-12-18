@@ -24,6 +24,8 @@ export default {
   drag: "mdi-drag-vertical",
   edit: "mdi-pencil",
   password: "mdi-form-textbox-password",
+  show_password: "mdi-eye-outline",
+  hide_password: "mdi-eye-off-outline",
   export: "mdi-download",
   privacy: "mdi-shield-lock-outline",
   timeline: "mdi-calendar-range",
@@ -64,6 +66,11 @@ export default {
   search: "mdi-magnify",
   settings: "mdi-cog",
   admin: "mdi-shield-account-outline",
+  // The admin pages: this node, its connections, what waits on a decision, and what it costs.
+  node: "mdi-server-outline",
+  network: "mdi-lan",
+  approvals: "mdi-clipboard-check-outline",
+  usage: "mdi-chart-bar",
   think: "mdi-head-lightbulb-outline",
   // A new conversation where the old one is kept, and where it is lost.
   new_chat: "mdi-plus",

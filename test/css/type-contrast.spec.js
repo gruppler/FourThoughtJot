@@ -60,6 +60,13 @@ describe('type colour contrast', () => {
     expect(onTypes[type]).toBe(best)
   })
 
+  // Quasar's grey-7 and negative are too faint on the dark surface, so app.scss gives them lighter shades there.
+  it.each(['grey-7', 'negative'])('keeps %s text at least 4.5:1 on the dark surface', (name) => {
+    const rule = read('src/css/app.scss').match(new RegExp(`\\.body--dark \\.text-${name} \\{\\s*color: (#[0-9a-f]{6}) !important;`, 'i'))
+    expect(rule, name).not.toBeNull()
+    expect(contrast(rule[1], variables.dark)).toBeGreaterThanOrEqual(4.5)
+  })
+
   it('computes WCAG contrast', () => {
     expect(contrast('#fff', '#000000')).toBeCloseTo(21, 5)
     expect(contrast('#000', '#777777')).toBeCloseTo(4.69, 2)

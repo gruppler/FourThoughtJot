@@ -264,4 +264,13 @@ body.body--light,
 body.body--dark {
   background: var(--jot-page-background);
 }
+// Quiet text and red text are made for a light page: on the dark surface
+// Quasar's grey-7 (#616161) and negative (#c10015) fall under 3:1, so they
+// take lighter shades there, each at least 4.5:1 on `$dark`.
+.body--dark .text-grey-7 {
+  color: #9e9e9e !important;
+}
+.body--dark .text-negative {
+  color: #ff6b6b !important;
+}
 

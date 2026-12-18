@@ -20,7 +20,7 @@ function setup ({ csrf = null, refreshed = null } = {}) {
     }
     requests.push(entry)
     if (request.method !== 'GET') {
-      request.clone().text().then((text) => { entry.body = JSON.parse(text) })
+      request.clone().text().then((text) => { entry.body = text ? JSON.parse(text) : undefined })
     }
   })
   const state = { csrf }
@@ -145,6 +145,24 @@ describe('createClient: endpoints', () => {
     const { client } = setup()
     await client.peerSearch('rhizome:peer/x')
     expect(seen.url).toBe(NODE + '/api/rhizome/v1/peers/rhizome%3Apeer%2Fx/search')
+  })
+
+  it('adminSpeakers() and its changes use /api/admin/speakers, URL-encoding the account id', async () => {
+    const { client, requests } = signedIn({ login: 'ada' })
+    const id = 'rhizome:account:x/1'
+    await client.adminSpeakers()
+    await client.createSpeaker({ speaker_name: 'grace', password: 'fictional password', access: { stake: true } }).catch(() => {})
+    await client.updateSpeaker(id, { status: 'suspended' }).catch(() => {})
+    await client.resetSpeakerPassword(id, 'fictional password').catch(() => {})
+    await client.removeSpeaker(id).catch(() => {})
+    const encoded = '/api/admin/speakers/rhizome%3Aaccount%3Ax%2F1'
+    expect(requests.map(({ method, path, body }) => ({ method, path, body }))).toEqual([
+      { method: 'GET', path: '/api/admin/speakers', body: undefined },
+      { method: 'POST', path: '/api/admin/speakers', body: { speaker_name: 'grace', password: 'fictional password', access: { stake: true } } },
+      { method: 'PUT', path: encoded, body: { status: 'suspended' } },
+      { method: 'POST', path: encoded + '/reset-password', body: { new_password: 'fictional password' } },
+      { method: 'DELETE', path: encoded, body: undefined }
+    ])
   })
 
   it('stake() POSTs the payload to /api/fourthought/stake', async () => {

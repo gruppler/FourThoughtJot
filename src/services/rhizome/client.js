@@ -88,12 +88,52 @@ export function createClient ({ transport, getCsrf, getEpoch = () => 0, refreshC
     // Administrators only.
     nodeSettings: () => get('/api/rhizome/v1/settings'),
     saveNodeSettings: (changes) => post('/api/rhizome/v1/settings', changes),
+    // The agent's goal and protocol, administrators only: `{ goal, protocol, version }`.
+    // A save takes `goal` and/or `protocol` and answers the same; only a protocol change makes a new version.
+    protocol: () => get('/api/protocol'),
+    saveProtocol: (changes) => post('/api/protocol', changes),
+    // What the node's model use has cost, administrators only. Amounts are
+    // dollars as numbers; `daily_totals` lists newest first, only days with
+    // calls; `budget` is the daily budget (0 for none).
+    costs: () => get('/api/cost'),
+    // Asks the node at `address` to connect: 202 `{ request, status: 'pending', fingerprint }`, or 400 `{ error }` when it cannot be reached.
+    connectPeer: (address) => post('/api/rhizome/v1/peers', { address }),
     pairRequests: () => get('/api/rhizome/v1/pair/requests'),
+    exchanges: () => get('/api/fourthought/exchanges'),
+    // This node's speakers a held claim may be recognized as: `{ accounts, speakers }`,
+    // each `[{ speaker_id, name }]`; `speakers` adds representations without a login.
+    recognitionCandidates: () => get('/api/admin/source-recognition'),
+    // Keeps (or declines) a speaker from another node, by its request's `key`: `{ key, tracked }`.
+    decideSource: (key, approve) => post('/api/admin/source-recognition', { key, approve }),
+    // Decides a held exchange; `sources` maps a source's key to a local speaker_id,
+    // and a source left out becomes a new source. Answers the exchange.
+    decideExchange: (id, approve, sources = {}) =>
+      post(`/api/admin/source-recognition/${encodeURIComponent(id)}`, { approve, sources }),
+    // Tries again to copy a thought's references: `{ status }`.
+    retryRetention: (id) => post(`/api/fourthought/reference-retention/${encodeURIComponent(id)}/retry`, {}),
+    updateStatus: () => get('/api/admin/update/status'),
+    // Asks the origin for new releases, then answers the status.
+    checkUpdate: () => post('/api/admin/update/check', {}),
+    // Hands the update to the launcher; 202 `{ status: 'restarting', target }`, 409 `{ error, status }` when it cannot start.
+    applyUpdate: (target, confirmReleaseSwitch) => post('/api/admin/update/apply', { target, confirm_release_switch: confirmReleaseSwitch }),
+    // Chooses which of the node's addresses `addresses[0]` is: 'same_computer', 'local_network' or 'internet'.
+    prepareShare: (scope) => post('/api/rhizome/v1/settings', { prepare_share: true, address_scope: scope }),
     decidePairRequest: (node_id, approve) =>
       post(`/api/rhizome/v1/pair/requests/${encodeURIComponent(node_id)}/${approve ? 'approve' : 'reject'}`, {}),
     disconnectPeer: (node_id) => del(`/api/rhizome/v1/peers/${encodeURIComponent(node_id)}`),
     peerContext: (node_id) => get(`/api/rhizome/v1/peers/${encodeURIComponent(node_id)}/context`),
     peerSearch: (node_id, query) => get(`/api/rhizome/v1/peers/${encodeURIComponent(node_id)}/search`, query),
+    // The accounts on this node: `{ accounts: [{ account, speaker, authority, access }] }`.
+    adminSpeakers: () => get('/api/admin/speakers'),
+    // `speaker_name` is both the login name and the display name; 201 with the new account.
+    createSpeaker: ({ speaker_name, password, access }) => post('/api/admin/speakers', { speaker_name, password, access }),
+    // `status` 'active' or 'suspended'; `access` names only the grants that change.
+    updateSpeaker: (accountId, changes) => put(`/api/admin/speakers/${encodeURIComponent(accountId)}`, changes),
+    // Ends the account's sessions; the node answers `{ ok }`, never the password.
+    resetSpeakerPassword: (accountId, new_password) =>
+      post(`/api/admin/speakers/${encodeURIComponent(accountId)}/reset-password`, { new_password }),
+    // `{ ok, released_stakes }`; the speaker's thoughts stay.
+    removeSpeaker: (accountId) => del(`/api/admin/speakers/${encodeURIComponent(accountId)}`),
 
     stake: (payload) => post('/api/fourthought/stake', payload),
     vote: ({ id, verity, valence, peer_id }) => post('/api/fourthought/vote', {
