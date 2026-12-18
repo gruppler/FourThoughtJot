@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { addRelease, bumpVersion, combineEntries, readEntries, validateEntry } from '../../scripts/changelog.mjs'
+import { addRelease, bumpVersion, combineEntries, porcelainPaths, readEntries, validateEntry } from '../../scripts/changelog.mjs'
 
 const change = (type = 'fixed', description = 'Something works now.') => ({ type, description })
 
@@ -75,5 +75,13 @@ describe('changelog entries', () => {
     it('reads nothing from a missing folder', async () => {
       expect(await readEntries(path.join(os.tmpdir(), 'jot-changelog-missing-xyz'))).toEqual([])
     })
+  })
+})
+
+describe('porcelainPaths', () => {
+  it('keeps every path whole, an unstaged first change and a rename included', () => {
+    const out = ' D changelog/unreleased/a.json\0 M package.json\0R  new.js\0old.js\0?? b c.txt\0'
+    expect(porcelainPaths(out)).toEqual(['changelog/unreleased/a.json', 'package.json', 'new.js', 'b c.txt'])
+    expect(porcelainPaths('')).toEqual([])
   })
 })

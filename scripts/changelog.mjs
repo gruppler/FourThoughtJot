@@ -143,6 +143,21 @@ export function combineEntries (entries, currentVersion, version) {
 }
 
 /** The changelog with `release` first, replacing any release with the same version. */
+/**
+ * The paths in `git status --porcelain -z` output. Each record is two status
+ * letters, a space and the path; a rename's record is followed by its old path.
+ */
+export function porcelainPaths (output) {
+  const records = output.split('\0')
+  const paths = []
+  for (let i = 0; i < records.length; i++) {
+    if (!records[i]) continue
+    paths.push(records[i].slice(3))
+    if (/^[RC]/.test(records[i])) i++
+  }
+  return paths
+}
+
 export function addRelease (changelog, release) {
   const others = (changelog?.releases ?? []).filter((r) => r.version !== release.version)
   return { ...changelog, releases: [release, ...others] }
@@ -220,7 +235,8 @@ async function release ({ dryRun }) {
   const tag = `v${version}`
   if (git('tag', '--list', tag)) throw new Error(`${tag} already exists.`)
 
-  const dirty = git('status', '--porcelain').split('\n').filter(Boolean).map((line) => line.slice(3))
+  // Untrimmed: a record can start with a space (an unstaged change).
+  const dirty = porcelainPaths(execFileSync('git', ['status', '--porcelain', '-z'], { cwd: ROOT, encoding: 'utf8' }))
   const stray = dirty.filter((file) => !RELEASE_FILES.includes(file) && !file.startsWith(`${ENTRIES_PATH}/`))
   if (stray.length) throw new Error(`Commit or discard these first: ${stray.join(', ')}`)
 
