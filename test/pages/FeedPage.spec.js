@@ -197,7 +197,12 @@ describe('FeedPage', () => {
       expect(vote.find('[data-test="thought"]').exists()).toBe(false)
       expect(vote.find('[data-test="reply"]').exists()).toBe(false)
       expect(vote.find('[data-test="vote"]').exists()).toBe(false)
-      expect(vote.find('[data-test="verity"]').exists()).toBe(true)
+      // The vote beside the original and the average, in place of the card's meters.
+      const compared = vote.find('[data-test="vote-comparison"]')
+      await vi.waitFor(() => expect(compared.find('[data-test="row-vote"]').text()).toContain('90%'))
+      expect(compared.find('[data-test="row-vote"]').text()).toContain("Reader's vote")
+      expect(compared.find('[data-test="row-original"]').exists()).toBe(true)
+      expect(vote.find('[data-test="verity"]').exists()).toBe(false)
       await vote.find('[data-test="open"]').trigger('click')
       await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/t/50'))
     })

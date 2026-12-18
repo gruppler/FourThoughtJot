@@ -18,7 +18,7 @@
         <span><span class="vote-breakdown__key vote-breakdown__mark--original" />{{ t("Original") }}</span>
         <span v-if="average"><span class="vote-breakdown__key vote-breakdown__mark--average" />{{ t("Average") }}</span>
         <span v-if="voterRows.length"><span class="vote-breakdown__key vote-breakdown__mark--voter" />{{ t("Votes") }}</span>
-        <span><span class="vote-breakdown__key vote-breakdown__mark--yours" />{{ t("Your vote") }}</span>
+        <span><span class="vote-breakdown__key vote-breakdown__mark--yours" />{{ valuesLabel || t("Your vote") }}</span>
       </div>
     </div>
 
@@ -47,10 +47,10 @@
         </tr>
       </tbody>
     </table>
-    <div v-if="peerThought" data-test="no-voters" class="text-caption text-grey">
+    <div v-if="peerThought && !valuesLabel" data-test="no-voters" class="text-caption text-grey">
       {{ t("Individual votes are not shared for a peer's thought") }}
     </div>
-    <div v-else-if="voters && !voterRows.length && !mineRow" data-test="no-votes" class="text-caption text-grey">
+    <div v-else-if="voters && !voterRows.length && !mineRow && !valuesLabel" data-test="no-votes" class="text-caption text-grey">
       {{ t("No votes yet") }}
     </div>
   </div>
@@ -74,6 +74,10 @@ const sign = (value) => (value > 0 ? "+" : value < 0 ? "−" : "±");
  * each vote's change from the original. Verity is left out for questions.
  * `voters` is `latestVoters` output, `null` while loading or where the node
  * does not list a peer thought's voters.
+ *
+ * With `valuesLabel`, `values` is someone's cast vote rather than the one being
+ * set: it is named so, gets a row of its own with its change from the
+ * original, and my vote and the voter notes are left out.
  */
 export default defineComponent({
   name: "VoteBreakdown",
@@ -82,6 +86,7 @@ export default defineComponent({
     summary: { type: Object, default: null },
     voters: { type: Array, default: null },
     values: { type: Object, required: true },
+    valuesLabel: { type: String, default: "" },
   },
   setup(props) {
     const { t, locale } = useI18n();
@@ -102,6 +107,7 @@ export default defineComponent({
 
     // My row shows the vote I cast here, which the listing may not have yet.
     const mineRow = computed(() => {
+      if (props.valuesLabel) return null;
       const listed = props.voters?.find(isMe);
       if (!mine.value && !listed) return null;
       const status = props.summary?.pending ? t("Sending") : props.summary?.queued ? t("In the outbox") : null;
@@ -147,6 +153,9 @@ export default defineComponent({
       const iris = props.summary?.iris;
       if (iris && !voterRows.value.some((row) => row.kind === "iris")) {
         list.push({ key: "iris", kind: "iris", label: "Iris", detail: null, ...iris });
+      }
+      if (props.valuesLabel) {
+        list.push({ key: "vote", kind: "vote", label: props.valuesLabel, detail: null, verity: props.values.verity, valence: props.values.valence });
       }
       if (mineRow.value) list.push(mineRow.value);
       return list.concat(voterRows.value);
@@ -302,7 +311,8 @@ export default defineComponent({
 }
 .vote-breakdown__row--original .vote-breakdown__name,
 .vote-breakdown__row--average .vote-breakdown__name,
-.vote-breakdown__row--mine .vote-breakdown__name {
+.vote-breakdown__row--mine .vote-breakdown__name,
+.vote-breakdown__row--vote .vote-breakdown__name {
   font-weight: 600;
 }
 .vote-breakdown__row--average {

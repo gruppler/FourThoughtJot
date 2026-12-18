@@ -471,6 +471,7 @@ export default {
   "Could not change the password.": "Could not change the password.",
   "Replying to": "Replying to",
   "Voted on": "Voted on",
+  speakerVote: "{name}'s vote",
   "Replying to {name}": "Replying to {name}",
   Retry: "Retry",
   Save: "Save",

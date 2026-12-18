@@ -64,6 +64,15 @@
           :loading="Boolean(parent.loading)"
           passive
         />
+        <vote-breakdown
+          v-if="isVote && voted"
+          data-test="vote-comparison"
+          class="thought-card__comparison"
+          :entry="voted"
+          :summary="votedSummary"
+          :values="{ verity: entry.verity, valence: entry.valence }"
+          :values-label="t('speakerVote', { name: speaker })"
+        />
       </div>
       <div v-if="entry.remote" data-test="remote" class="thought-card__node thought-card__muted row no-wrap items-center" :aria-label="remoteLabel">
         <q-icon :name="icons.remote" size="14px" class="q-mr-xs" />
@@ -118,7 +127,7 @@
     </div>
 
     <div class="thought-card__footer row items-center no-wrap">
-      <div class="thought-card__meters row items-center no-wrap">
+      <div v-if="!isVote" class="thought-card__meters row items-center no-wrap">
         <score-meter
           v-for="score in scores"
           :key="score.name"
@@ -131,6 +140,7 @@
           :color="colors.color"
         />
       </div>
+      <q-space v-if="isVote" />
       <q-btn-group flat class="thought-card__actions">
         <q-btn
           v-if="!isVote"
@@ -243,7 +253,7 @@
 </template>
 
 <script>
-import { computed, defineComponent, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, defineComponent, onBeforeUnmount, onMounted, ref, watchEffect } from "vue";
 import { useI18n } from "vue-i18n";
 import { useIrisName } from "src/composables/iris-name.js";
 import { useChatStore } from "stores/chat";
@@ -264,6 +274,7 @@ import { mentionLabel, mentionParts, mentionText } from "src/utils/mentions.js";
 import { useMentionNames } from "src/composables/mention-names.js";
 import { typeColor } from "src/utils/type-color.js";
 import ScoreMeter from "components/ScoreMeter.vue";
+import VoteBreakdown from "components/VoteBreakdown.vue";
 import { useVoteSummariesStore } from "stores/vote-summaries";
 import ICONS from "src/icons.js";
 
@@ -282,11 +293,13 @@ const percent = (fraction) => `${Math.round(fraction * 1000) / 10}%`;
  * a dash over an empty meter. A remote entry is labelled with `peerName`, or
  * its `peer_id` without one. `replyDisabled` disables Reply. Once the card
  * is on screen it loads its vote summary: a voted thought shows its vote
- * count, and a tick on each meter where the votes' average sits.
+ * count, and a tick on each meter where the votes' average sits. A vote
+ * shown with the thought it votes on (`parent`) compares itself with that
+ * thought's original scores and average in place of the meters.
  */
 export default defineComponent({
   name: "ThoughtCard",
-  components: { ScoreMeter, RequestFeedbackDialog, ShareDialog, ThoughtReference },
+  components: { ScoreMeter, RequestFeedbackDialog, ShareDialog, ThoughtReference, VoteBreakdown },
   props: {
     entry: { type: Object, required: true },
     // The thoughts it cites, `{ id, entry }` or `{ id, unavailable }`, shown above its text.
@@ -364,6 +377,12 @@ export default defineComponent({
     const showText = computed(() => {
       const above = props.parent;
       return !isVote.value || !above || Boolean(above.unavailable) || (!above.entry && !above.loading);
+    });
+    // The thought this vote is on, once read, and its votes so far (my own left out).
+    const voted = computed(() => (isVote.value ? props.parent?.entry ?? null : null));
+    const votedSummary = computed(() => {
+      const summary = voted.value ? voteSummaries.get(voted.value) : null;
+      return summary ? { original: summary.original, aggregate: summary.aggregate, iris: summary.iris } : null;
     });
     const speakerLink = computed(() => speakerRoute(props.entry, speaker.value));
     const speakerTip = computed(() => t("speakerFilterTip", { name: speaker.value }));
@@ -443,15 +462,22 @@ export default defineComponent({
     // Loads the summary once the card is near the screen (at once without
     // IntersectionObserver).
     let observer = null;
+    const seen = ref(false);
+    // A vote's comparison needs the summary of the thought it votes on, read once that thought is.
+    watchEffect(() => {
+      if (seen.value && voted.value) voteSummaries.request(voted.value);
+    });
     onMounted(() => {
       const el = root.value?.$el;
       if (typeof IntersectionObserver !== "function" || !el) {
+        seen.value = true;
         voteSummaries.request(props.entry);
         return;
       }
       observer = new IntersectionObserver(
-        (seen) => {
-          if (!seen.some((item) => item.isIntersecting)) return;
+        (entries) => {
+          if (!entries.some((item) => item.isIntersecting)) return;
+          seen.value = true;
           voteSummaries.request(props.entry);
           observer.disconnect();
           observer = null;
@@ -465,6 +491,8 @@ export default defineComponent({
     return {
       isVote,
       showText,
+      voted,
+      votedSummary,
       canAskIris,
       askIris,
       irisName,
@@ -566,6 +594,9 @@ $card-types: (
 .thought-card__node {
   margin: -2px 0 4px;
   font-size: 0.8rem;
+}
+.thought-card__comparison {
+  margin-top: 6px;
 }
 .thought-card__parent {
   gap: 2px;

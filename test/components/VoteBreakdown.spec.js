@@ -76,6 +76,19 @@ describe('VoteBreakdown', () => {
     expect(rows(wrapper)[0]).toEqual(['row-original', 'Original · Alice', '-0.20'])
   })
 
+  it("compares someone's vote with the original and the average, named, with its change from the original", async () => {
+    const wrapper = await mountBreakdown({ voters: null, summary: { ...SUMMARY, mine: { verity: 0.2, valence: 0 } }, values: { verity: 0.9, valence: -0.5 }, valuesLabel: "Bob's vote" })
+    expect(rows(wrapper)).toEqual([
+      ['row-original', 'Original · Alice', '40%', '-0.20'],
+      ['row-average', 'Average · 2 votes', '70% +30', '+0.30 +0.50'],
+      ['row-vote', "Bob's vote", '90% +50', '-0.50 −0.30']
+    ])
+    expect(wrapper.text()).toContain("Bob's vote")
+    expect(wrapper.text()).not.toContain('Your vote')
+    expect(wrapper.find('[data-test="no-votes"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="no-voters"]').exists()).toBe(false)
+  })
+
   it('says when nobody has voted', async () => {
     const wrapper = await mountBreakdown({ voters: [], summary: { ...SUMMARY, aggregate: null } })
     expect(wrapper.find('[data-test="no-votes"]').text()).toBe('No votes yet')
