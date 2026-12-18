@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy · FourThought Jot</title>
+<style>
+  :root { color-scheme: light dark; }
+  body {
+    margin: 0;
+    font: 17px/1.6 Roboto, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+    color: #1b1b1b;
+    background: #fff;
+  }
+  main { max-width: 42rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+  header { border-bottom: 4px solid #9ccc65; margin-bottom: 1.5rem; }
+  h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 0.25rem; }
+  h2 { font-size: 1.3rem; margin: 2rem 0 0.5rem; }
+  .updated { color: #555; margin: 0 0 1rem; }
+  blockquote { margin: 1rem 0; padding: 0.25rem 1rem; border-left: 4px solid #9ccc65; background: #f3f8ee; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
+  th, td { text-align: left; vertical-align: top; padding: 0.5rem; border-bottom: 1px solid #ddd; }
+  code { font-size: 0.9em; }
+  a { color: #33691e; }
+  @media (prefers-color-scheme: dark) {
+    body { color: #eee; background: #121212; }
+    .updated { color: #aaa; }
+    blockquote { background: #1f2a17; }
+    th, td { border-color: #333; }
+    a { color: #aed581; }
+  }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Privacy in FourThought Jot</h1>
+  <p class="updated">Last updated December 18, 2026</p>
+</header>
+
+<p>FourThought Jot is an app and browser extension for staking thoughts on a Rhizome node. Rhizome is built for Cognicism, which holds that people should own their histories and choose what to share. Jot follows that principle: what you write goes to the node you choose, and nowhere else.</p>
+
+<blockquote>
+  <p><strong>The short version.</strong> Jot has no servers of its own that collect anything. It sends your words only to the Rhizome node you sign in to. It shows no ads and contains no analytics or tracking. Nobody sells or shares your data through Jot. The extension reads a web page only when you ask for that.</p>
+</blockquote>
+
+<h2>Where your thoughts go</h2>
+<p>Everything you stake, vote on, or say to Iris goes to your <em>home node</em>, the Rhizome node you sign in to. You run that node yourself, or someone you trust runs it. Its operator can see what is stored there, and their own terms apply.</p>
+<p>Each thought has a tier that decides who can see the thought:</p>
+<ul>
+  <li><strong>Private:</strong> only you. Private thoughts are never sent to other nodes.</li>
+  <li><strong>Local:</strong> people on your node.</li>
+  <li><strong>Global:</strong> people on your node and on the nodes it is connected to.</li>
+</ul>
+
+<h2>Iris and AI models</h2>
+<p>Iris, the node's assistant, runs on models chosen by the node's administrator. They may run on the node's own hardware, or with an outside provider such as OpenAI or Anthropic. With an outside provider, what you send to Iris goes to that provider under its terms, along with any thoughts Iris reads to answer you. So do the thoughts the node sends for suggestions. Your node's operator can tell you which models it uses.</p>
+<p>On some nodes, Settings → Private content has a switch: <em>Allow external models to process my private content</em>. While that switch is off, your private thoughts are not sent to outside models.</p>
+
+<h2>What stays in your browser</h2>
+<p>Jot keeps these on your device, in your browser's storage:</p>
+<ul>
+  <li>your home node's address and your preferences;</li>
+  <li>drafts, and stakes waiting to be sent while you are offline;</li>
+  <li>the sign-in cookie your node sets.</li>
+</ul>
+<p>Signing out ends your session. The rest stays until you clear the site's data or remove the extension. Jot sends none of it anywhere except your node.</p>
+
+<h2>The browser extension</h2>
+<p>The extension requests these permissions, and uses each only as described:</p>
+<table>
+  <thead><tr><th>Permission</th><th>What Jot does with it</th></tr></thead>
+  <tbody>
+    <tr><td>Access to your node's address</td><td>Talks to your home node. The extension asks for access to that one address when you set it, and to no other site.</td></tr>
+    <tr><td><code>activeTab</code>, <code>scripting</code></td><td>Reads the text you selected on the current tab, with the tab's address and title, when you open the popup or choose <em>Stake selection in Jot</em>. Nothing is read in the background, and nothing leaves your browser unless you stake it. The page's address is attached only if you choose <em>Add page link</em>.</td></tr>
+    <tr><td><code>contextMenus</code></td><td>Adds <em>Stake selection in Jot</em> to the menu when you right-click selected text.</td></tr>
+    <tr><td><code>storage</code></td><td>Keeps your node's address, preferences and drafts on your device.</td></tr>
+    <tr><td><code>declarativeNetRequestWithHostAccess</code></td><td>Labels the extension's own requests to your node with your node's address, so the node accepts them as coming from Jot. The rule applies only to requests to your node.</td></tr>
+    <tr><td><code>sidePanel</code> (Chrome)</td><td>Opens Jot in the browser's side panel when you ask.</td></tr>
+  </tbody>
+</table>
+
+<h2>Updates</h2>
+<p>The app checks the site it is served from for a new version. The extension gets its updates from the Chrome Web Store or Mozilla's add-on store, whichever you installed it from. Like any web request, these checks show your IP address to the site they reach. They carry nothing else about you.</p>
+
+<h2>Notifications</h2>
+<p>If you turn on notifications, your node sends them through your browser's push service, such as Google's, Mozilla's, or Apple's, which delivers them to your device. Turn them off in Settings at any time.</p>
+
+<h2>Changes</h2>
+<p>If this policy changes, this page will say what changed and when, and the date at the top will change.</p>
+
+<h2>Questions</h2>
+<p>Open an issue at <a href="https://github.com/gruppler/FourThoughtJot/issues">github.com/gruppler/FourThoughtJot/issues</a>. Issues are public, so leave out anything private. For anything stored on your node, ask its operator.</p>
+</main>
+</body>
+</html>
