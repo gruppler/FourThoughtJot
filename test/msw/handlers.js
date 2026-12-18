@@ -138,6 +138,37 @@ function createState () {
     exchanges: { admin: true, exchanges: [], source_requests: [], reference_retention: [] },
     /** Held exchange ids a decision is refused on, as Rhizome refuses one outside its view. */
     decided: [],
+    /**
+     * `/api/inference` for administrators (null: a node without it), as Rhizome's
+     * InferenceState and SubscriptionRegistry keep it. `catalogs` lists each
+     * mode's models; a subscription's are per connection. A device sign-in
+     * finishes after `deviceChecks` more reads of the settings.
+     */
+    inference: {
+      revision: 2,
+      mode: 'local',
+      selected_profile: 'local',
+      profiles: { local: { model: 'qwen3:8b', helper_model: 'qwen3:1.7b' } },
+      browser_signin_available: false,
+      connections: {},
+      catalogs: {
+        api: [
+          { id: 'claude-sonnet-4-5', name: 'Claude Sonnet 4.5', tools: true },
+          { id: 'gpt-5', name: 'GPT-5', tools: true }
+        ],
+        local: [
+          { id: 'qwen3:8b', name: 'qwen3:8b', tools: true, search: false, thinking: true },
+          { id: 'qwen3:1.7b', name: 'qwen3:1.7b', tools: true, search: false, thinking: true },
+          { id: 'gemma3:4b', name: 'gemma3:4b', tools: false, search: false, thinking: false }
+        ],
+        subscription: [
+          { id: 'gpt-5.1', name: 'GPT-5.1', tools: true, search: true },
+          { id: 'gpt-5.1-mini', name: 'GPT-5.1 mini', tools: true, search: true }
+        ]
+      },
+      deviceChecks: 2,
+      nextConnection: 1
+    },
     /** Decisions on sources and held exchanges, in order: `{ key, approve }` or `{ id, approve, sources }`. */
     recognitionDecisions: [],
     /** `/api/admin/update/status` for administrators. */
@@ -249,6 +280,38 @@ function publicAccount (acct) {
     access,
     theme: 'light',
     private_processing: privateProcessing({ ...acct, access })
+  }
+}
+
+/** The checks of Rhizome's inference blueprint, in its order; `{ response }` or `{ inference }`. */
+function inferenceTarget (request) {
+  const acct = currentAccount()
+  if (!acct) return { response: error(403, 'Sign in to configure inference') }
+  if (acct.authority !== 'admin') return { response: error(403, 'Only the node administrator can configure models') }
+  if (request && !csrfOk(request)) return { response: error(403, 'Invalid CSRF token') }
+  if (!rhizome.state.inference) return { response: error(404, 'not found') }
+  return { inference: rhizome.state.inference }
+}
+
+/** `GET /api/inference/settings` as InferenceService.status answers it. */
+function inferenceStatus () {
+  const { revision, mode, profiles, selected_profile: selected, browser_signin_available: browser, connections } = rhizome.state.inference
+  const listed = Object.entries(connections).map(([id, r]) => ({
+    id,
+    connected: r.connected,
+    pending: r.pending,
+    label: r.label,
+    message: r.message,
+    ...(r.pending && r.method === 'device' ? { method: 'device', user_code: r.user_code, url: r.url, expires_at: r.expires_at } : {})
+  }))
+  return {
+    revision,
+    mode,
+    profiles,
+    ...(selected ? { selected_profile: selected } : {}),
+    providers: [{ id: 'chatgpt', name: 'ChatGPT', connect_label: 'Sign in with ChatGPT', connect_methods: ['browser', 'device'], connections: listed }],
+    browser_signin_available: browser,
+    access: null
   }
 }
 
@@ -903,6 +966,81 @@ const defaults = {
     if (acct.authority !== 'admin') return error(403, 'administrator access required')
     if (!rhizome.state.cost) return error(404, 'not found')
     return HttpResponse.json(rhizome.state.cost)
+  },
+
+  'GET /api/inference/settings': () => {
+    const { response } = inferenceTarget()
+    if (response) return response
+    for (const record of Object.values(rhizome.state.inference.connections)) {
+      if (record.pending && --record.checks <= 0) Object.assign(record, { pending: false, connected: true, message: 'Connected' })
+    }
+    return HttpResponse.json(inferenceStatus())
+  },
+
+  'GET /api/inference/models': ({ request }) => {
+    const { response, inference } = inferenceTarget()
+    if (response) return response
+    const query = new URL(request.url).searchParams
+    const mode = query.get('mode') || 'subscription'
+    if (mode === 'api' || mode === 'local') return HttpResponse.json({ models: inference.catalogs[mode] })
+    if (mode !== 'subscription') return error(400, 'Unknown inference mode')
+    if (query.get('provider') !== 'chatgpt') return error(400, 'Unknown subscription provider')
+    if (!inference.connections[query.get('connection')]?.connected) return error(400, 'Connect ChatGPT first')
+    return HttpResponse.json({ models: inference.catalogs.subscription })
+  },
+
+  'PUT /api/inference/settings': async ({ request }) => {
+    const { response, inference } = inferenceTarget(request)
+    if (response) return response
+    const data = await body(request)
+    if (!['api', 'subscription', 'local'].includes(data.mode)) return error(400, 'Choose API, subscription, or local')
+    const model = data.model
+    const helper = data.helper_model || data.model
+    const profile = {}
+    if (data.mode === 'subscription') {
+      if (data.provider !== 'chatgpt') return error(400, 'Unknown subscription provider')
+      if (!inference.connections[data.connection]?.connected) return error(400, 'Connect ChatGPT first')
+      Object.assign(profile, { provider: 'chatgpt', connection: data.connection })
+    }
+    const ids = inference.catalogs[data.mode].map((m) => m.id)
+    if (!ids.includes(model) || !ids.includes(helper)) {
+      return error(400, data.mode === 'api' ? 'Choose API models in API mode' : 'Choose available models for this connection')
+    }
+    Object.assign(profile, { model, helper_model: helper })
+    if (!Number.isInteger(data.revision)) return error(400, 'Settings revision required')
+    if (data.revision !== inference.revision) return error(409, 'Settings changed in another tab. Reload and try again.')
+    const key = data.mode === 'subscription' ? 'subscription:chatgpt' : data.mode
+    Object.assign(inference, { mode: data.mode, selected_profile: key, revision: inference.revision + 1 })
+    inference.profiles[key] = profile
+    return HttpResponse.json(inferenceStatus())
+  },
+
+  'POST /api/inference/connect': async ({ request }) => {
+    const { response, inference } = inferenceTarget(request)
+    if (response) return response
+    const data = await body(request)
+    if (data.provider !== 'chatgpt') return error(400, 'Unknown subscription provider')
+    const connection = data.connection || `conn-${inference.nextConnection++}`
+    if (data.method === 'device') {
+      const record = { pending: true, connected: false, checks: inference.deviceChecks, label: `ChatGPT · ${connection}`, message: 'Waiting for sign-in',
+        method: 'device', user_code: 'ABCD-1234', url: 'https://auth.openai.com/codex/device', expires_at: Date.now() / 1000 + 900 }
+      inference.connections[connection] = record
+      return HttpResponse.json({ connection, method: 'device', url: record.url, user_code: record.user_code, expires_at: record.expires_at,
+        instruction: "Enter this code on OpenAI's page. Waiting for you to finish there…" })
+    }
+    if ((data.method ?? 'browser') !== 'browser') return error(400, 'Choose an available sign-in method')
+    if (!inference.browser_signin_available) return error(400, 'Connect from the browser on this application host; remote sign-in is not configured')
+    inference.connections[connection] = { pending: true, connected: false, checks: inference.deviceChecks, label: `ChatGPT · ${connection}`, message: 'Waiting for sign-in' }
+    return HttpResponse.json({ connection, url: 'https://auth.openai.com/authorize?x=1', instruction: 'Complete sign-in in the browser to activate Subscription mode.' })
+  },
+
+  'POST /api/inference/disconnect': async ({ request }) => {
+    const { response, inference } = inferenceTarget(request)
+    if (response) return response
+    const data = await body(request)
+    const record = inference.connections[data.connection]
+    if (record) Object.assign(record, { pending: false, connected: false, message: 'Disconnected' })
+    return HttpResponse.json({ message: 'Disconnected' })
   },
 
   'GET /api/protocol': () => {

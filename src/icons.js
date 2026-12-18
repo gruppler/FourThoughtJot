@@ -77,6 +77,7 @@ export default {
   network: "mdi-lan",
   approvals: "mdi-clipboard-check-outline",
   usage: "mdi-chart-bar",
+  models: "mdi-chip",
   think: "mdi-head-lightbulb-outline",
   // A new conversation where the old one is kept, and where it is lost.
   new_chat: "mdi-plus",

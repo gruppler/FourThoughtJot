@@ -10,5 +10,6 @@ export const ADMIN_PAGES = [
   { name: 'approvals', label: 'Approvals', icon: ICONS.approvals },
   { name: 'people', label: 'People', icon: ICONS.group },
   { name: 'iris', label: 'Iris', icon: ICONS.chat },
+  { name: 'models', label: 'Models', icon: ICONS.models },
   { name: 'usage', label: 'Usage', icon: ICONS.usage }
 ]

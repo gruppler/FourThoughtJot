@@ -7,6 +7,7 @@ const ADMIN_COMPONENTS = {
   approvals: () => import('pages/admin/AdminApprovalsPage.vue'),
   people: () => import('pages/admin/AdminPeoplePage.vue'),
   iris: () => import('pages/admin/AdminIrisPage.vue'),
+  models: () => import('pages/admin/AdminModelsPage.vue'),
   usage: () => import('pages/admin/AdminUsagePage.vue')
 }
 
