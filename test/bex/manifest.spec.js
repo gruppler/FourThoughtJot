@@ -42,7 +42,15 @@ describe('background entry', () => {
   })
 
   it('gives Firefox an add-on id', () => {
-    expect(target('firefox').browser_specific_settings).toEqual({ gecko: { id: 'jot@fourthought.invalid' } })
+    expect(target('firefox').browser_specific_settings).toEqual({
+      gecko: {
+        id: 'jot@fourthought.invalid',
+        // AMO requires the declaration for new add-ons; Firefox reads it from 140.
+        strict_min_version: '140.0',
+        data_collection_permissions: { required: ['authenticationInfo', 'websiteContent', 'browsingActivity'] }
+      },
+      gecko_android: { strict_min_version: '142.0' }
+    })
     expect(target('chrome')).not.toHaveProperty('browser_specific_settings')
   })
 })

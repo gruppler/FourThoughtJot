@@ -48,7 +48,14 @@
     },
     "browser_specific_settings": {
       "gecko": {
-        "id": "jot@fourthought.invalid"
+        "id": "jot@fourthought.invalid",
+        "strict_min_version": "140.0",
+        "data_collection_permissions": {
+          "required": ["authenticationInfo", "websiteContent", "browsingActivity"]
+        }
+      },
+      "gecko_android": {
+        "strict_min_version": "142.0"
       }
     },
     "sidebar_action": {

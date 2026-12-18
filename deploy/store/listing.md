@@ -100,6 +100,9 @@ Check all three certifications: the data is not sold to third parties, not used 
   look like an email address, so this one names no real domain. Set
   `FIREFOX_ADDON_ID` only to change it, before the first upload; the id can
   never change afterwards.
+- **Data collection:** the manifest declares `authenticationInfo`,
+  `websiteContent`, and `browsingActivity` as required, the same data as
+  Chrome's disclosure. Each goes only to the user's own node.
 - **Notes for reviewers** (AMO asks for these with the source upload):
 
 > The extension is a Vue 3 + Quasar app bundled with Vite. To rebuild it from the attached source with Node 22 and Yarn 1:
