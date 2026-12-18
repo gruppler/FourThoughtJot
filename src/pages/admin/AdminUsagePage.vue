@@ -33,7 +33,11 @@
         </q-card-section>
       </q-card>
 
-      <q-card flat bordered>
+      <div v-if="empty" data-test="admin-usage-empty" class="text-body2 text-grey-7">
+        {{ t("No model calls yet") }}
+      </div>
+
+      <q-card v-if="!empty" flat bordered>
         <q-card-section class="jot-stack">
           <div class="text-subtitle1">{{ t("Last 30 days") }}</div>
           <div data-test="admin-usage-total" class="text-body1">
@@ -57,7 +61,7 @@
         </q-card-section>
       </q-card>
 
-      <q-card flat bordered>
+      <q-card v-if="!empty" flat bordered>
         <q-card-section class="jot-stack">
           <div class="text-subtitle1">{{ t("By module") }}</div>
           <q-markup-table flat dense>
@@ -89,6 +93,15 @@ import { useRhizome } from "src/services/rhizome/index.js";
 
 /** A day this close to its budget is flagged. */
 export const NEARLY = 0.9;
+/** How many days back the node's total counts. */
+export const WINDOW_DAYS = 30;
+
+/** The local date `WINDOW_DAYS` before today as YYYY-MM-DD, the cutoff Rhizome's total uses. */
+function cutoffDate() {
+  const d = new Date();
+  d.setDate(d.getDate() - WINDOW_DAYS);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 
 /**
  * What the node's model use has cost, for administrators: today against the
@@ -118,8 +131,12 @@ export default defineComponent({
 
     // Rhizome lists days newest first and only those with calls; the chart
     // reads left to right, so sort by date rather than trust that order.
+    // Its daily list has no date cutoff (only a row limit), so a node used
+    // now and then lists days from months back; the total beside the chart
+    // covers 30 days, so the chart must too.
     const days = computed(() => {
-      const list = [...(usage.value?.daily_totals ?? [])].sort((a, b) => a.date.localeCompare(b.date));
+      const cutoff = cutoffDate();
+      const list = (usage.value?.daily_totals ?? []).filter((d) => d.date >= cutoff).sort((a, b) => a.date.localeCompare(b.date));
       const peak = Math.max(...list.map((d) => d.cost), 0);
       return list.map((d) => {
         const [y, m, day] = d.date.split("-").map(Number);
@@ -132,6 +149,7 @@ export default defineComponent({
         };
       });
     });
+    const empty = computed(() => !days.value.length && !(usage.value?.by_module ?? []).length);
     const modules = computed(() => [...(usage.value?.by_module ?? [])].sort((a, b) => b.cost - a.cost));
 
     // A read that started before a newer one must not put back older figures.
@@ -164,7 +182,7 @@ export default defineComponent({
     });
     onBeforeUnmount(() => window.removeEventListener("focus", load));
 
-    return { t, usage, failed, loaded, budget, days, modules, money, count, NEARLY };
+    return { t, usage, failed, loaded, budget, days, modules, empty, money, count, NEARLY };
   },
 });
 </script>

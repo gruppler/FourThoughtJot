@@ -23,6 +23,13 @@ const protect = (match) => match.replaceAll('.', PROTECTED_DOT)
  * initials before a capitalised word, and dots inside words (decimals, URLs)
  * are not sentence boundaries.
  */
+/** The local date `n` days before today as `YYYY-MM-DD`, as Rhizome's cost log dates its days. */
+export function daysAgo (n) {
+  const d = new Date()
+  d.setDate(d.getDate() - n)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
 export function isMultiClaim (thought) {
   const text = String(thought).trim()
     .replace(/\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|e\.g|i\.e)\./gi, protect)
@@ -114,9 +121,9 @@ function createState () {
       by_model: [{ model: 'claude-sonnet', calls: 120, cost: 12.3456, input_tokens: 1800, output_tokens: 700 }],
       recent: [],
       daily_totals: [
-        { date: '2026-12-17', cost: 2.5, calls: 30 },
-        { date: '2026-12-16', cost: 4, calls: 50 },
-        { date: '2026-12-15', cost: 5.8456, calls: 40 }
+        { date: daysAgo(0), cost: 2.5, calls: 30 },
+        { date: daysAgo(1), cost: 4, calls: 50 },
+        { date: daysAgo(2), cost: 5.8456, calls: 40 }
       ],
       budget: 10,
       fourthought_db: '/data/fourthought.db'

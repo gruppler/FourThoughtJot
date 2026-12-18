@@ -95,6 +95,7 @@ export default {
   Today: "Today",
   "{today} of {budget}": "{today} of {budget}",
   "No daily budget set": "No daily budget set",
+  "No model calls yet": "No model calls yet",
   "Last 30 days": "Last 30 days",
   "By module": "By module",
   Module: "Module",

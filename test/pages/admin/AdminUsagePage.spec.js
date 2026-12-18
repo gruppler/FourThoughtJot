@@ -4,7 +4,7 @@ import { RouterView } from 'vue-router'
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
 import { http, HttpResponse } from 'msw'
-import { rhizome } from '../../msw/handlers.js'
+import { daysAgo, rhizome } from '../../msw/handlers.js'
 import { server } from '../../msw/server.js'
 import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
@@ -62,12 +62,35 @@ describe('AdminUsagePage', () => {
     expect(find(wrapper, 'admin-usage-total').text()).toContain('$12.35')
     expect(find(wrapper, 'admin-usage-total').text()).toContain('120 calls')
     const days = wrapper.findAll('[data-test="admin-usage-day"]')
-    expect(days.map((d) => d.attributes('data-date'))).toEqual(['2026-12-15', '2026-12-16', '2026-12-17'])
+    expect(days.map((d) => d.attributes('data-date'))).toEqual([daysAgo(2), daysAgo(1), daysAgo(0)])
     // The most expensive day fills the chart; the others are in proportion.
     expect(days[0].attributes('style')).toContain('height: 100%')
     expect(days[2].attributes('style')).toContain('height: 42.')
     // The same words the tooltip carries, for a screen reader.
     expect(days[1].attributes('aria-label')).toMatch(/\$4\.00.*50 calls/)
+  })
+
+  it('leaves out days older than the 30 the total covers', async () => {
+    rhizome.state.cost.daily_totals.push({ date: daysAgo(60), cost: 50, calls: 500 })
+    const { wrapper } = await mountAdmin()
+    const days = wrapper.findAll('[data-test="admin-usage-day"]').map((d) => d.attributes('data-date'))
+    expect(days).toEqual([daysAgo(2), daysAgo(1), daysAgo(0)])
+    // The old day does not set the scale either.
+    expect(wrapper.findAll('[data-test="admin-usage-day"]')[0].attributes('style')).toContain('height: 100%')
+  })
+
+  it('shows zero cost as $0.00', async () => {
+    rhizome.state.cost.today = 0
+    const { wrapper } = await mountAdmin()
+    expect(find(wrapper, 'admin-usage-today').text()).toBe('$0.00 of $10.00')
+  })
+
+  it('says so when the node has made no model calls', async () => {
+    Object.assign(rhizome.state.cost, { total: 0, total_calls: 0, today: 0, by_module: [], daily_totals: [] })
+    const { wrapper } = await mountAdmin()
+    expect(find(wrapper, 'admin-usage-empty').text()).toBe('No model calls yet')
+    expect(wrapper.findAll('[data-test="admin-usage-day"]')).toHaveLength(0)
+    expect(wrapper.find('table').exists()).toBe(false)
   })
 
   it('lists modules by cost', async () => {
