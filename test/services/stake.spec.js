@@ -31,6 +31,10 @@ describe('stakePayload', () => {
     })
   })
 
+  it('does not cite the thought it replies to', () => {
+    expect(stakePayload({ ...base, reply_to: 217, references: [{ id: 217 }, { id: 3 }] }).references).toEqual([3])
+  })
+
   it('sends verity 0.5 for a question', () => {
     expect(stakePayload({ ...base, type: 'question', verity: 0.9 }).verity).toBe(0.5)
   })

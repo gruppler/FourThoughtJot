@@ -457,6 +457,12 @@ describe('ThreadPage', () => {
       expect(router.currentRoute.value.fullPath).toBe('/t/3')
     })
 
+    it('does not list the thought a reply answers among what it cites', async () => {
+      rhizome.state.entries[1].references = [1, 3]
+      const { wrapper } = await mountThread('/t/1')
+      expect(findAll(wrapper, 'reference').map((r) => r.text())).toEqual(['Will it flood the town?'])
+    })
+
     it('holds a reference\'s place with a skeleton until it is read', async () => {
       rhizome.state.entries[1].references = [404]
       let release

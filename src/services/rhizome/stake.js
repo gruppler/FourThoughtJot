@@ -1,5 +1,6 @@
 import { ALLOWED_TIERS, ALLOWED_TYPES, normalizeDomain } from 'src/constants/fourthought.js'
 import { mentionsIn } from 'src/utils/mentions.js'
+import { citedIds } from 'src/utils/cited.js'
 
 const STAKE_PREFIX = 'fourthought:stake:'
 
@@ -52,7 +53,7 @@ export function stakePayload (draft) {
     valence: clamp(draft.valence, -1, 1, 0),
     tier: draft.tier,
     reply_to: draft.reply_to ?? null,
-    references: (draft.references ?? []).map((reference) => reference.id)
+    references: citedIds({ reply_to: draft.reply_to, references: (draft.references ?? []).map((reference) => reference.id) })
   }
   const mentions = mentionsIn(payload.thought, draft.mentions)
   if (mentions.length) payload.mentions = mentions

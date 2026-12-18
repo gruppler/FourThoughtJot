@@ -40,6 +40,11 @@ describe('useFeedReferencesStore', () => {
     expect(missing).toMatchObject({ id: 999999, unavailable: true })
   })
 
+  it('shows a reply\'s parent once, as its parent, not again among what it cites', async () => {
+    const refs = await signedIn()
+    expect(refs.of({ id: 280, reply_to: 217, references: [217, 3] })).toEqual([{ id: 3, loading: true }])
+  })
+
   it('asks one by one where the node has no batch, and starts over for another source', async () => {
     const refs = await signedIn()
     const cited = rhizome.state.entries[0]

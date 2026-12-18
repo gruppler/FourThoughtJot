@@ -4,6 +4,7 @@ import { useRhizome } from 'src/services/rhizome/index.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { useCapabilitiesStore } from 'src/stores/capabilities.js'
 import { useFeedStore } from 'src/stores/feed.js'
+import { citedIds } from 'src/utils/cited.js'
 
 const BATCH = 50
 const key = (id) => String(id)
@@ -81,7 +82,7 @@ export const useFeedReferencesStore = defineStore('feedReferences', () => {
 
   /** What a card shows for each thought `entry` cites: read, unavailable, or still loading. */
   function of (entry) {
-    return (entry.references ?? []).map((id) => {
+    return citedIds(entry).map((id) => {
       const got = references.value[key(id)]
       return got?.entry || got?.unavailable ? { id, ...got } : { id, loading: true }
     })
