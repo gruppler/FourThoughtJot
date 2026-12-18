@@ -1,9 +1,0 @@
-{
-  "bump": "minor",
-  "changes": [
-    {
-      "type": "added",
-      "description": "Node operators can serve Jot and their node from one address, ready for Tailscale, Cloudflare Tunnel, Docker or any reverse proxy. The README has a recipe for each."
-    }
-  ]
-}

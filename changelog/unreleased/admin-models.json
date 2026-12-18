@@ -1,9 +1,0 @@
-{
-  "bump": "minor",
-  "changes": [
-    {
-      "type": "added",
-      "description": "Admin has a Models page: choose whether Iris runs on local models, a ChatGPT subscription, or a paid API, and which models it uses. It names anyone the choice would leave without Iris."
-    }
-  ]
-}

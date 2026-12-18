@@ -1,9 +1,0 @@
-{
-  "bump": "patch",
-  "changes": [
-    {
-      "type": "changed",
-      "description": "Jot loads faster the first time: its icons no longer need a separate icon font. Admin and Iris have solid icons."
-    }
-  ]
-}
