@@ -92,6 +92,39 @@ describe('ReferencePicker', () => {
     expect(chips(wrapper)[0].text()).toBe('#fourthought:stake:node.test:7')
   })
 
+  it('finds thoughts by their words, as the chat does, and adds the one chosen', async () => {
+    const wrapper = await mountPicker()
+    await find(wrapper, 'reference-open').trigger('click')
+    await find(wrapper, 'reference-input').setValue('river')
+    await vi.waitFor(() => expect(wrapper.findAll('[data-test="reference-option"]').map((o) => o.text())).toContain('The river is rising.'))
+    const option = wrapper.findAll('[data-test="reference-option"]').find((o) => o.text() === 'The river is rising.')
+    await option.trigger('click')
+    await flushPromises()
+    expect(useComposerStore().draft.references).toEqual([{ id: 1, preview: 'The river is rising.', type: 'statement' }])
+    expect(find(wrapper, 'reference-input').exists()).toBe(false)
+  })
+
+  it('leaves out what is referenced already, and takes the first found on Enter', async () => {
+    const wrapper = await mountPicker()
+    useComposerStore().addReference({ id: 1, preview: 'The river is rising.', type: 'statement' })
+    await find(wrapper, 'reference-open').trigger('click')
+    await find(wrapper, 'reference-input').setValue('e')
+    await vi.waitFor(() => expect(wrapper.findAll('[data-test="reference-option"]').length).toBeGreaterThan(0))
+    expect(wrapper.findAll('[data-test="reference-option"]').map((o) => o.text())).not.toContain('The river is rising.')
+    await find(wrapper, 'reference-input').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    const ids = useComposerStore().draft.references.map((r) => r.id)
+    expect(ids).toHaveLength(2)
+    expect(ids[1]).not.toBe(1)
+  })
+
+  it('says when no thought has those words', async () => {
+    const wrapper = await mountPicker()
+    await find(wrapper, 'reference-open').trigger('click')
+    await find(wrapper, 'reference-input').setValue('zebra')
+    await vi.waitFor(() => expect(find(wrapper, 'reference-none').exists()).toBe(true))
+  })
+
   it('rejects any other URL and adds nothing', async () => {
     const wrapper = await mountPicker()
     await paste(wrapper, 'https://example.com/article')

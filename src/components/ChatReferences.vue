@@ -85,12 +85,10 @@
 </template>
 
 <script>
-import { computed, defineComponent, ref, watch } from "vue";
+import { computed, defineComponent } from "vue";
 import { useI18n } from "vue-i18n";
 import { useChatStore } from "stores/chat";
-import { useSessionStore } from "stores/session";
-import { useRhizome } from "src/services/rhizome/index.js";
-import { parseReference } from "src/services/rhizome/stake.js";
+import { useThoughtSearch } from "src/composables/thought-search.js";
 import { mentionText } from "src/utils/mentions.js";
 import { useMentionNames } from "src/composables/mention-names.js";
 import ThoughtStrip from "components/ThoughtStrip.vue";
@@ -98,8 +96,6 @@ import ThoughtReference from "components/ThoughtReference.vue";
 import { foldAway, growIn } from "src/utils/height-transition.js";
 import { useRouter } from "vue-router";
 import ICONS from "src/icons.js";
-
-const LIMIT = 6;
 
 /**
  * The thoughts the next chat message points the agent at, each removable,
@@ -121,53 +117,14 @@ export default defineComponent({
   setup(props, { emit }) {
     const { t } = useI18n();
     const chat = useChatStore();
-    const session = useSessionStore();
     const nameOf = useMentionNames();
-    const query = ref("");
-    const results = ref([]);
-    const searching = ref(false);
-    const failed = ref("");
-    let asked = 0;
-
     const own = computed(() => props.references !== null);
     const list = computed(() => (own.value ? props.references : chat.attached));
     const attachedAlready = (entry) => list.value.some((r) => r.id === String(entry.id) && r.peer_id === (entry.peer_id ?? null));
-
-    async function search(text) {
-      const started = ++asked;
-      failed.value = "";
-      const value = String(text ?? "").trim();
-      if (!value) {
-        results.value = [];
-        searching.value = false;
-        return;
-      }
-      searching.value = true;
-      try {
-        const id = parseReference(value, session.nodeUrl);
-        let found;
-        if (id !== null) {
-          const { entry } = await useRhizome().reference(id);
-          found = entry ? [entry] : [];
-        } else {
-          const { entries } = await useRhizome().list({ q: value, limit: LIMIT + list.value.length });
-          found = entries ?? [];
-        }
-        if (started !== asked) return;
-        results.value = found.filter((entry) => !attachedAlready(entry)).slice(0, LIMIT);
-      } catch (err) {
-        if (started !== asked) return;
-        results.value = [];
-        failed.value = err?.kind === "notFound" ? t("No thoughts found") : err?.message || t("No thoughts found");
-      } finally {
-        if (started === asked) searching.value = false;
-      }
-    }
-    watch(query, (value) => search(value ?? ""));
+    const { query, results, searching, failed, clear } = useThoughtSearch({ taken: attachedAlready, extra: () => list.value.length });
 
     function close() {
-      query.value = "";
-      results.value = [];
+      clear();
       emit("update:open", false);
     }
 

@@ -45,7 +45,7 @@
           class="col jot-h44"
           :color="colors.ink"
           :label="t('Add reference')"
-          :hint="t('Thought id or thread URL')"
+          :hint="t('Words from a thought, or its id or link')"
           :error="Boolean(error)"
           :error-message="error"
           dense
@@ -74,11 +74,36 @@
         />
       </div>
     </q-slide-transition>
+    <template v-if="adding && input.trim()">
+      <div v-if="searching" class="row justify-center q-pa-sm"><q-spinner size="20px" /></div>
+      <div v-else-if="failed" data-test="reference-failed" class="text-caption text-negative q-px-sm">{{ failed }}</div>
+      <div v-else-if="query.trim() && !results.length" data-test="reference-none" class="text-caption text-grey-7 q-px-sm">
+        {{ t("No thoughts found") }}
+      </div>
+      <div v-else class="reference-picker__results column no-wrap" role="listbox" :aria-label="t('Add reference')">
+        <thought-strip
+          v-for="entry in results"
+          :key="`${entry.peer_id ?? ''}:${entry.id}`"
+          data-test="reference-option"
+          class="reference-picker__option cursor-pointer"
+          :type="entry.type"
+          :icon="icons[entry.type] || icons.reference"
+          one-line
+          role="option"
+          tabindex="0"
+          @click="choose(entry)"
+          @keydown.enter.prevent="choose(entry)"
+          @keydown.space.prevent="choose(entry)"
+        >
+          {{ mentionText(String(entry.thought ?? ""), nameOf) }}
+        </thought-strip>
+      </div>
+    </template>
   </div>
 </template>
 
 <script>
-import { computed, defineComponent, reactive, ref, watch } from "vue";
+import { computed, defineComponent, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useComposerStore } from "stores/composer";
 import { parseReference } from "src/services/rhizome/stake.js";
@@ -89,13 +114,16 @@ import { mentionText } from "src/utils/mentions.js";
 import { useMentionNames } from "src/composables/mention-names.js";
 import ICONS from "src/icons.js";
 import ThoughtStrip from "components/ThoughtStrip.vue";
+import { useThoughtSearch } from "src/composables/thought-search.js";
 
 /**
  * The draft's references, each a strip edged in its thought's type colour,
  * with an Add reference button after them;
  * the button opens the input, which closes on adding, Escape or its close
- * button. Accepts a thought id or a Jot thread URL on the
- * home node, and resolves a preview of each reference without one. A
+ * button. Accepts a thought id or a Jot thread URL on the home node, or
+ * finds thoughts by their words as the chat's search does: choosing one
+ * adds it, and Add or Enter takes the first found. Resolves a preview of
+ * each reference without one. A
  * reference whose preview cannot be read is kept and marked unavailable.
  * The add button takes the colour of the draft's type.
  */
@@ -114,16 +142,38 @@ export default defineComponent({
     const unavailable = reactive({});
     const requested = new Set();
 
+    // A thought referred to already, by the id the draft keeps for it.
+    const referenceId = (entry) => String(entry.peer_id ? entry.stake_id || entry.id : entry.id);
+    const taken = (entry) => composer.draft.references.some((r) => String(r.id) === referenceId(entry));
+    const { query, results, searching, failed, clear } = useThoughtSearch({ taken, extra: () => composer.draft.references.length });
+    // The search follows what is typed once typing pauses; Add reads what is typed at once.
+    let pause = null;
+    watch(input, (value) => {
+      clearTimeout(pause);
+      pause = setTimeout(() => (query.value = value), 250);
+    });
+    onBeforeUnmount(() => clearTimeout(pause));
+
+    function choose(entry) {
+      composer.addReference(
+        entry.peer_id
+          ? { id: referenceId(entry), peer_id: entry.peer_id, preview: entry.thought, type: entry.type }
+          : { id: entry.id, preview: entry.thought, type: entry.type }
+      );
+      close();
+    }
+
     function add() {
       const id = parseReference(input.value, session.nodeUrl);
-      if (id === null) {
-        error.value = t("Not a thought reference");
+      if (id !== null) {
+        composer.addReference({ id });
+        close();
         return;
       }
-      error.value = "";
-      input.value = "";
-      composer.addReference({ id });
-      adding.value = false;
+      // Words: the first thought found for them, once the search has caught up.
+      const first = query.value === input.value && !searching.value ? results.value[0] : null;
+      if (first) return choose(first);
+      error.value = t("Not a thought reference");
     }
 
     // The input opens on demand, so a draft without references keeps one small button.
@@ -132,6 +182,8 @@ export default defineComponent({
       adding.value = false;
       input.value = "";
       error.value = "";
+      clearTimeout(pause);
+      clear();
     }
 
     async function resolve(reference) {
@@ -162,7 +214,10 @@ export default defineComponent({
       return `#${reference.id}`;
     }
 
-    return { t, icons: ICONS, composer, colors, input, error, adding, add, close, label };
+    return {
+      t, icons: ICONS, composer, colors, input, error, adding, add, close, label,
+      query, results, searching, failed, choose, mentionText, nameOf,
+    };
   },
 });
 </script>
@@ -173,6 +228,10 @@ export default defineComponent({
 }
 .reference-picker__list {
   gap: 4px;
+}
+.reference-picker__results {
+  gap: 4px;
+  margin-top: 6px;
 }
 
 </style>

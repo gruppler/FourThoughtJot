@@ -20,6 +20,8 @@ test('attaches a reference by id and opens it from the card', async ({ page }) =
 
   await byTest(page, 'q').fill(text)
   await page.locator('[data-test="open"]', { hasText: text }).click()
+  // The feed's card cites it too: wait for the thread before tapping the thread's.
+  await expect(page).toHaveURL(/\/t\//)
   const reference = byTest(page, 'reference')
   await expect(reference).toHaveText(target)
 

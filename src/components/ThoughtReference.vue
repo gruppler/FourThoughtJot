@@ -10,9 +10,9 @@
     :role="passive ? undefined : 'button'"
     :tabindex="passive ? undefined : 0"
     :aria-expanded="passive ? undefined : String(expanded)"
-    @click="passive || (toggle(), $event.stopPropagation())"
-    @keydown.enter="passive || (toggle(), $event.stopPropagation())"
-    @keydown.space="passive || (toggle(), $event.stopPropagation(), $event.preventDefault())"
+    @click="passive || ($event.stopPropagation(), toggle())"
+    @keydown.enter="passive || ($event.stopPropagation(), toggle())"
+    @keydown.space="passive || ($event.stopPropagation(), $event.preventDefault(), toggle())"
   >
     <!-- Read with the rest of its thread: a line of the same height until it comes. -->
     <q-skeleton v-if="loading" data-test="reference-pending" type="text" width="70%" />
