@@ -218,6 +218,14 @@ describe('FeedPage', () => {
       expect(compared.find('[data-test="row-original"]').exists()).toBe(true)
       expect(body.attributes('aria-expanded')).toBe('true')
       expect(router.currentRoute.value.path).toBe('/')
+      // The thought voted on shows no scores of its own, its time beside who staked it.
+      expect(on.find('[data-test="reference-verity"]').exists()).toBe(false)
+      expect(on.find('[data-test="reference-meta"]').exists()).toBe(false)
+      expect(on.find('[data-test="reference-time"]').exists()).toBe(true)
+      // Tapping the comparison closes it.
+      await compared.trigger('click')
+      await vi.waitFor(() => expect(body.attributes('aria-expanded')).toBe('false'))
+      expect(router.currentRoute.value.path).toBe('/')
       // The thought voted on opens its own thread.
       await vote.find('[data-test="parent-open"] .thought-reference').trigger('click')
       await vi.waitFor(() => expect(router.currentRoute.value.path).toBe(`/t/${voted.id}`))

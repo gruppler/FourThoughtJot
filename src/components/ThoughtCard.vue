@@ -73,6 +73,7 @@
             :entry="parent.loading ? undefined : parent.entry ?? null"
             :reason="parent.reason || ''"
             :loading="Boolean(parent.loading)"
+            :brief="isVote"
             passive
           />
         </div>
@@ -258,7 +259,12 @@
       @click.stop
     />
   <q-slide-transition>
-      <div v-if="isVote && voted && expanded" data-test="vote-comparison" class="thought-card__comparison">
+      <div
+        v-if="isVote && voted && expanded"
+        data-test="vote-comparison"
+        class="thought-card__comparison cursor-pointer"
+        @click="toggleDetails"
+      >
         <vote-breakdown
           :entry="voted"
           :summary="votedSummary"

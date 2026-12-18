@@ -18,7 +18,14 @@
     <q-skeleton v-if="loading" data-test="reference-pending" type="text" width="70%" />
     <template v-else-if="unavailable">{{ t("Reference unavailable") }}</template>
     <template v-else>{{ plain(shown?.thought) || `#${id}` }}</template>
-    <template v-if="expanded && !known && !unavailable" #caption>
+    <template v-if="brief && expanded && known" #caption>
+      {{ caption(known) }} ·
+      <span data-test="reference-time">
+        {{ relativeTime(known.timestamp, locale) }}
+        <q-tooltip>{{ formatTimestamp(known.timestamp) }}</q-tooltip>
+      </span>
+    </template>
+    <template v-else-if="expanded && !known && !unavailable" #caption>
       <q-skeleton type="text" width="35%" class="thought-reference__caption-skeleton" />
     </template>
     <template v-if="unavailable && expanded" #footer>
@@ -26,7 +33,7 @@
         {{ whyUnavailable }}
       </div>
     </template>
-    <template v-else-if="expanded && known" #footer>
+    <template v-else-if="expanded && known && !brief" #footer>
       <div data-test="reference-meta" class="thought-reference__meta row items-center no-wrap">
         <score-meter
           v-for="score in scores(known)"
@@ -45,7 +52,7 @@
       </div>
     </template>
     <!-- The size of what it waits for, so the strip does not grow when that comes. -->
-    <template v-else-if="expanded" #footer>
+    <template v-else-if="expanded && !brief" #footer>
       <div data-test="reference-loading" class="thought-reference__meta row items-center no-wrap">
         <q-skeleton type="text" class="col thought-reference__meta-skeleton" />
       </div>
@@ -118,6 +125,8 @@ export default defineComponent({
     unfolded: { type: Boolean, default: false },
     // Only shown, as a link's preview: unfolded, with nothing to click, since the link opens it.
     passive: { type: Boolean, default: false },
+    // Without its own scores: its time follows who staked it, as a vote shows the thought voted on.
+    brief: { type: Boolean, default: false },
   },
   emits: ["open"],
   setup(props) {
