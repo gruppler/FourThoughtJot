@@ -18,7 +18,7 @@
             </q-item-section>
             <q-item-section>{{ page.label }}</q-item-section>
             <q-item-section v-if="page.badge !== null" side>
-              <q-badge :data-test="`admin-badge-${page.name}`" color="primary" :rounded="page.badge === ''" :label="page.badge" :aria-label="page.badgeLabel" />
+              <q-badge :data-test="`admin-badge-${page.name}`" color="primary" text-color="on-primary" :rounded="page.badge === ''" :label="page.badge" :aria-label="page.badgeLabel" />
             </q-item-section>
           </q-item>
         </q-list>
@@ -35,7 +35,7 @@
               </q-item-section>
               <q-item-section>{{ page.label }}</q-item-section>
               <q-item-section v-if="page.badge !== null" side>
-                <q-badge :data-test="`admin-badge-${page.name}`" color="primary" :rounded="page.badge === ''" :label="page.badge" :aria-label="page.badgeLabel" />
+                <q-badge :data-test="`admin-badge-${page.name}`" color="primary" text-color="on-primary" :rounded="page.badge === ''" :label="page.badge" :aria-label="page.badgeLabel" />
               </q-item-section>
               <q-item-section side>
                 <q-icon :name="icons.keyboard_arrow_right" />
@@ -46,7 +46,7 @@
 
         <template v-else-if="current">
           <div class="row items-center no-wrap admin-shell__header">
-            <q-btn v-if="!wide" data-test="admin-back" flat round dense to="/admin" :icon="icons.arrow_left" :aria-label="t('Back')">
+            <q-btn v-if="!wide" data-test="admin-back" flat round dense class="jot-square44" to="/admin" :icon="icons.arrow_left" :aria-label="t('Back')">
               <q-tooltip>{{ t("Back") }}</q-tooltip>
             </q-btn>
             <div data-test="admin-heading" class="text-h5">{{ current.label }}</div>
@@ -140,8 +140,10 @@ export default defineComponent({
   max-width: 800px;
   margin: 0 auto;
 }
+/* Wide enough for the longest label with a two-digit count, so the page
+   beside it does not shift when a count arrives. */
 .admin-shell__nav {
-  flex: 0 0 180px;
+  flex: 0 0 200px;
   position: sticky;
   top: 16px;
 }

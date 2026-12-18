@@ -15,13 +15,14 @@
         <div class="text-subtitle1">{{ t("Speakers to keep") }}</div>
         <q-list separator>
           <q-item v-for="request in groups.requests" :key="request.key" data-test="approvals-request" :data-key="request.key">
-            <q-item-section>
-              <q-item-label class="text-weight-medium">{{ request.source.name }} · {{ nodeName(request.source.node_id) }}</q-item-label>
-              <q-item-label caption>{{ t("Approve retaining this speaker's contributions locally. This does not create a login.") }}</q-item-label>
+            <!-- The buttons go under the text, as in To decide, so a long name has the row's width on a phone. -->
+            <q-item-section class="jot-stack">
+              <div>
+                <q-item-label class="text-weight-medium">{{ request.source.name }} · {{ nodeName(request.source.node_id) }}</q-item-label>
+                <q-item-label caption>{{ t("Approve retaining this speaker's contributions locally. This does not create a login.") }}</q-item-label>
+              </div>
               <admin-status :status="statusOf(`source:${request.key}`)" />
-            </q-item-section>
-            <q-item-section side>
-              <div class="row no-wrap approvals-page__actions">
+              <div class="row justify-end approvals-page__actions">
                 <q-btn
                   data-test="approvals-decline"
                   flat

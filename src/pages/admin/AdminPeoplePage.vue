@@ -89,7 +89,8 @@
           </div>
           <q-badge
             data-test="people-standing"
-            :color="isAdmin(item) ? 'primary' : item.account.status === 'suspended' ? 'negative' : 'positive'"
+            :color="standingColors(item).color"
+            :text-color="standingColors(item).text"
             :label="standing(item)"
           />
         </div>
@@ -291,6 +292,14 @@ export default defineComponent({
     const isAdmin = (item) => item.authority === "admin";
     const standing = (item) =>
       isAdmin(item) ? t("Administrator") : item.account.status === "suspended" ? t("Suspended") : t("Active");
+    // White on Quasar's light green (positive) or on a light primary is too
+    // faint to read, so each badge names the text colour that contrasts with it.
+    const standingColors = (item) =>
+      isAdmin(item)
+        ? { color: "primary", text: "on-primary" }
+        : item.account.status === "suspended"
+          ? { color: "negative", text: "white" }
+          : { color: "positive", text: "black" };
 
     async function load() {
       try {
@@ -413,6 +422,7 @@ export default defineComponent({
       suspend,
       isAdmin,
       standing,
+      standingColors,
       add,
       reactivate,
       setAccess,

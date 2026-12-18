@@ -14,6 +14,8 @@
             v-model="goal"
             data-test="admin-goal"
             class="col"
+            type="textarea"
+            autogrow
             outlined
             dense
             :label="t('Goal')"
