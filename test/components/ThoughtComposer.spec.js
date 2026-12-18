@@ -111,8 +111,8 @@ describe('ThoughtComposer', () => {
     const html = wrapper.html()
     const at = (name) => html.indexOf(`data-test="${name}"`)
     expect(at('reply-target')).toBeGreaterThan(-1)
-    expect(at('reply-target')).toBeLessThan(at('reference-open'))
-    expect(at('reference-open')).toBeLessThan(at('thought'))
+    expect(at('reply-target')).toBeLessThan(at('reference-picker-open'))
+    expect(at('reference-picker-open')).toBeLessThan(at('thought'))
   })
 
   it('edges the reply target in its type colour and names its speaker', async () => {
@@ -149,8 +149,8 @@ describe('ThoughtComposer', () => {
     expect(find(wrapper, 'suggest').classes()).toEqual(expect.arrayContaining(['q-btn--outline', `text-${type}-ink`]))
     expect(find(wrapper, 'suggest').classes()).not.toContain(`text-${type}`)
     expect(find(wrapper, 'reset').classes().filter((name) => name.startsWith('text-'))).toEqual([])
-    expect(find(wrapper, 'reference-open').classes()).toContain(`text-${type}-ink`)
-    await find(wrapper, 'reference-open').trigger('click')
+    expect(find(wrapper, 'reference-picker-open').classes()).toContain(`text-${type}-ink`)
+    await find(wrapper, 'reference-picker-open').trigger('click')
     expect(wrapper.findAllComponents({ name: 'QInput' }).find((input) => input.find('[data-test="reference-input"]').exists()).props('color')).toBe(`${type}-ink`)
     expect(find(wrapper, 'reference-add').classes()).toEqual(expect.arrayContaining([`bg-${type}`, `text-${textColor}`]))
   })

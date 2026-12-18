@@ -1,31 +1,37 @@
 <template>
   <div class="reference-picker column">
     <div class="column reference-picker__list">
-      <thought-strip
-        v-for="reference in composer.draft.references"
-        :key="reference.id"
-        data-test="reference"
-        :type="reference.type"
-        :icon="icons.reference"
-        one-line
-      >
-        <span class="reference-label">{{ label(reference) }}</span>
-        <template #actions>
-          <q-btn
-            data-test="reference-remove"
-            flat
-            round
-            dense
-            size="sm"
-            :icon="icons.close"
-            :aria-label="t('Remove')"
-            @click="composer.removeReference(reference.id)"
-          />
-        </template>
-      </thought-strip>
+      <!-- Thoughts slide in as they are added, and fold away as they are removed. -->
+      <transition-group tag="div" class="column no-wrap reference-picker__strips" :css="false" @enter="growIn" @leave="foldAway">
+        <thought-reference
+          v-for="reference in composer.draft.references"
+          :id="reference.id"
+          :key="reference.id"
+          :peer-id="reference.peer_id ?? null"
+          :entry="unavailable[reference.id] ? null : undefined"
+          :preview="reference.preview ? { type: reference.type, thought: reference.preview } : null"
+          @open="openThought(reference)"
+        >
+          <template #actions>
+            <q-btn
+              data-test="reference-remove"
+              class="thought-strip__action"
+              flat
+              size="sm"
+              :icon="icons.close"
+              :aria-label="t('Remove')"
+              @click.stop="composer.removeReference(reference.id)"
+              @keydown.enter.stop
+              @keydown.space.stop
+            >
+              <q-tooltip>{{ t("Remove") }}</q-tooltip>
+            </q-btn>
+          </template>
+        </thought-reference>
+      </transition-group>
       <div v-if="!adding">
         <q-btn
-          data-test="reference-open"
+          data-test="reference-picker-open"
           flat
           no-caps
           padding="6px 12px"
@@ -103,7 +109,7 @@
 </template>
 
 <script>
-import { computed, defineComponent, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { computed, defineComponent, getCurrentInstance, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useComposerStore } from "stores/composer";
 import { parseReference } from "src/services/rhizome/stake.js";
@@ -114,11 +120,13 @@ import { mentionText } from "src/utils/mentions.js";
 import { useMentionNames } from "src/composables/mention-names.js";
 import ICONS from "src/icons.js";
 import ThoughtStrip from "components/ThoughtStrip.vue";
+import ThoughtReference from "components/ThoughtReference.vue";
+import { foldAway, growIn } from "src/utils/height-transition.js";
 import { useThoughtSearch } from "src/composables/thought-search.js";
 
 /**
- * The draft's references, each a strip edged in its thought's type colour,
- * with an Add reference button after them;
+ * The draft's references, each a ThoughtReference (unfolds in place, opens
+ * its thread) with a Remove button, then an Add reference button;
  * the button opens the input, which closes on adding, Escape or its close
  * button. Accepts a thought id or a Jot thread URL on the home node, or
  * finds thoughts by their words as the chat's search does: choosing one
@@ -129,7 +137,7 @@ import { useThoughtSearch } from "src/composables/thought-search.js";
  */
 export default defineComponent({
   name: "ReferencePicker",
-  components: { ThoughtStrip },
+  components: { ThoughtReference, ThoughtStrip },
   setup() {
     const { t } = useI18n();
     const nameOf = useMentionNames();
@@ -208,15 +216,27 @@ export default defineComponent({
       { immediate: true }
     );
 
-    function label(reference) {
-      if (reference.preview) return mentionText(reference.preview, nameOf);
-      if (unavailable[reference.id]) return `${t("Reference unavailable")} (#${reference.id})`;
-      return `#${reference.id}`;
+    // The thread, in place; the extension's popup is too small for it, so there in a tab.
+    // The router is read only on opening: the composer is also used without one.
+    const instance = getCurrentInstance();
+    function openThought(reference) {
+      const router = instance.proxy.$router;
+      const target = router.resolve({
+        path: `/t/${encodeURIComponent(reference.id)}`,
+        query: reference.peer_id ? { peer: reference.peer_id } : {},
+      });
+      const webext = globalThis.browser ?? globalThis.chrome;
+      if (router.currentRoute.value.path === "/popup" && webext?.tabs?.create) {
+        composer.flush();
+        webext.tabs.create({ url: webext.runtime.getURL(`www/index.html${target.href}`) });
+        return;
+      }
+      router.push(target);
     }
 
     return {
-      t, icons: ICONS, composer, colors, input, error, adding, add, close, label,
-      query, results, searching, failed, choose, mentionText, nameOf,
+      t, icons: ICONS, composer, colors, input, error, adding, add, close, unavailable,
+      query, results, searching, failed, choose, mentionText, nameOf, openThought, growIn, foldAway,
     };
   },
 });
@@ -226,7 +246,8 @@ export default defineComponent({
 .reference-picker__row {
   gap: 8px;
 }
-.reference-picker__list {
+.reference-picker__list,
+.reference-picker__strips {
   gap: 4px;
 }
 .reference-picker__results {

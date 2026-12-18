@@ -7,7 +7,7 @@ test('attaches a reference by id and opens it from the card', async ({ page }) =
   const referenced = await stakeViaApi(page, { thought: target })
 
   const dialog = await openCompose(page)
-  await byTest(dialog, 'reference-open').click()
+  await byTest(dialog, 'reference-picker-open').click()
   await byTest(dialog, 'reference-input').fill(String(referenced.id))
   await byTest(dialog, 'reference-add').click()
   await expect(byTest(dialog, 'reference')).toContainText(target)
