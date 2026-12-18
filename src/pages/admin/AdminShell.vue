@@ -49,7 +49,7 @@
             <q-btn v-if="!wide" data-test="admin-back" flat round dense to="/admin" :icon="icons.arrow_left" :aria-label="t('Back')">
               <q-tooltip>{{ t("Back") }}</q-tooltip>
             </q-btn>
-            <div class="text-h5">{{ current.label }}</div>
+            <div data-test="admin-heading" class="text-h5">{{ current.label }}</div>
           </div>
           <router-view />
         </template>

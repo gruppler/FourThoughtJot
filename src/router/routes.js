@@ -1,6 +1,6 @@
 import { ADMIN_PAGES } from 'src/pages/admin/pages.js'
 
-// Each admin page's component; one not built yet stands in as "Coming".
+// Each admin page's component, loaded when its page is first opened.
 const ADMIN_COMPONENTS = {
   node: () => import('pages/admin/AdminNodePage.vue'),
   network: () => import('pages/admin/AdminNetworkPage.vue'),

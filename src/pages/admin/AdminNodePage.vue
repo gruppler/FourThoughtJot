@@ -116,7 +116,7 @@
             dense
             :label="t('Contact')"
             :placeholder="settings.web_push_contact.default"
-            :hint="t('Where push services can reach whoever runs this node, such as mailto:you@example.com.')"
+            :hint="t('pushContactHint')"
           />
           <q-btn
             data-test="admin-push-contact-save"
