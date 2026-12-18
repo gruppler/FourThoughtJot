@@ -123,3 +123,55 @@ describe('docker-compose.yml', () => {
     expect(proxy.volumes).toContain('../dist/pwa:/srv/jot:ro')
   })
 })
+
+describe('docker-compose.tunnel.yml', () => {
+  const tunnel = parse(read('deploy/docker-compose.tunnel.yml'))
+  const { jot, rhizome, cloudflared } = tunnel.services
+  const address = (service) => service.networks.jot.ipv4_address
+  const inSubnet = (ip) => {
+    const [base, prefix] = tunnel.networks.jot.ipam.config[0].subnet.split('/')
+    const mask = (~0 << (32 - Number(prefix))) >>> 0
+    return ((ipv4(ip) & mask) >>> 0) === ((ipv4(base) & mask) >>> 0)
+  }
+
+  it('keeps Rhizome private: only Jot publishes a port, on loopback by default', () => {
+    expect(rhizome).not.toHaveProperty('ports')
+    expect(cloudflared).not.toHaveProperty('ports')
+    expect(jot.ports).toEqual(['${JOT_PUBLISH:-127.0.0.1:4450}:4450'])
+  })
+
+  it('forwards to Rhizome, which trusts only Jot', () => {
+    expect(jot.environment.JOT_RHIZOME).toBe('http://rhizome:4444')
+    expect(inSubnet(address(jot))).toBe(true)
+    expect(rhizome.environment.RHIZOME_TRUSTED_PROXY_IPS).toBe(address(jot))
+    expect(rhizome.image).toMatch(/^\$\{RHIZOME_IMAGE:\?.+\}$/)
+    expect(rhizome.environment).toMatchObject({ RHIZOME_ACCOUNTS_ENABLED: 'true', RHIZOME_HOST: '0.0.0.0', RHIZOME_PORT: '4444' })
+  })
+
+  it('has Jot trust forwarded headers only from the optional Cloudflare connector', () => {
+    expect(cloudflared.profiles).toEqual(['cloudflare'])
+    expect(inSubnet(address(cloudflared))).toBe(true)
+    expect(jot.environment.JOT_TRUSTED_PROXY_IPS).toBe(address(cloudflared))
+  })
+
+  it('builds Jot from the repository', () => {
+    expect(jot.build).toBe('..')
+  })
+})
+
+describe('Dockerfile', () => {
+  const dockerfile = uncomment(read('Dockerfile'))
+  const ignored = uncomment(read('.dockerignore')).split('\n').map((line) => line.trim()).filter(Boolean)
+
+  it('builds the PWA and runs serve.mjs as an unprivileged user on every interface', () => {
+    expect(dockerfile).toMatch(/RUN yarn build:pwa/)
+    expect(dockerfile).toMatch(/COPY --from=build \/jot\/dist\/pwa \.\/dist\/pwa/)
+    expect(dockerfile).toMatch(/JOT_HOST=0\.0\.0\.0/)
+    expect(dockerfile).toMatch(/^USER node$/m)
+    expect(dockerfile).toMatch(/CMD \["node", "deploy\/serve\.mjs"\]/)
+  })
+
+  it('keeps local secrets and build output out of the image', () => {
+    expect(ignored).toEqual(expect.arrayContaining(['.env', 'deploy/extension.env', 'node_modules', 'dist', '.git']))
+  })
+})

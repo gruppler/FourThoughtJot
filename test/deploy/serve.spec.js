@@ -90,12 +90,12 @@ afterEach(() => {
 
 describe('config', () => {
   it('defaults to loopback, port 4450 and dist/pwa in the repository', () => {
-    expect(config({})).toEqual({ host: '127.0.0.1', port: 4450, root: resolve(process.cwd(), 'dist/pwa') })
+    expect(config({})).toMatchObject({ host: '127.0.0.1', port: 4450, root: resolve(process.cwd(), 'dist/pwa') })
   })
 
   it('reads JOT_HOST, JOT_PORT and JOT_ROOT', () => {
     expect(config({ JOT_HOST: '192.168.1.2', JOT_PORT: '8000', JOT_ROOT: '/srv/jot' }))
-      .toEqual({ host: '192.168.1.2', port: 8000, root: '/srv/jot' })
+      .toMatchObject({ host: '192.168.1.2', port: 8000, root: '/srv/jot' })
     expect(config({ JOT_ROOT: 'build' }).root).toBe(resolve(process.cwd(), 'build'))
   })
 })

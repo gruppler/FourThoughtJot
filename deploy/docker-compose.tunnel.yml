@@ -1,0 +1,82 @@
+# Jot and a Rhizome node on one port, for a tunnel or a proxy you already run.
+#
+# Jot's image builds from this repository. From this directory:
+#
+#   RHIZOME_IMAGE=my-rhizome:latest JOT_PUBLIC_URL=https://jot.example \
+#     docker compose -f docker-compose.tunnel.yml up -d --build
+#
+# RHIZOME_IMAGE   Your own build of Rhizome (https://github.com/speakerjohnash/rhizome).
+#                 No official image exists. The image must run
+#                 `python -m rhizome.cognicist_server` by default and provide
+#                 `python -m rhizome.accounts`.
+# JOT_PUBLIC_URL  The address people open, for example
+#                 https://node.tailnet.ts.net. Rhizome is told this scheme
+#                 and host, so writes pass its origin check behind a tunnel
+#                 that terminates HTTPS.
+# JOT_PUBLISH     Where Jot's port is published on the host
+#                 (default: 127.0.0.1:4450, for a tunnel or proxy on the
+#                 same machine).
+# TUNNEL_TOKEN    For the optional Cloudflare Tunnel: start with
+#                 `--profile cloudflare` and, in Cloudflare's dashboard,
+#                 point the tunnel's public hostname at http://jot:4450.
+#
+# Create the node's administrator once, before the first login:
+#
+#   docker compose -f docker-compose.tunnel.yml run --rm rhizome python -m rhizome.accounts create-admin
+#
+# Rhizome publishes no port and trusts forwarded headers from Jot's fixed
+# address alone. Jot trusts them from the Cloudflare connector's fixed
+# address alone, which sets X-Forwarded-For to each visitor's address.
+
+services:
+  jot:
+    build: ..
+    image: ${JOT_IMAGE:-fourthought-jot:latest}
+    restart: unless-stopped
+    depends_on:
+      - rhizome
+    ports:
+      - "${JOT_PUBLISH:-127.0.0.1:4450}:4450"
+    environment:
+      JOT_RHIZOME: http://rhizome:4444
+      JOT_PUBLIC_URL: ${JOT_PUBLIC_URL:-}
+      JOT_TRUSTED_PROXY_IPS: 172.29.0.11
+    networks:
+      jot:
+        ipv4_address: 172.29.0.10
+
+  rhizome:
+    image: ${RHIZOME_IMAGE:?set RHIZOME_IMAGE to your Rhizome image}
+    restart: unless-stopped
+    environment:
+      RHIZOME_ACCOUNTS_ENABLED: "true"
+      RHIZOME_HOST: 0.0.0.0
+      RHIZOME_PORT: "4444"
+      RHIZOME_TRUSTED_PROXY_IPS: 172.29.0.10
+      HOME: /home/rhizome
+    volumes:
+      - rhizome_data:/home/rhizome/.rhizome
+    networks:
+      - jot
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    profiles: ["cloudflare"]
+    restart: unless-stopped
+    depends_on:
+      - jot
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    networks:
+      jot:
+        ipv4_address: 172.29.0.11
+
+networks:
+  jot:
+    ipam:
+      config:
+        - subnet: 172.29.0.0/24
+
+volumes:
+  rhizome_data:

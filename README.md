@@ -43,14 +43,131 @@ The PWA and the extension share `package.json`'s version. After an update, the a
 
 ## Deploying the PWA
 
-The PWA must be served from the same origin as the node's API. Rhizome rejects any write whose `Origin` header differs from the node's own origin, it sends no CORS headers, and its session cookie is `SameSite=Lax`. A reverse proxy on one origin satisfies all three: `/api/*` and `/.well-known/rhizome` go to Rhizome, and every other path serves `dist/pwa`. The PWA uses `window.location.origin` as its home node, so the PWA has no node setting.
+The PWA must be served from the same origin as the node's API. Rhizome rejects any write whose `Origin` header differs from the node's own origin, it sends no CORS headers, and its session cookie is `SameSite=Lax`. So one address serves both: `/api/*`, `/ws/*`, and `/.well-known/rhizome` go to Rhizome, and every other path serves `dist/pwa`. The PWA uses `window.location.origin` as its home node, so the PWA has no node setting.
 
-The configs in `deploy/` do this:
+Pick the setup that matches how people reach your node:
 
-- proxy `/api/*` and `/.well-known/rhizome` to Rhizome (default `127.0.0.1:4444`, Rhizome's default address)
-- pass the client's `Host` header through unchanged
-- serve every other path from `dist/pwa`, falling back to `index.html` for app routes
-- serve `sw.js` with `Cache-Control: no-cache`, so a new release reaches installed copies, and cache hashed files under `/assets/` for a year
+| How people reach the node | Setup |
+| --- | --- |
+| A tunnel: Tailscale, Cloudflare Tunnel, or similar | [One port with `serve.mjs`](#one-port-with-servemjs), then [Tailscale](#tailscale) or [Cloudflare Tunnel](#cloudflare-tunnel) |
+| A reverse proxy you already run: Caddy, nginx, Traefik | [One port with `serve.mjs`](#one-port-with-servemjs), then [point your proxy at it](#a-reverse-proxy-you-already-run) |
+| Docker | [Docker with a tunnel or your own proxy](#docker-with-a-tunnel-or-your-own-proxy), or [Docker Compose with Caddy](#docker-compose) |
+| A new server with a domain name | [Caddy](#caddy) or [nginx](#nginx), which split the paths themselves |
+| Only your home network | [Plain HTTP on a LAN](#plain-http-on-a-lan) |
+| Nginx Proxy Manager | [Run as a user service](#run-as-a-user-service-nginx-proxy-manager) |
+
+Browsers install the app, run its offline support, and show notifications only over HTTPS or on `localhost`. Every setup above except the LAN one gives you HTTPS.
+
+### One port with `serve.mjs`
+
+`deploy/serve.mjs` serves the build and, with `JOT_RHIZOME` set, forwards the node's paths to Rhizome, websockets included. A tunnel or proxy then needs a single rule pointing at one port. It needs Node 22 and no packages.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `JOT_HOST` | `127.0.0.1` | Address it accepts connections on |
+| `JOT_PORT` | `4450` | Port it accepts connections on |
+| `JOT_ROOT` | `dist/pwa` | The `yarn build:pwa` output |
+| `JOT_RHIZOME` | unset | Rhizome's URL, for example `http://127.0.0.1:4444`. Unset, requests for the node's paths get a 404. |
+| `JOT_PUBLIC_URL` | unset | The address people open, for example `https://node.tailnet.ts.net`. Rhizome is told this scheme and host. |
+| `JOT_TRUSTED_PROXY_IPS` | unset | Comma-separated addresses of a proxy or tunnel in front of `serve.mjs`. From these, `serve.mjs` accepts the rightmost `X-Forwarded-Proto`, `X-Forwarded-Host`, and `X-Forwarded-For` values. |
+
+`serve.mjs` replaces every forwarded header a client sends with its own. Start Rhizome trusting `serve.mjs`:
+
+```bash
+yarn build:pwa
+# in the Rhizome checkout, with the same HOME for both commands
+uv run python -m rhizome.accounts create-admin   # once per node
+RHIZOME_ACCOUNTS_ENABLED=true RHIZOME_TRUSTED_PROXY_IPS=127.0.0.1 \
+  uv run python -m rhizome.cognicist_server
+# back in the Jot checkout
+JOT_RHIZOME=http://127.0.0.1:4444 JOT_PUBLIC_URL=https://jot.example node deploy/serve.mjs
+```
+
+Behind a tunnel that terminates HTTPS, `serve.mjs` receives plain HTTP. Set `JOT_PUBLIC_URL`, or trust the tunnel with `JOT_TRUSTED_PROXY_IPS`, so Rhizome receives `https` as the scheme and accepts logins. Trust only a proxy that overwrites `X-Forwarded-For` with each visitor's address, or appends it. Without that trust, every visitor shares one login throttle.
+
+To keep it running, copy `deploy/jot.service` and set these variables in its `Environment=` line.
+
+### Tailscale
+
+[Tailscale Serve](https://tailscale.com/kb/1312/serve) gives the node an HTTPS address inside your tailnet. [Funnel](https://tailscale.com/kb/1223/funnel) opens the same address to the internet.
+
+```bash
+JOT_RHIZOME=http://127.0.0.1:4444 JOT_PUBLIC_URL=https://node.tailnet.ts.net node deploy/serve.mjs
+tailscale serve --bg 4450     # your tailnet only
+tailscale funnel --bg 4450    # or: anyone with the address
+```
+
+Use the name `tailscale serve status` prints in `JOT_PUBLIC_URL`. Leave `JOT_TRUSTED_PROXY_IPS` unset: Tailscale's documentation does not say how Serve treats a client's `X-Forwarded-For`.
+
+### Cloudflare Tunnel
+
+[Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/) reaches the node without an open port. Create a tunnel in Cloudflare's dashboard, add a public hostname to the tunnel with service `http://localhost:4450`, and run the connector command the dashboard shows on the node. Then:
+
+```bash
+JOT_RHIZOME=http://127.0.0.1:4444 JOT_PUBLIC_URL=https://jot.example JOT_TRUSTED_PROXY_IPS=127.0.0.1 \
+  node deploy/serve.mjs
+```
+
+Cloudflare appends each visitor's address to `X-Forwarded-For`, so trusting the connector on `127.0.0.1` keeps login throttling per visitor.
+
+### A reverse proxy you already run
+
+Point the whole site at `serve.mjs` and set `JOT_TRUSTED_PROXY_IPS` to the proxy's address (`127.0.0.1` on the same host). Each of these overwrites the forwarded headers a client sends. Caddy:
+
+```caddy
+jot.example {
+	reverse_proxy 127.0.0.1:4450
+}
+```
+
+nginx, inside a `server` block with TLS:
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:4450;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $http_connection;
+    proxy_read_timeout 300s;
+}
+```
+
+Traefik, in a file provider:
+
+```yaml
+http:
+  routers:
+    jot:
+      rule: Host(`jot.example`)
+      entryPoints: [websecure]
+      tls:
+        certResolver: letsencrypt
+      service: jot
+  services:
+    jot:
+      loadBalancer:
+        servers:
+          - url: http://127.0.0.1:4450
+```
+
+In Nginx Proxy Manager, add a proxy host for `127.0.0.1:4450` with Websockets Support on and no custom locations.
+
+### Docker with a tunnel or your own proxy
+
+`deploy/docker-compose.tunnel.yml` runs Jot, built from this repository by the root `Dockerfile`, next to Rhizome. Rhizome has no official image; set `RHIZOME_IMAGE` to your own build. Jot publishes `127.0.0.1:4450` on the host (`JOT_PUBLISH` changes that address), and Rhizome publishes nothing.
+
+```bash
+cd deploy
+export RHIZOME_IMAGE=my-rhizome:latest JOT_PUBLIC_URL=https://jot.example
+docker compose -f docker-compose.tunnel.yml run --rm rhizome python -m rhizome.accounts create-admin
+docker compose -f docker-compose.tunnel.yml up -d --build
+```
+
+Point Tailscale or your proxy at `127.0.0.1:4450`. For Cloudflare Tunnel, set `TUNNEL_TOKEN` to the token from Cloudflare's dashboard, point the tunnel's public hostname at `http://jot:4450`, and add `--profile cloudflare` to the `up` command. Jot trusts forwarded headers from that connector alone.
 
 ### Forwarded headers and `RHIZOME_TRUSTED_PROXY_IPS`
 
@@ -127,15 +244,21 @@ docker compose up -d
 
 ### Plain HTTP on a LAN
 
-Browsers install PWAs and run service workers only for HTTPS sites or `localhost`. Over plain HTTP on a LAN address, Jot works as an ordinary web app without offline support.
+For a node only your home network uses, serve everything on the LAN address:
+
+```bash
+JOT_HOST=0.0.0.0 JOT_RHIZOME=http://127.0.0.1:4444 node deploy/serve.mjs
+```
+
+Open `http://<the node's address>:4450`. Over plain HTTP, Jot works as an ordinary web app: browsers will not install it, run its offline support, or show its notifications. Rhizome's session cookie also travels unencrypted, so use this only on a network you trust.
 
 ### Run as a user service (Nginx Proxy Manager)
 
 This setup serves `https://jot.gruppler.us` from Nginx Proxy Manager (NPM) running in Docker, next to a Rhizome node that already runs as `rhizome.service` under gunicorn on `192.168.1.2:4444`. NPM sends `/api/` and `/.well-known/rhizome` straight to gunicorn and everything else to `jot.service`, which serves the PWA on `192.168.1.2:4450`.
 
-`deploy/serve.mjs` is the static server. It needs Node 22 and no packages, and it reads `JOT_HOST` (default `127.0.0.1`), `JOT_PORT` (default `4450`) and `JOT_ROOT` (default `dist/pwa`). It falls back to `index.html` for app routes, answers 404 for a missing file that has an extension, and sends the same `Cache-Control` rules as the other configs.
+`deploy/serve.mjs` is the static server. It needs Node 22 and no packages, and it reads `JOT_HOST` (default `127.0.0.1`), `JOT_PORT` (default `4450`) and `JOT_ROOT` (default `dist/pwa`). It falls back to `index.html` for app routes, answers 404 for a missing file that has an extension, and sends the same `Cache-Control` rules as the other configs. Its other settings are under [One port with `serve.mjs`](#one-port-with-servemjs).
 
-`serve.mjs` never proxies `/api`. gunicorn's `--forwarded-allow-ips 172.19.0.0/16` trusts `X-Forwarded-Proto` only from NPM's Docker network. A request relayed through `serve.mjs` would come from `192.168.1.2`, so Rhizome would see plain http, reject every write's `Origin`, and set the session cookie without `Secure`. `serve.mjs` answers 404 for `/api/*` and `/.well-known/*`, so a missing NPM location fails loudly.
+Here `serve.mjs` runs without `JOT_RHIZOME`, so it never proxies `/api`. gunicorn's `--forwarded-allow-ips 172.19.0.0/16` trusts `X-Forwarded-Proto` only from NPM's Docker network. A request relayed through `serve.mjs` would come from `192.168.1.2`, so Rhizome would see plain http, reject every write's `Origin`, and set the session cookie without `Secure`. `serve.mjs` answers 404 for `/api/*` and `/.well-known/*`, so a missing NPM location fails loudly.
 
 #### Install the unit
 
@@ -157,7 +280,7 @@ Add a record for `jot.gruppler.us` pointing at the same public address as `rhizo
 
 Add a proxy host:
 
-- **Details:** domain `jot.gruppler.us`, scheme `http`, forward hostname `192.168.1.2`, forward port `4450`. Turn on Block Common Exploits. Leave Cache Assets off, because `serve.mjs` sets the caching headers. Websockets Support is not needed, because Jot uses no websockets.
+- **Details:** domain `jot.gruppler.us`, scheme `http`, forward hostname `192.168.1.2`, forward port `4450`. Turn on Block Common Exploits. Leave Cache Assets off, because `serve.mjs` sets the caching headers. Websockets Support is not needed here, because the `/ws/` location below carries the chat's websocket.
 - **SSL:** request a new Let's Encrypt certificate. Turn on Force SSL, HTTP/2 Support and HSTS.
 - **Custom locations:** add three, each with scheme `http`, forward hostname `192.168.1.2` and forward port `4444`:
   - location `/api/`

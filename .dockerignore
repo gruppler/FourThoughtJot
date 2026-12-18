@@ -1,0 +1,17 @@
+# The build copies the repository; keep out local state and secrets.
+.env
+.git
+.worktrees
+.claude
+.quasar
+.remember
+.superpowers
+.omo
+.opencode
+.pytest_cache
+node_modules
+dist
+coverage
+playwright-report
+test-results
+deploy/extension.env

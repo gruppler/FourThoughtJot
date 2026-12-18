@@ -1,22 +1,36 @@
-// Serves the Jot PWA build as static files, with no dependencies beyond Node.
+// Serves the Jot PWA build, with no dependencies beyond Node, and can
+// forward the node's API to Rhizome so one port serves everything.
 //
-//   JOT_HOST  address to listen on (default: 127.0.0.1)
-//   JOT_PORT  port to listen on (default: 4450)
-//   JOT_ROOT  the `yarn build:pwa` output, absolute or relative to the
-//             repository (default: dist/pwa)
+//   JOT_HOST     address to listen on (default: 127.0.0.1)
+//   JOT_PORT     port to listen on (default: 4450)
+//   JOT_ROOT     the `yarn build:pwa` output, absolute or relative to the
+//                repository (default: dist/pwa)
+//   JOT_RHIZOME  Rhizome's URL, for example http://127.0.0.1:4444. When set,
+//                /api, /ws/* (websockets included) and /.well-known/* go
+//                there. Unset, those paths get a 404, never the app shell, so
+//                a missing rule in a reverse proxy in front shows up as an
+//                error.
+//   JOT_PUBLIC_URL         the address people open, for example
+//                          https://jot.example.ts.net. It fixes the scheme
+//                          and host Rhizome is told.
+//   JOT_TRUSTED_PROXY_IPS  comma-separated addresses of a proxy or tunnel in
+//                          front of this server, whose X-Forwarded-Proto,
+//                          -Host and -For values are accepted (the rightmost
+//                          of each).
 //
 //   node deploy/serve.mjs
 //
-// This server never proxies /api, /ws or /.well-known/rhizome; the reverse proxy in
-// front of it sends those straight to Rhizome. Rhizome's gunicorn honours
-// X-Forwarded-Proto only from the proxy's network (--forwarded-allow-ips), so
-// a hop through this server would arrive from the wrong address: Rhizome
-// would see plain http, refuse every write's Origin, and drop the session
-// cookie's Secure flag. Requests for those paths get a 404 here, never the
-// app shell, so a missing proxy rule shows up as an error.
+// Rhizome compares a write's Origin with the scheme and host it is told, so
+// behind a tunnel that terminates HTTPS it must hear "https". This server
+// replaces every forwarded header a client sends and sets its own, so start
+// Rhizome with RHIZOME_TRUSTED_PROXY_IPS naming the address this server
+// connects from (127.0.0.1 on one host). The headers also keep a remote
+// visitor, relayed over loopback, from looking like a local operator.
 
 import { open } from 'node:fs/promises'
 import http from 'node:http'
+import https from 'node:https'
+import { isIP } from 'node:net'
 import path from 'node:path'
 import { pipeline } from 'node:stream'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -58,12 +72,41 @@ const SECURITY_HEADERS = {
   'Content-Security-Policy': "frame-ancestors 'none'"
 }
 
+/** An http(s) URL with no path from the setting `name`, or null when unset. */
+function originSetting (name, value, example) {
+  if (!value) return null
+  let url = null
+  try {
+    url = new URL(value)
+  } catch {}
+  if (!url || !['http:', 'https:'].includes(url.protocol) || url.pathname !== '/' || url.search) {
+    throw new Error(`${name} must be an http or https URL with no path, like ${example}: ${value}`)
+  }
+  return url
+}
+
+/** The scheme and host people open, from JOT_PUBLIC_URL, or null. */
+function publicAddress (value) {
+  const url = originSetting('JOT_PUBLIC_URL', value, 'https://jot.example')
+  return url && { proto: url.protocol.slice(0, -1), host: url.host }
+}
+
+function proxyAddresses (value = '') {
+  const addresses = value.split(',').map((entry) => entry.trim()).filter(Boolean)
+  const invalid = addresses.filter((address) => !isIP(address))
+  if (invalid.length) throw new Error(`JOT_TRUSTED_PROXY_IPS must list IP addresses: ${invalid.join(', ')}`)
+  return addresses.map(plainAddress)
+}
+
 /** Server settings from the environment. */
 export function config (env = process.env) {
   return {
     host: env.JOT_HOST || '127.0.0.1',
     port: Number(env.JOT_PORT || 4450),
-    root: path.resolve(REPO, env.JOT_ROOT || 'dist/pwa')
+    root: path.resolve(REPO, env.JOT_ROOT || 'dist/pwa'),
+    rhizome: originSetting('JOT_RHIZOME', env.JOT_RHIZOME, 'http://127.0.0.1:4444'),
+    publicUrl: publicAddress(env.JOT_PUBLIC_URL),
+    trustedProxies: proxyAddresses(env.JOT_TRUSTED_PROXY_IPS)
   }
 }
 
@@ -151,16 +194,140 @@ async function sendFile (req, res, root, file) {
 }
 
 const RHIZOME_MISSING = 'Not Found: Rhizome serves this path, and the reverse proxy did not send it there'
+const RHIZOME_DOWN = 'Bad Gateway: Rhizome is not answering'
 
-/** A request listener serving `root`, with the app shell for unknown app routes. */
-export function createHandler ({ root }) {
+/** An IPv4 address an IPv6 socket reports as ::ffff:a.b.c.d, written plainly. */
+function plainAddress (address = '') {
+  return address.toLowerCase().startsWith('::ffff:') && isIP(address.slice(7)) === 4 ? address.slice(7) : address
+}
+
+/** The rightmost entry of a comma-separated forwarded header. */
+function rightmost (value) {
+  if (Array.isArray(value)) value = value.join(',')
+  return value ? value.split(',').pop().trim() : ''
+}
+
+const HOP_BY_HOP = ['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'proxy-connection',
+  'te', 'trailer', 'transfer-encoding', 'upgrade']
+
+/** `headers` without hop-by-hop fields and those its Connection header names. */
+function endToEnd (headers) {
+  const named = String(headers.connection || '').split(',').map((name) => name.trim().toLowerCase())
+  const drop = new Set([...HOP_BY_HOP, ...named])
+  return Object.fromEntries(Object.entries(headers).filter(([name]) => !drop.has(name)))
+}
+
+/** Headers for Rhizome: the client's, with the forwarded ones replaced by ours. */
+function upstreamHeaders (req, { publicUrl, trustedProxies }) {
+  const peer = plainAddress(req.socket.remoteAddress)
+  const trusted = trustedProxies.includes(peer)
+  const headers = Object.fromEntries(Object.entries(endToEnd(req.headers)).filter(([name]) =>
+    !name.startsWith('x-forwarded-') && name !== 'forwarded' && name !== 'x-real-ip'))
+
+  let proto = 'http'
+  let host = req.headers.host
+  let client = peer
+  if (trusted) {
+    const forwardedProto = rightmost(req.headers['x-forwarded-proto']).toLowerCase()
+    if (forwardedProto === 'http' || forwardedProto === 'https') proto = forwardedProto
+    host = rightmost(req.headers['x-forwarded-host']) || host
+    const forwardedFor = plainAddress(rightmost(req.headers['x-forwarded-for']))
+    if (isIP(forwardedFor)) client = forwardedFor
+  }
+  if (publicUrl) ({ proto, host } = publicUrl)
+
+  headers['x-forwarded-proto'] = proto
+  if (host) headers['x-forwarded-host'] = host
+  headers['x-forwarded-for'] = client
+  return headers
+}
+
+/** Starts a request to Rhizome for `req`, carrying `headers`. */
+function upstreamRequest (req, rhizome, headers) {
+  const client = rhizome.protocol === 'https:' ? https : http
+  return client.request({
+    protocol: rhizome.protocol,
+    hostname: rhizome.hostname.replace(/^\[|\]$/g, ''),
+    port: rhizome.port || undefined,
+    method: req.method,
+    path: req.url,
+    headers,
+    setHost: false
+  })
+}
+
+/** Forwards `req` to Rhizome and relays its response as it arrives. */
+function forward (req, res, options) {
+  const outgoing = upstreamRequest(req, options.rhizome, upstreamHeaders(req, options))
+  outgoing.on('response', (incoming) => {
+    res.writeHead(incoming.statusCode, incoming.statusMessage, endToEnd(incoming.headers))
+    pipeline(incoming, res, () => {})
+  })
+  // A failure after the headers reaches `incoming`, and pipeline ends `res`.
+  outgoing.on('error', () => { if (!res.headersSent) sendText(req, res, 502, RHIZOME_DOWN) })
+  // The client going away cancels the request to Rhizome.
+  res.on('close', () => { if (!res.writableFinished) outgoing.destroy() })
+  pipeline(req, outgoing, () => {})
+}
+
+/** A raw HTTP response on a socket whose request was an upgrade. */
+function refuseUpgrade (socket, status, message) {
+  const body = message + '\n'
+  socket.end(`HTTP/1.1 ${status} ${http.STATUS_CODES[status]}\r\nContent-Type: text/plain; charset=utf-8\r\n` +
+    `Content-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`)
+}
+
+/** Relays a websocket upgrade on a Rhizome path, then the bytes both ways. */
+function forwardUpgrade (req, socket, head, options) {
+  const pathname = requestPath(req.url)
+  if (!options.rhizome || pathname === null || !isRhizomePath(pathname)) return refuseUpgrade(socket, 404, 'Not Found')
+  const headers = upstreamHeaders(req, options)
+  headers.connection = 'Upgrade'
+  headers.upgrade = req.headers.upgrade
+  const outgoing = upstreamRequest(req, options.rhizome, headers)
+  socket.on('error', () => outgoing.destroy())
+  outgoing.on('upgrade', (incoming, upstream, upstreamHead) => {
+    const lines = [`HTTP/1.1 ${incoming.statusCode} ${incoming.statusMessage}`]
+    for (let i = 0; i < incoming.rawHeaders.length; i += 2) lines.push(`${incoming.rawHeaders[i]}: ${incoming.rawHeaders[i + 1]}`)
+    socket.write(lines.join('\r\n') + '\r\n\r\n')
+    if (upstreamHead.length) socket.write(upstreamHead)
+    if (head.length) upstream.write(head)
+    upstream.on('error', () => socket.destroy())
+    socket.on('close', () => upstream.destroy())
+    upstream.on('close', () => socket.destroy())
+    upstream.pipe(socket)
+    socket.pipe(upstream)
+  })
+  // Rhizome answered without switching protocols: pass its answer on.
+  outgoing.on('response', (incoming) => {
+    const lines = [`HTTP/1.1 ${incoming.statusCode} ${incoming.statusMessage}`]
+    const kept = endToEnd(incoming.headers)
+    for (const [name, value] of Object.entries(kept)) {
+      for (const entry of [].concat(value)) lines.push(`${name}: ${entry}`)
+    }
+    lines.push('Connection: close')
+    socket.write(lines.join('\r\n') + '\r\n\r\n')
+    incoming.pipe(socket)
+  })
+  outgoing.on('error', () => refuseUpgrade(socket, 502, RHIZOME_DOWN))
+  outgoing.end()
+}
+
+/**
+ * A request listener serving `root`, with the app shell for unknown app
+ * routes, and forwarding Rhizome's paths when `rhizome` is set.
+ */
+export function createHandler ({ root, rhizome = null, publicUrl = null, trustedProxies = [] }) {
   const base = path.resolve(root)
+  const options = { rhizome, publicUrl, trustedProxies }
   return async function handle (req, res) {
     const pathname = requestPath(req.url)
     if (pathname === null) return sendText(req, res, 400, 'Bad Request')
     // Checked before the method, so a login POST that reached this server
     // reports the missing proxy location rather than a 405.
-    if (isRhizomePath(pathname)) return sendText(req, res, 404, RHIZOME_MISSING)
+    if (isRhizomePath(pathname)) {
+      return rhizome ? forward(req, res, options) : sendText(req, res, 404, RHIZOME_MISSING)
+    }
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       return sendText(req, res, 405, 'Method Not Allowed', { Allow: 'GET, HEAD' })
     }
@@ -173,8 +340,12 @@ export function createHandler ({ root }) {
   }
 }
 
-export function createServer ({ root }) {
-  return http.createServer(createHandler({ root }))
+export function createServer (options) {
+  const server = http.createServer(createHandler(options))
+  server.on('upgrade', (req, socket, head) => forwardUpgrade(req, socket, head, {
+    rhizome: options.rhizome ?? null, publicUrl: options.publicUrl ?? null, trustedProxies: options.trustedProxies ?? []
+  }))
+  return server
 }
 
 /**
@@ -183,8 +354,9 @@ export function createServer ({ root }) {
  * requests in flight finish.
  */
 export function start ({ env = process.env, signals = process, log = console } = {}) {
-  const { host, port, root } = config(env)
-  const server = createServer({ root })
+  const settings = config(env)
+  const { host, port, root, rhizome } = settings
+  const server = createServer(settings)
   const stop = () => {
     signals.off('SIGTERM', stop)
     signals.off('SIGINT', stop)
@@ -196,7 +368,8 @@ export function start ({ env = process.env, signals = process, log = console } =
   signals.on('SIGINT', stop)
   server.listen(port, host, () => {
     const address = server.address()
-    log.log(`jot: serving ${root} on ${address.address}:${address.port}`)
+    log.log(`jot: serving ${root} on ${address.address}:${address.port}` +
+      (rhizome ? `, forwarding Rhizome's paths to ${rhizome.origin}` : ''))
   })
   return { server, stop }
 }
