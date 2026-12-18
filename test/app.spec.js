@@ -18,6 +18,7 @@ import { useComposerStore } from 'src/stores/composer.js'
 import { postFromAnotherTab } from './fakes/broadcast-channel.js'
 import createStore from 'src/stores/index.js'
 import App from 'src/App.vue'
+import { mdiPlus } from '@quasar/extras/mdi-v7'
 
 installQuasarPlugin()
 
@@ -388,7 +389,7 @@ describe('App', () => {
     const { router, wrapper } = await mountApp()
     await router.isReady()
     const $q = wrapper.vm.$q
-    expect($q.iconMapFn('add')).toEqual({ icon: 'mdi-plus' })
+    expect($q.iconMapFn('add')).toEqual({ icon: mdiPlus })
     expect($q.iconMapFn('no-such-icon')).toBeUndefined()
   })
 })

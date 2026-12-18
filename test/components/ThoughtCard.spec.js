@@ -11,6 +11,7 @@ import { resolve } from 'node:path'
 import { ruleBody } from '../helpers/css-source.js'
 import { rhizome } from '../msw/handlers.js'
 import { useSessionStore } from 'src/stores/session.js'
+import { iconPath } from '../helpers/icon.js'
 
 installQuasarPlugin()
 
@@ -102,7 +103,7 @@ describe('ThoughtCard', () => {
     const wrapper = mountCard({ type })
     const badge = find(wrapper, 'type')
     expect(badge.attributes('aria-label')).toBe(name)
-    expect(badge.find(`.${ICONS[type]}`).exists()).toBe(true)
+    expect(iconPath(badge.find('.q-icon'))).toBe(ICONS[type])
     expect(badge.classes()).toEqual(expect.arrayContaining([`bg-${type}`, `text-on-${type}`]))
     expect(wrapper.find('.thought-card').classes()).toContain(`thought-card--${type}`)
     expect(find(wrapper, 'replies').classes()).toEqual(expect.arrayContaining([`bg-${type}`, `text-on-${type}`]))
@@ -183,7 +184,7 @@ describe('ThoughtCard', () => {
   ])('shows the %s tier with its icon', (tier, name) => {
     const icon = find(mountCard({ tier }), 'tier')
     expect(icon.attributes('aria-label')).toBe(`Tier: ${name}`)
-    expect(icon.classes()).toContain(ICONS[tier])
+    expect(iconPath(icon)).toBe(ICONS[tier])
   })
 
   it('shows an unknown tier by its raw value', () => {
@@ -207,8 +208,8 @@ describe('ThoughtCard', () => {
 
   it('labels the meters with icons for verity and valence', () => {
     const wrapper = mountCard()
-    expect(find(wrapper, 'verity').find('.q-icon').classes()).toContain('mdi-check-decagram-outline')
-    expect(find(wrapper, 'valence').find('.q-icon').classes()).toContain('mdi-plus-minus-variant')
+    expect(iconPath(find(wrapper, 'verity').find('.q-icon'))).toBe(ICONS.verity)
+    expect(iconPath(find(wrapper, 'valence').find('.q-icon'))).toBe(ICONS.valence)
     expect(wrapper.find('.thought-card__footer').text()).not.toMatch(/\bV\b/)
   })
 
@@ -545,7 +546,7 @@ describe('ThoughtCard unavailable references', () => {
 
   it('marks the strip with the unavailable icon', () => {
     const wrapper = mountCard({}, { references: [{ id: 12, unavailable: true }] })
-    expect(wrapper.findComponent({ name: 'ThoughtStrip' }).props('icon')).toBe('mdi-link-variant-off')
+    expect(wrapper.findComponent({ name: 'ThoughtStrip' }).props('icon')).toBe(ICONS.unavailable)
   })
 })
 

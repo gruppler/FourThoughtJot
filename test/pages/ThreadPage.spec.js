@@ -18,6 +18,8 @@ import ThoughtCard from 'src/components/ThoughtCard.vue'
 import ThoughtComposer from 'src/components/ThoughtComposer.vue'
 import VotePanel from 'src/components/VotePanel.vue'
 import { useSettingsStore } from 'src/stores/settings.js'
+import { iconPath } from '../helpers/icon.js'
+import ICONS from 'src/icons.js'
 
 installQuasarPlugin()
 
@@ -528,7 +530,7 @@ describe('ThreadPage discuss and feedback', () => {
   it('refers the chat to the thread, sending nothing, and opens it', async () => {
     const { router, wrapper } = await mountThread('/t/2')
     const button = find(wrapper, 'discuss')
-    expect(button.find('.q-icon').classes()).toContain('mdi-creation-outline')
+    expect(iconPath(button.find('.q-icon'))).toBe(ICONS.chat)
     expect(button.attributes('aria-label')).toBe('Refer Iris to this thread')
     await button.trigger('click')
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/chat'))

@@ -15,6 +15,7 @@ import ReferencePicker from 'src/components/ReferencePicker.vue'
 import ComposerReset from 'src/components/ComposerReset.vue'
 import ICONS from 'src/icons.js'
 import { useSettingsStore } from 'src/stores/settings.js'
+import { mdiRestore } from '@quasar/extras/mdi-v7'
 
 installQuasarPlugin()
 
@@ -550,7 +551,7 @@ describe('ThoughtComposer', () => {
       expect(reset.classes()).toContain('q-btn--flat')
       expect(reset.text()).toContain('Reset')
       expect(wrapper.findComponent(ComposerReset).findComponent(QBtn).props('icon')).toBe('reset')
-      expect(ICONS.reset).toBe('mdi-restore')
+      expect(ICONS.reset).toBe(mdiRestore)
     })
 
     it('clears straight away when only settings-like fields changed', async () => {

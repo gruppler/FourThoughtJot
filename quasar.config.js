@@ -42,7 +42,7 @@ export default configure(function (ctx) {
 
     css: ['app.scss'],
 
-    extras: ['mdi-v7', 'roboto-font'],
+    extras: ['roboto-font'],
 
     build: {
       target: {
@@ -79,6 +79,9 @@ export default configure(function (ctx) {
     },
 
     framework: {
+      // Quasar's own icons (a select's arrow, a dialog's close) as SVG, like
+      // the app's in src/icons.js, so no icon font is loaded.
+      iconSet: 'svg-mdi-v7',
       config: {},
       plugins: []
     },

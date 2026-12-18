@@ -14,6 +14,8 @@ import AppLayout from 'src/layouts/AppLayout.vue'
 import OutboxBadge from 'src/components/OutboxBadge.vue'
 import { useSettingsStore } from 'src/stores/settings.js'
 import { shouldShowAfterUpdate } from 'src/utils/changelog.js'
+import { iconPath } from '../helpers/icon.js'
+import ICONS from 'src/icons.js'
 
 // src/changelog.json has no releases until the first one, so whether this
 // load follows an update is decided here.
@@ -186,7 +188,7 @@ describe('AppLayout', () => {
     const menu = await openMenu(wrapper)
     expect(menu('account-name').textContent).toBe('Alice')
     expect(menu('account-node').textContent).toBe(new URL(NODE).host)
-    expect(menu('account-header').querySelector('.q-item__section--avatar .q-icon').classList).toContain('mdi-account-circle')
+    expect(iconPath(menu('account-header').querySelector('.q-item__section--avatar .q-icon'))).toBe(ICONS.account)
     menu('menu-settings').click()
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/settings')

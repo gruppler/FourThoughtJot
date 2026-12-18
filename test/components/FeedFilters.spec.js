@@ -5,6 +5,8 @@ import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-v
 import { atNodeOrigin, plugins, resetApp } from '../helpers/app.js'
 import { DEFAULT_FILTERS, useFeedStore } from 'src/stores/feed.js'
 import FeedFilters from 'src/components/FeedFilters.vue'
+import { iconPath } from '../helpers/icon.js'
+import ICONS from 'src/icons.js'
 
 installQuasarPlugin()
 
@@ -120,8 +122,8 @@ describe('FeedFilters', () => {
     const active = ['type', 'domain', 'tier', 'source']
       .filter((name) => wrapper.find(`[data-test="${name}"]`).classes('feed-filters__select--active'))
     expect(active).toEqual(['type', 'source'])
-    expect(wrapper.find('[data-test="type"] .q-icon').classes()).toContain('mdi-cloud-question')
-    expect(wrapper.find('[data-test="domain"] .q-icon').classes()).toContain('mdi-tag-outline')
+    expect(iconPath(wrapper.find('[data-test="type"] .q-icon'))).toBe(ICONS.question)
+    expect(iconPath(wrapper.find('[data-test="domain"] .q-icon'))).toBe(ICONS.domain)
   })
 
   it('offers each peer as a source, by name or id', async () => {

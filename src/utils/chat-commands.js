@@ -1,3 +1,5 @@
+import ICONS from 'src/icons.js'
+
 /*
  * The chat's slash commands. Rhizome's agent publishes no commands of its
  * own: it chooses among its tools (reading the ledger with SQL, proposing
@@ -11,14 +13,14 @@
  * `'references'` (some thought attached) or `'stake'` (stake access).
  */
 export const CHAT_COMMANDS = Object.freeze([
-  { name: 'synthesize', icon: 'mdi-vector-combine', prompt: 'cmdSynthesize' },
-  { name: 'challenge', icon: 'mdi-scale-unbalanced', prompt: 'cmdChallenge' },
-  { name: 'connect', icon: 'mdi-link-variant', prompt: 'cmdConnect' },
-  { name: 'predict', icon: 'mdi-crystal-ball', prompt: 'cmdPredict' },
-  { name: 'stake', icon: 'mdi-pencil-plus-outline', prompt: 'cmdStake', requires: 'stake' },
-  { name: 'protocol', icon: 'mdi-book-open-variant', prompt: 'cmdProtocol', fixed: true },
-  { name: 'integrate', icon: 'mdi-forum-outline', action: 'integrate', requires: 'references' },
-  { name: 'clear', icon: 'mdi-delete-sweep-outline', action: 'clear' }
+  { name: 'synthesize', icon: ICONS.cmd_synthesize, prompt: 'cmdSynthesize' },
+  { name: 'challenge', icon: ICONS.cmd_challenge, prompt: 'cmdChallenge' },
+  { name: 'connect', icon: ICONS.cmd_connect, prompt: 'cmdConnect' },
+  { name: 'predict', icon: ICONS.cmd_predict, prompt: 'cmdPredict' },
+  { name: 'stake', icon: ICONS.cmd_stake, prompt: 'cmdStake', requires: 'stake' },
+  { name: 'protocol', icon: ICONS.cmd_protocol, prompt: 'cmdProtocol', fixed: true },
+  { name: 'integrate', icon: ICONS.cmd_integrate, action: 'integrate', requires: 'references' },
+  { name: 'clear', icon: ICONS.cmd_clear, action: 'clear' }
 ])
 
 /** The command being typed: `/sum` → `'sum'`; null once the text is more than a command name. */

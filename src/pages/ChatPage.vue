@@ -446,7 +446,7 @@
               round
               flat
               :color="commandList ? 'primary' : undefined"
-              icon="mdi-slash-forward-box"
+              :icon="icons.commands"
               :aria-label="t('Commands')"
               :aria-expanded="String(Boolean(commandList))"
               :disable="!chat.loaded"

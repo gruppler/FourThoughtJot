@@ -9,6 +9,8 @@ import { useSessionStore } from 'src/stores/session.js'
 import ChatPage from 'src/pages/ChatPage.vue'
 import { useChatStore } from 'src/stores/chat.js'
 import { LEAVE_MS, PRESS_MS } from 'src/composables/thought-peek.js'
+import { iconPath } from '../helpers/icon.js'
+import ICONS from 'src/icons.js'
 
 installQuasarPlugin()
 
@@ -639,12 +641,12 @@ describe('ChatPage', () => {
     rhizome.state.chats['spk-alice'] = { revision: 1, messages: [{ role: 'user', content: 'Old' }] }
     const lost = await mountChat()
     await flushPromises()
-    expect(find(lost.wrapper, 'clear').find('.q-icon').classes()).toContain('mdi-delete-sweep-outline')
+    expect(iconPath(find(lost.wrapper, 'clear').find('.q-icon'))).toBe(ICONS.clear_chat)
     lost.wrapper.unmount()
     useChatStore().reset()
     rhizome.state.features = ['conversations']
     const { wrapper } = await mountChat()
-    await vi.waitFor(() => expect(find(wrapper, 'clear').find('.q-icon').classes()).toContain('mdi-plus'))
+    await vi.waitFor(() => expect(iconPath(find(wrapper, 'clear').find('.q-icon'))).toBe(ICONS.new_chat))
   })
 
   it('clears the conversation after confirming', async () => {

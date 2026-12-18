@@ -19,6 +19,7 @@ import { authGuard } from 'src/router/index.js'
 import ThoughtComposer from 'src/components/ThoughtComposer.vue'
 import ICONS from 'src/icons.js'
 import { useSettingsStore } from 'src/stores/settings.js'
+import { mdiOpenInNew } from '@quasar/extras/mdi-v7'
 
 installQuasarPlugin()
 
@@ -178,7 +179,7 @@ describe('PopupPage', () => {
     expect(link.attributes('aria-label')).toBe('Open Jot')
     expect(link.classes()).toEqual(expect.arrayContaining(['q-btn--flat', 'q-btn--round']))
     expect(wrapper.findAllComponents(QBtn).find((b) => b.attributes('data-test') === 'open-jot').props('icon')).toBe('open_external')
-    expect(ICONS.open_external).toBe('mdi-open-in-new')
+    expect(ICONS.open_external).toBe(mdiOpenInNew)
     expect(await tooltip(link)).toBe('Open Jot')
   })
 
