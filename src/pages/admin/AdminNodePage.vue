@@ -144,7 +144,7 @@
           {{ t("feedHistory", { peak: feed.peak, refused: feed.refused }) }}<template v-if="feed.threads">
             · {{ t("{threads} server threads", { threads: feed.threads }) }}</template>
         </div>
-        <q-banner v-if="feedWarning" data-test="admin-feed-warning" dense rounded :class="feed.refused ? 'bg-negative text-white' : 'bg-warning'">
+        <q-banner v-if="feedWarning" data-test="admin-feed-warning" dense rounded :class="feed.refused ? 'bg-negative text-white' : 'bg-warning text-dark'">
           {{ feedWarning }}
         </q-banner>
         <div class="row no-wrap items-start admin-page__row">
@@ -309,11 +309,15 @@ export default defineComponent({
       }
     }
 
-    // A refused change shows what the node kept.
+    // A refused change shows what the node kept. A saved address or contact
+    // shows as the node wrote it (no trailing slash, `mailto:` added), so
+    // Save does not stay lit for what was typed.
     async function save(what, changes) {
       const saved = await run(what, () => useRhizome().saveNodeSettings(changes), { done: t("Saved"), failed: t("Could not save") });
-      if (saved) applySettings(saved);
-      else await load();
+      if (!saved) return load();
+      applySettings(saved);
+      if (what === "app_url") appUrl.value = saved.app_url ?? "";
+      if (what === "push") pushContact.value = saved.web_push_contact?.saved ?? "";
     }
 
     // The node's address for the scope chosen, copied without its scheme.

@@ -182,6 +182,7 @@ import { useI18n } from "vue-i18n";
 import { useRoute } from "vue-router";
 import { useRhizome } from "src/services/rhizome/index.js";
 import { useNotificationsStore } from "stores/notifications";
+import { useAdminStore } from "stores/admin";
 import { useAdminAction } from "src/composables/admin-action.js";
 import AdminStatus from "components/AdminStatus.vue";
 
@@ -202,6 +203,7 @@ export default defineComponent({
     const { t } = useI18n();
     const route = useRoute();
     const notifications = useNotificationsStore();
+    const admin = useAdminStore();
     const { status, busy, say, run } = useAdminAction();
 
     const settings = ref(null);
@@ -222,6 +224,9 @@ export default defineComponent({
         ]);
         settings.value = nodeSettings;
         requests.value = pairing.incoming ?? [];
+        // The Network badge counts what this list shows, so every read here,
+        // the 5s one included, keeps it right.
+        admin.requests = requests.value.length;
         outgoing.value = pairing.outgoing ?? [];
         peers.value = connected.peers ?? [];
         failed.value = "";
@@ -247,6 +252,9 @@ export default defineComponent({
       );
       if (result) say(result.warning || (approve ? t("{name} is connected", { name: request.name }) : t("Request rejected")));
       notifications.refresh();
+      // A decided request stays among the notifications, marked done, so the
+      // shell's watch on their count would not read the badges again.
+      admin.refresh();
       await load();
     }
 

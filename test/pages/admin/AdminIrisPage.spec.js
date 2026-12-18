@@ -88,9 +88,13 @@ describe('AdminIrisPage', () => {
         await flushPromises()
         expect(input(wrapper, 'admin-protocol').exists()).toBe(true)
         expect(input(wrapper, 'admin-protocol').element.value).toBe('Half written')
+        expect(find(wrapper, 'admin-error').text()).toContain('node restarting')
         await vi.advanceTimersByTimeAsync(REFRESH_MS)
         await flushPromises()
         expect(input(wrapper, 'admin-protocol').element.value).toBe('Half written')
+        // The next good read clears the error.
+        expect(find(wrapper, 'admin-error').exists()).toBe(false)
+        expect(wrapper.text()).not.toContain('node restarting')
       } finally {
         vi.useRealTimers()
       }
@@ -104,6 +108,13 @@ describe('AdminIrisPage', () => {
       await vi.waitFor(() => expect(wrapper.text()).toContain('protocol too long'))
       expect(input(wrapper, 'admin-protocol').element.value).toBe('Too long, says the node')
       expect(rhizome.state.protocol.protocol).toBe('Ask before assuming.')
+    })
+
+    it('says why on a failed first read, rather than that there is nothing to set', async () => {
+      server.use(http.get('*/api/protocol', () => HttpResponse.json({ error: 'node restarting' }, { status: 500 }), { once: true }))
+      const { wrapper } = await mountAdmin()
+      expect(find(wrapper, 'admin-error').text()).toContain('node restarting')
+      expect(find(wrapper, 'admin-iris-none').exists()).toBe(false)
     })
 
     it('says so when the node offers neither the protocol nor model warmth', async () => {

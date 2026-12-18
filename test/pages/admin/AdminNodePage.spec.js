@@ -68,6 +68,8 @@ describe('AdminNodePage', () => {
     rhizome.state.nodeSettings.feed = { ...FEED, peak: 40 }
     const { wrapper } = await mountAdmin()
     expect(find(wrapper, 'admin-feed-warning').text()).toBe('Use has come near the limit.')
+    // Dark text on the yellow, in dark mode too, as Feed and Chat do.
+    expect(find(wrapper, 'admin-feed-warning').classes()).toEqual(expect.arrayContaining(['bg-warning', 'text-dark']))
     rhizome.state.nodeSettings.feed = { ...FEED, refused: 2 }
     await wrapper.unmount()
     const again = await mountAdmin()
@@ -102,6 +104,21 @@ describe('AdminNodePage', () => {
     await contact.setValue('mailto:me@home.test')
     await find(wrapper, 'admin-push-contact-save').trigger('click')
     await vi.waitFor(() => expect(rhizome.state.nodeSettings.web_push_contact.saved).toBe('mailto:me@home.test'))
+  })
+
+  it('shows the address and contact as the node saved them, with nothing left to save', async () => {
+    const { wrapper } = await mountAdmin()
+    await find(wrapper, 'admin-app-url').setValue('https://jot.home.test/')
+    await find(wrapper, 'admin-app-url-save').trigger('click')
+    await vi.waitFor(() => expect(rhizome.state.nodeSettings.app_url).toBe('https://jot.home.test'))
+    await vi.waitFor(() => expect(find(wrapper, 'admin-app-url').element.value).toBe('https://jot.home.test'))
+    expect(find(wrapper, 'admin-app-url-save').attributes('disabled')).toBeDefined()
+
+    await find(wrapper, 'admin-push-contact').setValue('me@home.test')
+    await find(wrapper, 'admin-push-contact-save').trigger('click')
+    await vi.waitFor(() => expect(rhizome.state.nodeSettings.web_push_contact.saved).toBe('mailto:me@home.test'))
+    await vi.waitFor(() => expect(find(wrapper, 'admin-push-contact').element.value).toBe('mailto:me@home.test'))
+    expect(find(wrapper, 'admin-push-contact-save').attributes('disabled')).toBeDefined()
   })
 
   describe('software', () => {

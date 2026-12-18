@@ -108,19 +108,22 @@ export const WARM_POLL_MS = 2000;
 export const WARM_WAIT_MS = 10 * 60 * 1000;
 
 /**
- * The node's agent, for administrators: where the node offers it, keeping
- * its local model loaded, and loading it now. It reads again every
- * `REFRESH_MS` while the page is visible.
+ * The node's agent, for administrators: its goal and protocol, where the
+ * node offers them; keeping its local model loaded, and loading it now. It
+ * reads again every `REFRESH_MS` while the page is visible.
  */
 export default defineComponent({
   name: "AdminIrisPage",
   components: { AdminStatus },
   setup() {
     const { t } = useI18n();
-    const { status, busy, say, run } = useAdminAction();
+    const { status, busy, run } = useAdminAction();
 
     const settings = ref(null);
-    const failed = ref("");
+    // Each read's failure, cleared by that read's next good answer.
+    const settingsFailed = ref("");
+    const agentFailed = ref("");
+    const failed = computed(() => settingsFailed.value || agentFailed.value);
     // True once the node has answered both questions, so the page does not
     // claim there is nothing to set while it is still asking.
     const loaded = ref(false);
@@ -142,14 +145,20 @@ export default defineComponent({
       const seq = ++agentSeq;
       try {
         const value = await useRhizome().protocol();
-        if (seq === agentSeq) applyAgent(value);
+        if (seq !== agentSeq) return;
+        applyAgent(value);
+        agentFailed.value = "";
       } catch (err) {
         if (seq !== agentSeq) return;
         // A node without the endpoint has no protocol to show. Any other
         // failure (a dropped connection, a restart) keeps what is on screen,
-        // edits included, and says so; the next refresh tries again.
-        if (err?.status === 404 || !agent.value) agent.value = null;
-        if (err?.status !== 404 && agent.value) say(err?.message || t("This node's settings could not be read."), true);
+        // edits included, and says so until the next good read.
+        if (err?.status === 404) {
+          agent.value = null;
+          agentFailed.value = "";
+        } else {
+          agentFailed.value = err?.message || t("This node's settings could not be read.");
+        }
       }
     }
     // A refused save shows what the node kept. The saved field takes the
@@ -170,9 +179,9 @@ export default defineComponent({
     async function loadSettings() {
       try {
         settings.value = await useRhizome().nodeSettings();
-        failed.value = "";
+        settingsFailed.value = "";
       } catch (err) {
-        failed.value = err?.message || t("This node's settings could not be read.");
+        settingsFailed.value = err?.message || t("This node's settings could not be read.");
       }
     }
 

@@ -5,7 +5,7 @@ import messages from 'src/i18n'
 /**
  * The build compiles every message ahead of time, and one it cannot parse
  * stops the whole app from loading in development. A bare `@` (as in an
- * email address) or `|` reads as message syntax; write it as `{'@'}`.
+ * email address) reads as message syntax; write it as `{'@'}`.
  */
 describe('i18n messages', () => {
   for (const [locale, table] of Object.entries(messages)) {

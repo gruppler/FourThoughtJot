@@ -18,11 +18,6 @@ export const SINGLE_CLAIM_MESSAGE =
 const PROTECTED_DOT = '\u2024'
 const protect = (match) => match.replaceAll('.', PROTECTED_DOT)
 
-/**
- * Port of Rhizome's `validate_stake_sentence` boundary check: abbreviations,
- * initials before a capitalised word, and dots inside words (decimals, URLs)
- * are not sentence boundaries.
- */
 /** The local date `n` days before today as `YYYY-MM-DD`, as Rhizome's cost log dates its days. */
 export function daysAgo (n) {
   const d = new Date()
@@ -30,6 +25,11 @@ export function daysAgo (n) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
+/**
+ * Port of Rhizome's `validate_stake_sentence` boundary check: abbreviations,
+ * initials before a capitalised word, and dots inside words (decimals, URLs)
+ * are not sentence boundaries.
+ */
 export function isMultiClaim (thought) {
   const text = String(thought).trim()
     .replace(/\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|e\.g|i\.e)\./gi, protect)
@@ -953,9 +953,12 @@ const defaults = {
     if ('name' in changes) settings.name = changes.name
     if ('iris_name' in changes) settings.iris_name = changes.iris_name
     if ('broadcasting' in changes) settings.broadcasting = changes.broadcasting
-    if ('app_url' in changes) settings.app_url = changes.app_url
+    // As Rhizome normalizes them: the address without a trailing slash, a
+    // bare email address as a mailto: one.
+    if ('app_url' in changes) settings.app_url = String(changes.app_url ?? '').trim().replace(/\/+$/, '')
     if ('web_push_contact' in changes) {
-      const saved = changes.web_push_contact
+      const contact = String(changes.web_push_contact ?? '').trim()
+      const saved = /^[^@\s:/]+@[^@\s/]+\.[^@\s/]+$/.test(contact) ? `mailto:${contact}` : contact
       settings.web_push_contact = { ...settings.web_push_contact, saved, value: saved || settings.web_push_contact.default }
     }
     if (changes.prepare_share) {

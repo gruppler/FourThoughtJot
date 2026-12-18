@@ -92,10 +92,10 @@ export default defineComponent({
     // `badge` is null when nothing does.
     const badgeOf = (name) => {
       if (name === "network" && admin.requests) {
-        return { badge: String(admin.requests), badgeLabel: t("{count} requests waiting", { count: admin.requests }) };
+        return { badge: String(admin.requests), badgeLabel: t("requestsWaiting", { count: admin.requests }, admin.requests) };
       }
       if (name === "approvals" && admin.approvals) {
-        return { badge: String(admin.approvals), badgeLabel: t("{count} approvals waiting", { count: admin.approvals }) };
+        return { badge: String(admin.approvals), badgeLabel: t("approvalsWaiting", { count: admin.approvals }, admin.approvals) };
       }
       if (name === "node" && admin.updateReady) return { badge: "", badgeLabel: t("An update is ready") };
       return { badge: null, badgeLabel: undefined };

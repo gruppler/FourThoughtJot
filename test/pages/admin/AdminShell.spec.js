@@ -60,6 +60,13 @@ describe('AdminShell', () => {
     expect(router.currentRoute.value.query).toEqual({ request: 'rhizome:willow', notification: 'n' })
   })
 
+  it("sends a listeners push link to Node's live feed card, on a phone too", async () => {
+    const { router } = await mountShell('/admin?notification=n-2', { wide: false })
+    expect(router.currentRoute.value.path).toBe('/admin/node')
+    expect(router.currentRoute.value.query).toEqual({ notification: 'n-2' })
+    expect(router.currentRoute.value.hash).toBe('#listeners')
+  })
+
   it('marks the open page in the side list', async () => {
     const { wrapper } = await mountShell('/admin/network')
     const nav = find(wrapper, 'admin-nav')
@@ -86,6 +93,9 @@ describe('AdminShell', () => {
     const item = (label) => find(wrapper, 'admin-nav').findAll('.q-item').find((i) => i.text().includes(label))
     await vi.waitFor(() => expect(item('Network').find('.q-badge').text()).toBe('2'))
     expect(item('Approvals').find('.q-badge').text()).toBe('1')
+    // Said in words, one or many.
+    expect(item('Network').find('.q-badge').attributes('aria-label')).toBe('2 requests waiting')
+    expect(item('Approvals').find('.q-badge').attributes('aria-label')).toBe('1 approval waiting')
     expect(item('Node').find('.q-badge').exists()).toBe(true)
     expect(item('Node').find('.q-badge').text()).toBe('')
     expect(item('People').find('.q-badge').exists()).toBe(false)
@@ -96,6 +106,7 @@ describe('AdminShell', () => {
     const { wrapper } = await mountShell('/admin', { wide: false })
     const item = (label) => find(wrapper, 'admin-list').findAll('.q-item').find((i) => i.text().includes(label))
     await vi.waitFor(() => expect(item('Network').find('.q-badge').text()).toBe('1'))
+    expect(item('Network').find('.q-badge').attributes('aria-label')).toBe('1 request waiting')
     expect(item('Approvals').find('.q-badge').exists()).toBe(false)
     expect(item('Node').find('.q-badge').exists()).toBe(false)
   })

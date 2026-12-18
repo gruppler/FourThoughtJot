@@ -6,6 +6,7 @@ import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-v
 import { rhizome } from '../../msw/handlers.js'
 import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
+import { useAdminStore } from 'src/stores/admin.js'
 import AdminNetworkPage from 'src/pages/admin/AdminNetworkPage.vue'
 
 installQuasarPlugin()
@@ -57,6 +58,21 @@ describe('AdminNetworkPage', () => {
     expect(findAll(wrapper, 'admin-peer').map((p) => p.text())).toEqual([
       expect.stringContaining('Peer One'), expect.stringContaining('Willow')
     ])
+  })
+
+  it('keeps the Network badge in step with the requests it reads, and drops it after a decision', async () => {
+    rhizome.state.pairRequests = [
+      { node_id: 'rhizome:willow', name: 'Willow', address: 'https://willow.test:4445', fingerprint: 'abcd1234' },
+      { node_id: 'rhizome:birch', name: 'Birch', address: 'https://birch.test:4445', fingerprint: 'efgh5678' }
+    ]
+    const { wrapper } = await mountAdmin()
+    const admin = useAdminStore()
+    expect(admin.requests).toBe(2)
+    await find(wrapper, 'admin-request-approve').trigger('click')
+    await vi.waitFor(() => expect(findAll(wrapper, 'admin-request')).toHaveLength(1))
+    await vi.waitFor(() => expect(admin.requests).toBe(1))
+    await find(wrapper, 'admin-request-reject').trigger('click')
+    await vi.waitFor(() => expect(admin.requests).toBe(0))
   })
 
   it('disconnects a node only once asked', async () => {

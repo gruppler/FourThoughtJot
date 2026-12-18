@@ -121,6 +121,7 @@ export default {
   "Links to thoughts open here. Leave empty for none.": "Links to thoughts open here. Leave empty for none.",
   "Push notifications contact": "Push notifications contact",
   "Contact": "Contact",
+  // Keyed by name, not by its English: the `{'@'}` escape would make the text a poor key.
   pushContactHint: "Where push services can reach whoever runs this node, such as mailto:you{'@'}example.com.",
   "Goal": "Goal",
   "Protocol": "Protocol",
@@ -182,8 +183,8 @@ export default {
   Always: "Always",
   Network: "Network",
   Approvals: "Approvals",
-  "{count} requests waiting": "{count} requests waiting",
-  "{count} approvals waiting": "{count} approvals waiting",
+  requestsWaiting: "{count} request waiting | {count} requests waiting",
+  approvalsWaiting: "{count} approval waiting | {count} approvals waiting",
   "An update is ready": "An update is ready",
   People: "People",
   "Add a speaker": "Add a speaker",

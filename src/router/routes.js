@@ -25,8 +25,19 @@ const routes = [
         component: () => import('pages/admin/AdminShell.vue'),
         meta: { auth: true, admin: true },
         children: [
-          // A connection request's old link, `/admin?request=`, opens Network at it.
-          { path: '', name: 'admin', beforeEnter: (to) => to.query.request ? { path: '/admin/network', query: to.query } : true },
+          // Rhizome's push links for an administrator's notifications:
+          // `/admin?notification=<id>&request=<node>` for a connection request
+          // opens Network at it; without `request` it is the only other kind,
+          // listeners turned away, and opens Node at its live feed card.
+          {
+            path: '',
+            name: 'admin',
+            beforeEnter: (to) => {
+              if (to.query.request) return { path: '/admin/network', query: to.query }
+              if (to.query.notification) return { path: '/admin/node', query: to.query, hash: '#listeners' }
+              return true
+            }
+          },
           ...ADMIN_PAGES.map(({ name }) => ({ path: name, name: `admin-${name}`, component: ADMIN_COMPONENTS[name] }))
         ]
       },
