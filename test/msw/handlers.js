@@ -96,6 +96,8 @@ function createState () {
     /** `/api/rhizome/v1/settings` for administrators; `feed` is null on a node without listener stats. */
     nodeSettings: { name: 'Home', iris_name: 'Iris', broadcasting: true, addresses: ['https://home.test:4445'], feed: null, app_url: '', web_push_contact: { value: 'mailto:ops@home.test', saved: '', default: 'mailto:ops@home.test' } },
     warmChecks: 2,
+    /** `/api/protocol` for administrators (null: a node without it): Iris's goal and protocol text, and the protocol's version. */
+    protocol: { goal: 'Help the town think clearly', protocol: 'Ask before assuming.', version: 3 },
     /** Nodes asking to connect: `{ node_id, name, address, fingerprint }`. */
     pairRequests: [],
     /** Requests this node sent, as `pairRequests().outgoing` lists them. */
@@ -863,6 +865,31 @@ const defaults = {
       rhizome.state.nodeSettings.model_warmth = { ...warmth, loading: false, loaded: true, expires_at: '2318-01-01T00:00:00Z' }
     }
     return HttpResponse.json(rhizome.state.nodeSettings)
+  },
+
+  'GET /api/protocol': () => {
+    const acct = currentAccount()
+    if (!acct) return error(401, 'authentication required')
+    if (acct.authority !== 'admin') return error(403, 'administrator access required')
+    // Null stands for a node without the protocol endpoint.
+    if (!rhizome.state.protocol) return error(404, 'not found')
+    return HttpResponse.json(rhizome.state.protocol)
+  },
+
+  // Like Rhizome: a goal or protocol, either or both; a changed protocol makes a new version, a goal does not.
+  'POST /api/protocol': async ({ request }) => {
+    const acct = currentAccount()
+    if (acct?.authority !== 'admin') return error(403, 'administrator access required')
+    if (!csrfOk(request)) return error(403, 'invalid CSRF token')
+    const changes = await body(request)
+    const { protocol } = rhizome.state
+    if (changes.protocol == null && changes.goal == null) return error(400, 'nothing to update; pass `protocol` and/or `goal`')
+    if (changes.goal != null) protocol.goal = changes.goal
+    if (changes.protocol != null && changes.protocol !== protocol.protocol) {
+      protocol.protocol = changes.protocol
+      protocol.version += 1
+    }
+    return HttpResponse.json(protocol)
   },
 
   'POST /api/rhizome/v1/settings': async ({ request }) => {

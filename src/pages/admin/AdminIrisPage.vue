@@ -5,7 +5,57 @@
     </q-banner>
     <admin-status :status="status" />
 
-    <q-skeleton v-if="!settings && !failed" type="rect" height="120px" />
+    <q-skeleton v-if="!loaded && !failed" type="rect" height="120px" />
+
+    <q-card v-if="agent" flat bordered data-test="admin-protocol-card">
+      <q-card-section class="jot-stack">
+        <div class="row no-wrap items-start admin-page__row">
+          <q-input
+            v-model="goal"
+            data-test="admin-goal"
+            class="col"
+            outlined
+            dense
+            :label="t('Goal')"
+          />
+          <q-btn
+            data-test="admin-goal-save"
+            outline
+            no-caps
+            :label="t('Save')"
+            :disable="goal === agent.goal"
+            :loading="busy === 'goal'"
+            @click="saveAgent('goal', { goal })"
+          />
+        </div>
+        <div class="row items-center no-wrap admin-page__row">
+          <div class="col text-subtitle1">{{ t("Protocol") }}</div>
+          <div data-test="admin-protocol-version" class="text-caption text-grey-7">{{ t("Version {version}", { version: agent.version }) }}</div>
+          <q-btn
+            data-test="admin-protocol-save"
+            outline
+            no-caps
+            :label="t('Save')"
+            :disable="protocolText === agent.protocol"
+            :loading="busy === 'protocol'"
+            @click="saveAgent('protocol', { protocol: protocolText })"
+          />
+        </div>
+        <q-input
+          v-model="protocolText"
+          data-test="admin-protocol"
+          type="textarea"
+          autogrow
+          outlined
+          dense
+          :aria-label="t('Protocol')"
+        />
+      </q-card-section>
+    </q-card>
+
+    <div v-if="loaded && !agent && !warmth" data-test="admin-iris-none" class="text-body2 text-grey-7">
+      {{ t("irisNothingToSet", { name: settings?.iris_name || 'Iris' }) }}
+    </div>
 
     <q-card v-if="warmth" flat bordered data-test="admin-warmth">
       <q-card-section class="jot-stack">
@@ -69,8 +119,44 @@ export default defineComponent({
 
     const settings = ref(null);
     const failed = ref("");
+    // True once the node has answered both questions, so the page does not
+    // claim there is nothing to set while it is still asking.
+    const loaded = ref(false);
+
+    // The agent's goal and protocol: null on a node that does not offer them.
+    // Each field follows the node until edited, as names do on the Node page.
+    const agent = ref(null);
+    const goal = ref("");
+    const protocolText = ref("");
+    function applyAgent(value) {
+      const previous = agent.value;
+      agent.value = value;
+      if (!previous || goal.value === previous.goal) goal.value = value.goal ?? "";
+      if (!previous || protocolText.value === previous.protocol) protocolText.value = value.protocol ?? "";
+    }
+    async function loadAgent() {
+      try {
+        applyAgent(await useRhizome().protocol());
+      } catch {
+        // A node without it has no protocol to show.
+        agent.value = null;
+      }
+    }
+    // A refused save shows what the node kept. The saved field takes the
+    // answer; the other keeps any edit unless it was untouched.
+    async function saveAgent(what, changes) {
+      const saved = await run(what, () => useRhizome().saveProtocol(changes), { done: t("Saved"), failed: t("Could not save") });
+      if (!saved) return loadAgent();
+      applyAgent(saved);
+      if (what === "goal") goal.value = saved.goal ?? "";
+      else protocolText.value = saved.protocol ?? "";
+    }
 
     async function load() {
+      await Promise.all([loadSettings(), loadAgent()]);
+      loaded.value = true;
+    }
+    async function loadSettings() {
       try {
         settings.value = await useRhizome().nodeSettings();
         failed.value = "";
@@ -83,7 +169,7 @@ export default defineComponent({
     async function save(what, changes) {
       const saved = await run(what, () => useRhizome().saveNodeSettings(changes), { done: t("Saved"), failed: t("Could not save") });
       if (saved) settings.value = saved;
-      else await load();
+      else await loadSettings();
     }
 
     // Keeping the local model loaded: present on nodes that offer it.
@@ -161,7 +247,7 @@ export default defineComponent({
       clearTimeout(warmTimer);
     });
 
-    return { t, settings, failed, status, busy, warmth, warmthOptions, warmthStatus, warmingUp, loadNow, save };
+    return { t, settings, failed, loaded, agent, goal, protocolText, saveAgent, status, busy, warmth, warmthOptions, warmthStatus, warmingUp, loadNow, save };
   },
 });
 </script>

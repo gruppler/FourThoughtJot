@@ -6,7 +6,7 @@ import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-v
 import { rhizome } from '../../msw/handlers.js'
 import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
-import AdminIrisPage, { WARM_POLL_MS } from 'src/pages/admin/AdminIrisPage.vue'
+import AdminIrisPage, { REFRESH_MS, WARM_POLL_MS } from 'src/pages/admin/AdminIrisPage.vue'
 
 installQuasarPlugin()
 beforeEach(() => atNodeOrigin())
@@ -27,6 +27,63 @@ async function mountAdmin (path = '/admin/iris') {
 const find = (wrapper, name) => wrapper.find(`[data-test="${name}"]`)
 
 describe('AdminIrisPage', () => {
+  describe('goal and protocol', () => {
+    const input = (wrapper, name) => wrapper.find(`[data-test="${name}"]`)
+
+    it('shows what the node has, with Save waiting for a change', async () => {
+      const { wrapper } = await mountAdmin()
+      expect(input(wrapper, 'admin-goal').element.value).toBe('Help the town think clearly')
+      expect(input(wrapper, 'admin-protocol').element.value).toBe('Ask before assuming.')
+      expect(find(wrapper, 'admin-protocol-version').text()).toBe('Version 3')
+      expect(find(wrapper, 'admin-goal-save').attributes('disabled')).toBeDefined()
+      expect(find(wrapper, 'admin-protocol-save').attributes('disabled')).toBeDefined()
+    })
+
+    it('saves the goal', async () => {
+      const { wrapper } = await mountAdmin()
+      await input(wrapper, 'admin-goal').setValue('Keep the river in view')
+      await find(wrapper, 'admin-goal-save').trigger('click')
+      await vi.waitFor(() => expect(rhizome.state.protocol.goal).toBe('Keep the river in view'))
+      // A goal is not a new version of the protocol.
+      expect(rhizome.state.protocol.protocol).toBe('Ask before assuming.')
+      expect(rhizome.state.protocol.version).toBe(3)
+      await vi.waitFor(() => expect(find(wrapper, 'admin-goal-save').attributes('disabled')).toBeDefined())
+    })
+
+    it('saves the protocol, and shows its new version', async () => {
+      const { wrapper } = await mountAdmin()
+      await input(wrapper, 'admin-protocol').setValue('Ask first. Then answer briefly.')
+      await find(wrapper, 'admin-protocol-save').trigger('click')
+      await vi.waitFor(() => expect(find(wrapper, 'admin-protocol-version').text()).toBe('Version 4'))
+      expect(rhizome.state.protocol.protocol).toBe('Ask first. Then answer briefly.')
+      expect(rhizome.state.protocol.goal).toBe('Help the town think clearly')
+      expect(find(wrapper, 'admin-protocol-save').attributes('disabled')).toBeDefined()
+    })
+
+    it('keeps an edit when the node changes it meanwhile, and follows an unedited field', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      try {
+        const { wrapper } = await mountAdmin()
+        await input(wrapper, 'admin-goal').setValue('My own goal')
+        rhizome.state.protocol = { goal: 'Their goal', protocol: 'Their protocol', version: 5 }
+        await vi.advanceTimersByTimeAsync(REFRESH_MS)
+        await flushPromises()
+        expect(input(wrapper, 'admin-goal').element.value).toBe('My own goal')
+        expect(input(wrapper, 'admin-protocol').element.value).toBe('Their protocol')
+        expect(find(wrapper, 'admin-protocol-version').text()).toBe('Version 5')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('says so when the node offers neither the protocol nor model warmth', async () => {
+      rhizome.state.protocol = null
+      const { wrapper } = await mountAdmin()
+      expect(find(wrapper, 'admin-iris-none').text()).toContain('This node has nothing to set for Iris')
+      expect(find(wrapper, 'admin-protocol').exists()).toBe(false)
+    })
+  })
+
   describe('keeping the model loaded', () => {
     const WARMTH = { choice: 'default', choices: ['default', '30m', '1h', '4h', 'always'], model: 'qwen-fictional:chat', loaded: false, expires_at: null }
 

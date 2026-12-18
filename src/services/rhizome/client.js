@@ -88,6 +88,10 @@ export function createClient ({ transport, getCsrf, getEpoch = () => 0, refreshC
     // Administrators only.
     nodeSettings: () => get('/api/rhizome/v1/settings'),
     saveNodeSettings: (changes) => post('/api/rhizome/v1/settings', changes),
+    // The agent's goal and protocol, administrators only: `{ goal, protocol, version }`.
+    // A save takes `goal` and/or `protocol` and answers the same; only a protocol change makes a new version.
+    protocol: () => get('/api/protocol'),
+    saveProtocol: (changes) => post('/api/protocol', changes),
     // Asks the node at `address` to connect: 202 `{ request, status: 'pending', fingerprint }`, or 400 `{ error }` when it cannot be reached.
     connectPeer: (address) => post('/api/rhizome/v1/peers', { address }),
     pairRequests: () => get('/api/rhizome/v1/pair/requests'),
