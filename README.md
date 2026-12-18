@@ -326,13 +326,12 @@ systemctl --user restart jot.service
 
 ## Installing the extension
 
-1. Build it: `yarn build:chrome` or `yarn build:firefox`.
-2. Load it:
+1. Install Jot from the Chrome Web Store or from Mozilla's add-on site (addons.mozilla.org). To try a local build instead, run `yarn build:chrome` or `yarn build:firefox`, then:
    - **Chrome:** open `chrome://extensions`, turn on Developer mode, choose **Load unpacked**, and select `dist/bex-chrome`.
    - **Firefox:** open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and select `dist/bex-firefox/manifest.json`. Firefox removes a temporary add-on when it restarts.
-3. Open the extension's Options page and enter your home node URL, for example `https://jot.example`. Jot keeps only the origin.
-4. Choose **Save**, then approve the browser's request for access to that node. If you decline, the **Grant access** button requests access again.
-5. Log in on the Options page with your Rhizome account.
+2. Open the extension's Options page and enter your home node URL, for example `https://jot.example.com`. Jot keeps only the origin.
+3. Choose **Save**, then approve the browser's request for access to that node. If you decline, the **Grant access** button requests access again.
+4. Log in on the Options page with your Rhizome account.
 
 The popup stakes to the home node. The popup displays the current page's URL and title as context but does not send them, because Rhizome has no field for a source URL. When the current page is a Jot thread on the home node, its thought is added to the stake's references. The **Stake selection in Jot** context menu item opens the popup with the selected text.
 
@@ -364,13 +363,13 @@ packages. Settings then offers a zip with steps to load it by hand.
 These steps are done once, by hand:
 
 1. **Firefox.** Create API keys at <https://addons.mozilla.org/developers/addon/api/key/> and set `AMO_JWT_ISSUER` and `AMO_JWT_SECRET`.
-   - With `AMO_CHANNEL=unlisted`, Mozilla signs each release at once. Jot hosts the `.xpi`, Settings offers **Add to Firefox**, and installed copies update from `/extension/updates.json`. Set `JOT_PUBLIC_URL` for that address.
-   - With `AMO_CHANNEL=listed`, each release waits for Mozilla's review. Set `FIREFOX_LISTING_URL` once the listing exists.
+   - Jot is listed on AMO (`AMO_CHANNEL=listed`): each release waits for Mozilla's review, and AMO serves its updates. Leave `JOT_PUBLIC_URL` empty. Set `FIREFOX_LISTING_URL` once the listing exists.
+   - With `AMO_CHANNEL=unlisted`, Mozilla signs each release at once and Jot hosts the `.xpi` itself. Installed copies update from `JOT_PUBLIC_URL/extension/updates.json`, an address built into the signed add-on.
    - Each signing uploads the source, because the build is bundled.
-   - Decide the add-on's id (`FIREFOX_ADDON_ID`, default `jot@fourthought.invalid`) before the first signing. It cannot change afterwards.
-2. **Chrome.** Register at <https://chrome.google.com/webstore/devconsole> (a one-time fee). Upload the first `jot-chrome-X.Y.Z.zip` there by hand, and fill in the listing and privacy forms. Then set:
+   - The add-on's id is `jot@fourthought.invalid`, and `FIREFOX_ADDON_ID` sets another. The id cannot change after the first signing.
+2. **Chrome.** Register at <https://chrome.google.com/webstore/devconsole> (a one-time fee). Upload the first `jot-chrome-X.Y.Z.zip` there by hand, and fill in the listing and privacy forms from `deploy/store/listing.md`, with the images in `deploy/store/`. Then set:
    - `CWS_EXTENSION_ID`, the item's id from the dashboard;
-   - an OAuth client and refresh token for the Chrome Web Store API (<https://developer.chrome.com/docs/webstore/using-api>): `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET` and `CWS_REFRESH_TOKEN`.
+   - an OAuth client and refresh token for the Chrome Web Store API (<https://developer.chrome.com/docs/webstore/using-api>): `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET`, and `CWS_REFRESH_TOKEN`.
 
    Each later run uploads the new zip and submits it for review. Settings links
    to the listing.
