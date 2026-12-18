@@ -53,7 +53,7 @@
       </q-card-section>
     </q-card>
 
-    <div v-if="loaded && !agent && !warmth" data-test="admin-iris-none" class="text-body2 text-grey-7">
+    <div v-if="loaded && !failed && !agent && !warmth" data-test="admin-iris-none" class="text-body2 text-grey-7">
       {{ t("irisNothingToSet", { name: settings?.iris_name || 'Iris' }) }}
     </div>
 
@@ -115,7 +115,7 @@ export default defineComponent({
   components: { AdminStatus },
   setup() {
     const { t } = useI18n();
-    const { status, busy, run } = useAdminAction();
+    const { status, busy, say, run } = useAdminAction();
 
     const settings = ref(null);
     const failed = ref("");
@@ -134,17 +134,26 @@ export default defineComponent({
       if (!previous || goal.value === previous.goal) goal.value = value.goal ?? "";
       if (!previous || protocolText.value === previous.protocol) protocolText.value = value.protocol ?? "";
     }
+    // A read that started before a save finished must not put back old text.
+    let agentSeq = 0;
     async function loadAgent() {
+      const seq = ++agentSeq;
       try {
-        applyAgent(await useRhizome().protocol());
-      } catch {
-        // A node without it has no protocol to show.
-        agent.value = null;
+        const value = await useRhizome().protocol();
+        if (seq === agentSeq) applyAgent(value);
+      } catch (err) {
+        if (seq !== agentSeq) return;
+        // A node without the endpoint has no protocol to show. Any other
+        // failure (a dropped connection, a restart) keeps what is on screen,
+        // edits included, and says so; the next refresh tries again.
+        if (err?.status === 404 || !agent.value) agent.value = null;
+        if (err?.status !== 404 && agent.value) say(err?.message || t("This node's settings could not be read."), true);
       }
     }
     // A refused save shows what the node kept. The saved field takes the
     // answer; the other keeps any edit unless it was untouched.
     async function saveAgent(what, changes) {
+      agentSeq++;
       const saved = await run(what, () => useRhizome().saveProtocol(changes), { done: t("Saved"), failed: t("Could not save") });
       if (!saved) return loadAgent();
       applyAgent(saved);

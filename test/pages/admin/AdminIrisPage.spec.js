@@ -3,7 +3,9 @@ import { h } from 'vue'
 import { RouterView } from 'vue-router'
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
+import { http, HttpResponse } from 'msw'
 import { rhizome } from '../../msw/handlers.js'
+import { server } from '../../msw/server.js'
 import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
 import AdminIrisPage, { REFRESH_MS, WARM_POLL_MS } from 'src/pages/admin/AdminIrisPage.vue'
@@ -74,6 +76,34 @@ describe('AdminIrisPage', () => {
       } finally {
         vi.useRealTimers()
       }
+    })
+
+    it('keeps the card and an edit when a refresh fails once', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      try {
+        const { wrapper } = await mountAdmin()
+        await input(wrapper, 'admin-protocol').setValue('Half written')
+        server.use(http.get('*/api/protocol', () => HttpResponse.json({ error: 'node restarting' }, { status: 500 }), { once: true }))
+        await vi.advanceTimersByTimeAsync(REFRESH_MS)
+        await flushPromises()
+        expect(input(wrapper, 'admin-protocol').exists()).toBe(true)
+        expect(input(wrapper, 'admin-protocol').element.value).toBe('Half written')
+        await vi.advanceTimersByTimeAsync(REFRESH_MS)
+        await flushPromises()
+        expect(input(wrapper, 'admin-protocol').element.value).toBe('Half written')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('shows a refused save and keeps the edit', async () => {
+      const { wrapper } = await mountAdmin()
+      await input(wrapper, 'admin-protocol').setValue('Too long, says the node')
+      server.use(http.post('*/api/protocol', () => HttpResponse.json({ error: 'protocol too long' }, { status: 400 }), { once: true }))
+      await find(wrapper, 'admin-protocol-save').trigger('click')
+      await vi.waitFor(() => expect(wrapper.text()).toContain('protocol too long'))
+      expect(input(wrapper, 'admin-protocol').element.value).toBe('Too long, says the node')
+      expect(rhizome.state.protocol.protocol).toBe('Ask before assuming.')
     })
 
     it('says so when the node offers neither the protocol nor model warmth', async () => {
