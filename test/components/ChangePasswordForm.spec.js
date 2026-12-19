@@ -4,6 +4,7 @@ import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-v
 import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, plugins, resetApp } from '../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
+import { useRhizome } from 'src/services/rhizome/index.js'
 import ChangePasswordForm from 'src/components/ChangePasswordForm.vue'
 
 installQuasarPlugin()
@@ -61,6 +62,39 @@ describe('ChangePasswordForm', () => {
     expect(find(wrapper, 'change-password-message').classes()).toContain('text-negative')
     expect(alice().password).toBe('correct horse battery')
     expect(find(wrapper, 'new-password').element.value).toBe('a brand new phrase')
+  })
+
+  it('sends nothing on Enter until the new password is typed the same twice', async () => {
+    const wrapper = await openForm()
+    const change = vi.spyOn(useRhizome(), 'changePassword')
+    await fill(wrapper, 'correct horse battery', 'a brand new phrase', 'a brand new phrasE')
+    await find(wrapper, 'change-password').trigger('submit')
+    await flushPromises()
+    expect(change).not.toHaveBeenCalled()
+    expect(find(wrapper, 'change-password-message').exists()).toBe(false)
+  })
+
+  it('sends the change once, however often it is submitted while saving', async () => {
+    const wrapper = await openForm()
+    let release
+    const change = vi.spyOn(useRhizome(), 'changePassword').mockImplementation(() => new Promise((resolve) => { release = resolve }))
+    await fill(wrapper, 'correct horse battery', 'a brand new phrase')
+    await find(wrapper, 'change-password').trigger('submit')
+    await vi.waitFor(() => expect(change).toHaveBeenCalledTimes(1))
+    await find(wrapper, 'change-password').trigger('submit')
+    await flushPromises()
+    expect(change).toHaveBeenCalledTimes(1)
+    release({ ok: true })
+    await vi.waitFor(() => expect(find(wrapper, 'change-password-message').text()).toBe('Password changed.'))
+  })
+
+  it('says the password could not be changed when the node gives no reason', async () => {
+    const wrapper = await openForm()
+    vi.spyOn(useRhizome(), 'changePassword').mockRejectedValue(new Error(''))
+    await fill(wrapper, 'correct horse battery', 'a brand new phrase')
+    await find(wrapper, 'change-password').trigger('submit')
+    await vi.waitFor(() => expect(find(wrapper, 'change-password-message').text()).toBe('Could not change the password.'))
+    expect(find(wrapper, 'change-password-message').classes()).toContain('text-negative')
   })
 
   it('clears and closes on Cancel', async () => {

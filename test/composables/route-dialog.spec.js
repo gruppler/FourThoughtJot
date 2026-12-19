@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
 import { memoryRouter } from '../helpers/app.js'
-import { useRouteDialog } from 'src/composables/route-dialog.js'
+import { dialogHash, useRouteDialog } from 'src/composables/route-dialog.js'
 
 const Page = defineComponent({ setup: () => ({ dialog: useRouteDialog('review') }), render: () => h('div') })
 
@@ -37,6 +37,49 @@ describe('useRouteDialog', () => {
     Object.defineProperty(router.options.history, 'state', { value: { back: '/t/1' }, configurable: true })
     dialog.setOpen(false)
     expect(back).toHaveBeenCalledTimes(1)
+  })
+
+  it('waits on a Back under way rather than going back twice', async () => {
+    const { router, dialog } = await mountPage('/t/1')
+    await dialog.setOpen(true)
+    const back = vi.spyOn(router, 'back')
+    Object.defineProperty(router.options.history, 'state', { value: { back: '/t/1' }, configurable: true })
+    const first = dialog.setOpen(false)
+    expect(dialog.setOpen(false)).toBe(first)
+    await first
+    expect(back).toHaveBeenCalledTimes(1)
+    expect(router.currentRoute.value.fullPath).toBe('/t/1')
+    expect(dialog.open.value).toBe(false)
+    // Once back, a close has nothing left to wait on.
+    expect(dialog.setOpen(false)).toBeUndefined()
+  })
+
+  it('names a dialog per item, and adds no second entry when opened again', async () => {
+    const item = { id: '7' }
+    const Item = defineComponent({ setup: () => ({ dialog: useRouteDialog(() => `vote-${item.id}`) }), render: () => h('div') })
+    const router = memoryRouter([{ path: '/', component: Item }])
+    await router.push('/')
+    const { dialog } = mount(Item, { global: { plugins: [router] } }).vm
+    await dialog.setOpen(true)
+    const push = vi.spyOn(router, 'push')
+    expect(dialog.setOpen(true)).toBeUndefined()
+    expect(push).not.toHaveBeenCalled()
+    expect(router.currentRoute.value.fullPath).toBe('/#vote-7')
+    expect(dialog.open.value).toBe(true)
+  })
+
+  it('keeps its state in a plain ref outside a component', () => {
+    const dialog = useRouteDialog(() => 'review')
+    expect(dialog.open.value).toBe(false)
+    dialog.setOpen('yes')
+    expect(dialog.open.value).toBe(true)
+    dialog.setOpen(0)
+    expect(dialog.open.value).toBe(false)
+  })
+
+  it('names its hash, escaped', () => {
+    expect(dialogHash('review')).toBe('#review')
+    expect(dialogHash('a b/c')).toBe('#a%20b%2Fc')
   })
 
   it('replaces the hash when it was reached with the dialog open', async () => {

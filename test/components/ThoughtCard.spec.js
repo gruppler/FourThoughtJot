@@ -1,8 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount, enableAutoUnmount } from '@vue/test-utils'
+import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
 import { QTooltip } from 'quasar'
-import { atNodeOrigin, plugins, resetApp } from '../helpers/app.js'
+import { HttpResponse } from 'msw'
+import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../helpers/app.js'
+import { server } from '../msw/server.js'
+import { useVoteSummariesStore } from 'src/stores/vote-summaries.js'
+import { useComposerStore } from 'src/stores/composer.js'
+import { forgetManifests } from 'src/utils/node-id.js'
 import ICONS from 'src/icons.js'
 import ThoughtCard from 'src/components/ThoughtCard.vue'
 import thoughtCardSource from 'src/components/ThoughtCard.vue?raw'
@@ -615,3 +620,191 @@ describe('ThoughtCard open forms', () => {
   })
 })
 
+describe('ThoughtCard tooltips and keys', () => {
+  const Stub = { render: () => null }
+
+  async function routed (props, path = '/') {
+    const router = memoryRouter([{ path: '/', component: Stub }, { path: '/t/:id', component: Stub }])
+    await router.push(path)
+    const wrapper = mount(ThoughtCard, { props, attachTo: document.body, global: { plugins: plugins(router) } })
+    return { router, wrapper }
+  }
+
+  it('tells the latest reply\'s exact time in a tooltip, and its keys do not open the thread twice', async () => {
+    const reply = new Date(Date.now() - 5 * 60000).toISOString()
+    const wrapper = mountCard({ last_reply_at: reply })
+    const line = find(wrapper, 'last-reply')
+    await line.trigger('keydown', { key: 'Enter' })
+    await line.trigger('keydown', { key: ' ' })
+    expect(wrapper.emitted('open')).toBeUndefined()
+    expect(await tooltip(line)).toMatch(/2026/)
+  })
+
+  it('names the menu in a tooltip', async () => {
+    const wrapper = mountCard()
+    expect(await tooltip(find(wrapper, 'more'))).toBe('More actions')
+    await find(wrapper, 'more').trigger('click')
+    expect(wrapper.emitted('open')).toBeUndefined()
+  })
+
+  it('follows the speaker\'s link without opening the thread', async () => {
+    const { router, wrapper } = await routed({ entry: ENTRY })
+    const link = find(wrapper, 'speaker')
+    expect(link.element.tagName).toBe('A')
+    await link.trigger('keydown', { key: 'Enter' })
+    await link.trigger('keydown', { key: ' ' })
+    await link.trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.query.speaker).toBe('spk-alice'))
+    expect(wrapper.emitted('open')).toBeUndefined()
+  })
+
+  it.each([
+    ['channel', '<#123456>', 'Discord channel 123456'],
+    ['role', '<@&234567>', 'Discord role 234567'],
+    ['user it does not know', '<@345678>', 'Discord user 345678, not known here']
+  ])('explains a Discord %s mention in a tooltip', async (_, markup, text) => {
+    const wrapper = mountCard({ thought: `Ask ${markup}.` })
+    expect(await tooltip(find(wrapper, 'mention'))).toBe(text)
+  })
+
+  it('names a speaker it cannot link as one on another node', async () => {
+    forgetManifests()
+    server.use(...rhizome({ 'GET /.well-known/rhizome': () => HttpResponse.json({ error: 'down' }, { status: 503 }) }))
+    const mentions = [{ node_id: 'peer-1', speaker_id: 'src-carol', name: 'Carol' }]
+    const { wrapper } = await routed({ entry: { ...ENTRY, thought: 'Ask @Carol.', mentions } })
+    await flushPromises()
+    const mention = find(wrapper, 'mention')
+    expect(mention.element.tagName).toBe('SPAN')
+    expect(await tooltip(mention)).toBe('Carol, a speaker on another node')
+    forgetManifests()
+  })
+
+  it('follows a speaker mention\'s link without opening the thread', async () => {
+    rhizome.signIn('alice')
+    await useSessionStore().init()
+    const mentions = [{ node_id: 'rhizome:home', speaker_id: 'spk-bob', name: 'Bob' }]
+    const { router, wrapper } = await routed({ entry: { ...ENTRY, thought: 'Ask @Bob.', mentions } })
+    await vi.waitFor(() => expect(wrapper.find('a[data-test="mention"]').exists()).toBe(true))
+    const link = wrapper.find('a[data-test="mention"]')
+    await link.trigger('keydown', { key: 'Enter' })
+    await link.trigger('keydown', { key: ' ' })
+    await link.trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.query.speaker).toBe('spk-bob'))
+    expect(wrapper.emitted('open')).toBeUndefined()
+  })
+
+  it('leaves verity out of the average where no vote has one', () => {
+    useVoteSummariesStore().put(ENTRY, { original: null, aggregate: { verity: 0.4, valence: null, count: 2 }, iris: null })
+    const wrapper = mountCard()
+    expect(label(wrapper, 'vote')).toBe('Vote · 2 votes · Average: Verity 40%')
+    expect(label(wrapper, 'valence')).toBe('Valence +0.25')
+  })
+
+  it('labels a peer\'s thought by a short id until its node is known', () => {
+    const wrapper = mountCard({ remote: true, peer_id: undefined })
+    expect(find(wrapper, 'remote').text()).toBe('On')
+  })
+
+  it.each([
+    ['its stake address', { stake_id: 'fourthought:stake:p:9' }, 'fourthought:stake:p:9'],
+    ['its id, without one', { id: 9 }, 9]
+  ])('cites a peer\'s thought in the draft by %s, through its peer, from any page', async (_, fields, id) => {
+    const entry = { ...ENTRY, id: 'p9', remote: true, peer_id: 'peer-1', ...fields }
+    const { router, wrapper } = await routed({ entry }, '/t/7?view=tree')
+    await find(wrapper, 'more').trigger('click')
+    await vi.waitFor(() => expect(document.body.querySelector('[data-test="reference"]')).not.toBeNull())
+    document.body.querySelector('[data-test="reference"]').click()
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/#compose'))
+    expect(useComposerStore().draft.references).toEqual([{ id, peer_id: 'peer-1', preview: ENTRY.thought, type: ENTRY.type }])
+  })
+
+  it('opens Share for a peer\'s thought as a dialog of its own, kept open as the card changes', async () => {
+    const entry = { ...ENTRY, id: 'p9', remote: true, peer_id: 'peer-1', stake_id: 'fourthought:stake:p:9' }
+    const { router, wrapper } = await routed({ entry })
+    await find(wrapper, 'more').trigger('click')
+    await vi.waitFor(() => expect(document.body.querySelector('[data-test="share-open"]')).not.toBeNull())
+    document.body.querySelector('[data-test="share-open"]').click()
+    await vi.waitFor(() => expect(document.body.querySelector('[data-test="share"]')).not.toBeNull())
+    expect(decodeURIComponent(router.currentRoute.value.hash)).toBe('#share-peer-1-fourthought:stake:p:9')
+    await wrapper.setProps({ newReplies: true })
+    document.body.querySelector('[data-test="share"]').click()
+    expect(document.body.querySelector('[data-test="share"]')).not.toBeNull()
+    expect(wrapper.emitted('open')).toBeUndefined()
+  })
+
+  it('keeps its Request feedback dialog open as the card changes, without opening the thread', async () => {
+    rhizome.signIn('alice')
+    await useSessionStore().init()
+    const { wrapper } = await routed({ entry: { ...ENTRY, stake_id: 'fourthought:stake:abc:1' } })
+    await find(wrapper, 'more').trigger('click')
+    await vi.waitFor(() => expect(document.body.querySelector('[data-test="request-feedback-open"]')).not.toBeNull())
+    document.body.querySelector('[data-test="request-feedback-open"]').click()
+    await vi.waitFor(() => expect(document.body.querySelector('[data-test="request-feedback"]')).not.toBeNull())
+    await wrapper.setProps({ newReplies: true })
+    document.body.querySelector('[data-test="request-feedback"]').click()
+    expect(document.body.querySelector('[data-test="request-feedback"]')).not.toBeNull()
+    expect(wrapper.emitted('open')).toBeUndefined()
+  })
+})
+
+describe('ThoughtCard parents', () => {
+  const PARENT = { ...ENTRY, id: 7, thought: 'The levee will hold.', verity: 0.6, valence: 0.1 }
+
+  it('shows the thought it replies to above it, opening that thought by click, Enter or Space', async () => {
+    const wrapper = mountCard({ id: 8, reply_to: 7 }, { parent: { id: 7, entry: PARENT } })
+    const above = find(wrapper, 'replying-to')
+    expect(above.find('.text-caption').text()).toBe('Replying to')
+    const open = find(wrapper, 'parent-open')
+    expect(open.attributes('aria-label')).toBe('Open the thought replied to')
+    expect(open.text()).toContain('The levee will hold.')
+    await open.trigger('click')
+    await open.trigger('keydown', { key: 'Enter' })
+    await open.trigger('keydown', { key: ' ' })
+    expect(wrapper.emitted('open-reference')).toEqual([[7], [7], [7]])
+    expect(wrapper.emitted('open')).toBeUndefined()
+    // The meters open nothing on a thought that is not a vote.
+    await wrapper.find('.thought-card__meters').trigger('click')
+    expect(find(wrapper, 'vote-comparison').exists()).toBe(false)
+  })
+
+  it('says the thought it replies to is unavailable, with the reason', async () => {
+    const wrapper = mountCard({ id: 8, reply_to: 7 }, { parent: { id: 7, reason: 'gone' } })
+    const strip = find(wrapper, 'reference-unavailable')
+    expect(strip.text()).toContain('Reference unavailable')
+    expect(find(wrapper, 'reference-why').text()).toBe('Thought #7 is on this node but cannot be shown: it may be private or removed. The node said: “gone”.')
+  })
+
+  it('draws a cited thought still being read as a skeleton', () => {
+    const wrapper = mountCard({}, { references: [{ id: 7, loading: true }] })
+    expect(find(wrapper, 'reference-pending').exists()).toBe(true)
+  })
+
+  it('compares a vote with the thought it votes on, unfolding by its body or meters', async () => {
+    useVoteSummariesStore().put(PARENT, { original: { verity: 0.6, valence: 0.1 }, aggregate: { verity: 0.4, valence: -0.5, count: 3 }, iris: { verity: 0.8, valence: 0 } })
+    const vote = { ...ENTRY, id: 8, thought: PARENT.thought, reply_to: 7, assessment_of: 7, verity: 0.9, valence: 0.5 }
+    const wrapper = mountCard(vote, { parent: { id: 7, entry: PARENT } })
+    expect(find(wrapper, 'voted-on').find('.text-caption').text()).toBe('Voted on')
+    expect(find(wrapper, 'parent-open').attributes('aria-label')).toBe('Open the thought voted on')
+    expect(find(wrapper, 'thought').exists()).toBe(false)
+    expect(label(wrapper, 'verity')).toBe('Verity 90% · Original 60% · Average 40%')
+    const body = find(wrapper, 'open')
+    expect(body.attributes('role')).toBe('button')
+    expect(body.attributes('aria-expanded')).toBe('false')
+    await body.trigger('click')
+    expect(body.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.emitted('open')).toBeUndefined()
+    const breakdown = wrapper.findComponent({ name: 'VoteBreakdown' })
+    expect(breakdown.props()).toMatchObject({
+      entry: PARENT,
+      summary: { original: { verity: 0.6, valence: 0.1 }, aggregate: { verity: 0.4, valence: -0.5, count: 3 }, iris: { verity: 0.8, valence: 0 } },
+      values: { verity: 0.9, valence: 0.5 },
+      valuesLabel: expect.stringContaining('Alice')
+    })
+    await find(wrapper, 'vote-comparison').trigger('click')
+    expect(body.attributes('aria-expanded')).toBe('false')
+    await wrapper.find('.thought-card__meters').trigger('click')
+    expect(body.attributes('aria-expanded')).toBe('true')
+    await wrapper.find('.thought-card__meters').trigger('click')
+    expect(body.attributes('aria-expanded')).toBe('false')
+  })
+})

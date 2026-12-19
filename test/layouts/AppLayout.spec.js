@@ -194,6 +194,38 @@ describe('AppLayout', () => {
     expect(router.currentRoute.value.path).toBe('/settings')
   })
 
+  it('leaves the node out of the menu when its address is missing or unreadable', async () => {
+    const { wrapper } = await mountLayout()
+    const session = useSessionStore()
+    session.nodeUrl = null
+    const menu = await openMenu(wrapper)
+    expect(menu('account-name').textContent).toBe('Alice')
+    expect(menu('account-node')).toBeNull()
+    session.nodeUrl = 'not a node address'
+    await flushPromises()
+    expect(menu('account-node')).toBeNull()
+    session.nodeUrl = NODE
+    await flushPromises()
+    expect(menu('account-node').textContent).toBe(new URL(NODE).host)
+  })
+
+  it('holds a new version while a stake is reviewed, Iris answers or a dialog is open', async () => {
+    const { router } = await mountLayout()
+    const { isBusy } = await import('src/services/app-update.js')
+    const { useComposerStore } = await import('src/stores/composer.js')
+    const { useChatStore } = await import('src/stores/chat.js')
+    expect(isBusy()).toBe(false)
+    useComposerStore().reviewing = true
+    expect(isBusy()).toBe(true)
+    useComposerStore().reviewing = false
+    useChatStore().running = true
+    expect(isBusy()).toBe(true)
+    useChatStore().running = false
+    expect(isBusy()).toBe(false)
+    await router.push('/#whats-new')
+    expect(isBusy()).toBe(true)
+  })
+
   it('logs out from the menu and goes to login', async () => {
     const { router, wrapper } = await mountLayout()
     const logout = vi.spyOn(useSessionStore(), 'logout')

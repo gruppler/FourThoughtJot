@@ -3,7 +3,7 @@ import { h } from 'vue'
 import { RouterView } from 'vue-router'
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
-import { QDialog } from 'quasar'
+import { QDialog, Screen } from 'quasar'
 import { NODE } from '../msw/server.js'
 import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../helpers/app.js'
@@ -57,6 +57,31 @@ describe('ComposeDialog', () => {
     viewport.dispatchEvent(new Event('resize'))
     expect(fit()).toBeUndefined()
     vi.unstubAllGlobals()
+  })
+
+  it('fills the screen on a phone, its card fitting what a keyboard leaves', async () => {
+    const viewport = Object.assign(new EventTarget(), { height: 800, offsetTop: 0 })
+    vi.stubGlobal('visualViewport', viewport)
+    vi.stubGlobal('innerHeight', 800)
+    try {
+      const { wrapper } = await mountCompose('/#compose')
+      await vi.waitFor(() => expect(inBody('compose-dialog')).not.toBeNull())
+      Object.assign(viewport, { height: 420, offsetTop: 30 })
+      viewport.dispatchEvent(new Event('resize'))
+      await flushPromises()
+      // Wider than a phone, the card keeps its own size.
+      expect(dialog(wrapper).findComponent(QDialog).props('maximized')).toBe(false)
+      expect(inBody('compose-dialog').style.height).toBe('')
+      // Quasar measured the screen on its first install; narrow it after that.
+      Screen.lt.sm = true
+      await flushPromises()
+      expect(dialog(wrapper).findComponent(QDialog).props('maximized')).toBe(true)
+      expect(inBody('compose-dialog').style.height).toBe('420px')
+      expect(inBody('compose-dialog').style.transform).toBe('translateY(30px)')
+    } finally {
+      Screen.lt.sm = false
+      vi.unstubAllGlobals()
+    }
   })
 
   describe('the /compose deep link', () => {

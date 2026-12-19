@@ -5,6 +5,7 @@ import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, plugins, resetApp } from '../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { useFeedStore } from 'src/stores/feed.js'
+import { useCapabilitiesStore } from 'src/stores/capabilities.js'
 import { POLL_MS, SAFETY_MS, useFeedListener } from 'src/composables/feed-listener.js'
 
 class FakeSocket {
@@ -41,10 +42,11 @@ afterEach(async () => {
   await resetApp()
 })
 
-async function listen ({ features = [] } = {}) {
+async function listen ({ features = [], before = () => {} } = {}) {
   rhizome.state.features = features
   rhizome.signIn('alice')
   await useSessionStore().init()
+  before()
   const feed = useFeedStore()
   const check = vi.spyOn(feed, 'checkNew').mockResolvedValue()
   vi.useFakeTimers({ shouldAdvanceTime: true })
@@ -102,5 +104,115 @@ describe('useFeedListener', () => {
     expect(FakeSocket.all).toHaveLength(2)
     wrapper.unmount()
     expect(FakeSocket.all[1].readyState).toBe(3)
+  })
+
+  it('opens the events over TLS on a page served over https', async () => {
+    vi.stubGlobal('WebSocket', FakeSocket)
+    // The node's API is still asked at its own origin; only the page moves.
+    const { wrapper } = await listen({ features: ['feed_events'], before: () => window.happyDOM.setURL('https://node.test/') })
+    await vi.waitFor(() => expect(FakeSocket.all).toHaveLength(1))
+    expect(FakeSocket.all[0].url).toBe('wss://node.test/ws/fourthought/feed')
+    wrapper.unmount()
+  })
+
+  it('checks on a timer in the extension', async () => {
+    vi.stubGlobal('WebSocket', FakeSocket)
+    vi.stubEnv('MODE', 'bex')
+    const { wrapper, check } = await listen({ features: ['feed_events'] })
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    expect(check).toHaveBeenCalledTimes(1)
+    expect(FakeSocket.all).toHaveLength(0)
+    wrapper.unmount()
+  })
+
+  it('checks on a timer where the browser has no sockets', async () => {
+    vi.stubGlobal('WebSocket', undefined)
+    const { wrapper, check } = await listen({ features: ['feed_events'] })
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    expect(check).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('checks on a timer when asking what the node offers fails', async () => {
+    vi.stubGlobal('WebSocket', FakeSocket)
+    const { wrapper, check } = await listen({
+      features: ['feed_events'],
+      before: () => vi.spyOn(useCapabilitiesStore(), 'supports').mockRejectedValue(new Error('offline'))
+    })
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    expect(FakeSocket.all).toHaveLength(0)
+    expect(check).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('checks on a timer when the browser refuses to open the socket', async () => {
+    vi.stubGlobal('WebSocket', class { constructor () { throw new Error('blocked') } })
+    const { wrapper, check } = await listen({ features: ['feed_events'] })
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    expect(check).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    expect(check).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
+  it('opens no socket for a page unmounted while asking what the node offers', async () => {
+    vi.stubGlobal('WebSocket', FakeSocket)
+    rhizome.state.features = ['feed_events']
+    rhizome.signIn('alice')
+    await useSessionStore().init()
+    vi.spyOn(useFeedStore(), 'checkNew').mockResolvedValue()
+    const wrapper = mount(defineComponent({ setup () { useFeedListener(); return () => h('div') } }), { global: { plugins: plugins() } })
+    wrapper.unmount()
+    await useCapabilitiesStore().load()
+    await flushPromises()
+    expect(FakeSocket.all).toHaveLength(0)
+  })
+
+  it('opens one socket when shown again while the first is still being opened', async () => {
+    vi.stubGlobal('WebSocket', FakeSocket)
+    rhizome.state.features = ['feed_events']
+    rhizome.signIn('alice')
+    await useSessionStore().init()
+    vi.spyOn(useFeedStore(), 'checkNew').mockResolvedValue()
+    const wrapper = mount(defineComponent({ setup () { useFeedListener(); return () => h('div') } }), { global: { plugins: plugins() } })
+    setHidden(false)
+    await vi.waitFor(() => expect(FakeSocket.all).toHaveLength(1))
+    await flushPromises()
+    // Shown again with the socket up: still the one.
+    setHidden(false)
+    await flushPromises()
+    expect(FakeSocket.all).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('makes no check, and no reconnect, that falls due while the page is hidden before it hears so', async () => {
+    vi.stubGlobal('WebSocket', FakeSocket)
+    const { wrapper, check } = await listen({ features: ['feed_events'] })
+    await vi.waitFor(() => expect(FakeSocket.all).toHaveLength(1))
+    const [socket] = FakeSocket.all
+    socket.open()
+    expect(check).toHaveBeenCalledTimes(1)
+    socket.onmessage({ data: '{}' })
+    hidden = true
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(check).toHaveBeenCalledTimes(1)
+    socket.close()
+    await vi.advanceTimersByTimeAsync(POLL_MS * 3)
+    expect(check).toHaveBeenCalledTimes(1)
+    expect(FakeSocket.all).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('tells another page of new thoughts instead of checking the feed', async () => {
+    rhizome.signIn('alice')
+    await useSessionStore().init()
+    const checkNew = vi.spyOn(useFeedStore(), 'checkNew').mockResolvedValue()
+    const onChange = vi.fn()
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const wrapper = mount(defineComponent({ setup () { useFeedListener(onChange); return () => h('div') } }), { global: { plugins: plugins() } })
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(checkNew).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 })

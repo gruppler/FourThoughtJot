@@ -8,13 +8,13 @@ import { rhizome } from '../../msw/handlers.js'
 import { server } from '../../msw/server.js'
 import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
-import AdminIrisPage, { REFRESH_MS, WARM_POLL_MS } from 'src/pages/admin/AdminIrisPage.vue'
+import { useRhizome } from 'src/services/rhizome/index.js'
+import AdminIrisPage, { REFRESH_MS, WARM_POLL_MS, WARM_WAIT_MS } from 'src/pages/admin/AdminIrisPage.vue'
 
 installQuasarPlugin()
 beforeEach(() => atNodeOrigin())
 enableAutoUnmount(afterEach)
 afterEach(resetApp)
-
 
 async function mountAdmin (path = '/admin/iris') {
   rhizome.signIn('ada')
@@ -123,6 +123,69 @@ describe('AdminIrisPage', () => {
       expect(find(wrapper, 'admin-iris-none').text()).toContain('This node has nothing to set for Iris')
       expect(find(wrapper, 'admin-protocol').exists()).toBe(false)
     })
+
+    it("calls the agent Iris when the node gives it no name", async () => {
+      rhizome.state.protocol = null
+      rhizome.state.nodeSettings.iris_name = ''
+      const { wrapper } = await mountAdmin()
+      expect(find(wrapper, 'admin-iris-none').text()).toContain('This node has nothing to set for Iris')
+    })
+
+    it('shows a goal or protocol the node leaves out as empty', async () => {
+      rhizome.state.protocol = { version: 1 }
+      const { wrapper } = await mountAdmin()
+      expect(input(wrapper, 'admin-goal').element.value).toBe('')
+      expect(input(wrapper, 'admin-protocol').element.value).toBe('')
+      expect(find(wrapper, 'admin-protocol-version').text()).toBe('Version 1')
+    })
+
+    it('shows the saved field empty when the node answers a save without it', async () => {
+      const { wrapper } = await mountAdmin()
+      server.use(http.post('*/api/protocol', () => HttpResponse.json({ version: 3 })))
+      await input(wrapper, 'admin-goal').setValue('Keep the river in view')
+      await find(wrapper, 'admin-goal-save').trigger('click')
+      await vi.waitFor(() => expect(find(wrapper, 'admin-status').text()).toBe('Saved'))
+      expect(input(wrapper, 'admin-goal').element.value).toBe('')
+      await input(wrapper, 'admin-protocol').setValue('Ask first.')
+      await find(wrapper, 'admin-protocol-save').trigger('click')
+      await vi.waitFor(() => expect(input(wrapper, 'admin-protocol').element.value).toBe(''))
+    })
+
+    it('says the settings could not be read when reading the protocol fails with no reason', async () => {
+      vi.spyOn(useRhizome(), 'protocol').mockRejectedValue(new Error(''))
+      const { wrapper } = await mountAdmin()
+      expect(find(wrapper, 'admin-error').text()).toBe("This node's settings could not be read.")
+    })
+
+    it('does not let a read that started before a save put back the old text', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+      const { wrapper } = await mountAdmin()
+      let answer
+      vi.spyOn(useRhizome(), 'protocol').mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+      vi.advanceTimersByTime(REFRESH_MS)
+      await input(wrapper, 'admin-goal').setValue('Keep the river in view')
+      await find(wrapper, 'admin-goal-save').trigger('click')
+      await vi.waitFor(() => expect(rhizome.state.protocol.goal).toBe('Keep the river in view'))
+      answer({ goal: 'Help the town think clearly', protocol: 'Ask before assuming.', version: 3 })
+      await flushPromises()
+      expect(input(wrapper, 'admin-goal').element.value).toBe('Keep the river in view')
+      expect(find(wrapper, 'admin-goal-save').attributes('disabled')).toBeDefined()
+    })
+
+    it('does not show the failure of a read that started before a save', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+      const { wrapper } = await mountAdmin()
+      let fail
+      vi.spyOn(useRhizome(), 'protocol').mockReturnValueOnce(new Promise((resolve, reject) => { fail = reject }))
+      vi.advanceTimersByTime(REFRESH_MS)
+      await input(wrapper, 'admin-goal').setValue('Keep the river in view')
+      await find(wrapper, 'admin-goal-save').trigger('click')
+      await vi.waitFor(() => expect(rhizome.state.protocol.goal).toBe('Keep the river in view'))
+      fail(new Error('node restarting'))
+      await flushPromises()
+      expect(find(wrapper, 'admin-error').exists()).toBe(false)
+      expect(input(wrapper, 'admin-goal').element.value).toBe('Keep the river in view')
+    })
   })
 
   describe('keeping the model loaded', () => {
@@ -193,5 +256,101 @@ describe('AdminIrisPage', () => {
       expect(find(wrapper, 'admin-warmth-none').text()).toContain('Only in Local Models mode')
       expect(find(wrapper, 'admin-warmth-choice').exists()).toBe(false)
     })
+
+    it("calls the agent Iris when the node gives it no name", async () => {
+      rhizome.state.nodeSettings.iris_name = ''
+      rhizome.state.nodeSettings.model_warmth = { ...WARMTH }
+      const { wrapper } = await mountAdmin()
+      expect(find(wrapper, 'admin-warmth').text()).toContain("Keep Iris's model loaded")
+      expect(find(wrapper, 'admin-warmth').text()).toContain('Iris')
+      wrapper.unmount()
+      rhizome.state.nodeSettings.model_warmth = { ...WARMTH, model: null, loaded: null }
+      const again = await mountAdmin()
+      expect(find(again.wrapper, 'admin-warmth-none').text()).toContain('Iris')
+    })
+
+    it("says why the node's settings could not be read", async () => {
+      server.use(http.get('*/api/rhizome/v1/settings', () => HttpResponse.json({ error: 'database is locked' }, { status: 500 })))
+      const { wrapper } = await mountAdmin()
+      expect(find(wrapper, 'admin-error').text()).toBe('database is locked')
+      expect(find(wrapper, 'admin-iris-none').exists()).toBe(false)
+    })
+
+    it('says the settings could not be read when the failure gives no reason', async () => {
+      vi.spyOn(useRhizome(), 'nodeSettings').mockRejectedValue(new Error(''))
+      const { wrapper } = await mountAdmin()
+      expect(find(wrapper, 'admin-error').text()).toBe("This node's settings could not be read.")
+    })
+
+    it('shows the choice the node kept when it refuses a change', async () => {
+      rhizome.state.nodeSettings.model_warmth = { ...WARMTH }
+      const { wrapper } = await mountAdmin()
+      const reads = vi.spyOn(useRhizome(), 'nodeSettings')
+      server.use(http.post('*/api/rhizome/v1/settings', () => HttpResponse.json({ error: 'Ollama is busy' }, { status: 400 })))
+      wrapper.findComponent({ name: 'QSelect' }).vm.$emit('update:model-value', 'always')
+      await vi.waitFor(() => expect(find(wrapper, 'admin-status').text()).toBe('Ollama is busy'))
+      await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(1))
+      expect(wrapper.findComponent({ name: 'QSelect' }).props('modelValue')).toBe('default')
+    })
+
+    it("offers the usual choices when the node lists none, and names a choice it doesn't know as given", async () => {
+      rhizome.state.nodeSettings.model_warmth = { ...WARMTH, choices: undefined }
+      const { wrapper } = await mountAdmin()
+      expect(wrapper.findComponent({ name: 'QSelect' }).props('options').map((o) => o.value)).toEqual(['default', '30m', '1h', '4h', 'always'])
+      wrapper.unmount()
+      rhizome.state.nodeSettings.model_warmth = { ...WARMTH, choices: ['default', '2h'] }
+      const again = await mountAdmin()
+      expect(again.wrapper.findComponent({ name: 'QSelect' }).props('options')).toEqual([
+        { value: 'default', label: "Ollama's default: 5 minutes after use" },
+        { value: '2h', label: '2h' }
+      ])
+    })
+
+    it('stops spinning once a load has gone unanswered too long', async () => {
+      // A node too old to say it is loading, whose model never shows as loaded.
+      rhizome.state.nodeSettings.model_warmth = { ...WARMTH }
+      server.use(http.post('*/api/rhizome/v1/settings', () => HttpResponse.json(rhizome.state.nodeSettings)))
+      const { wrapper } = await mountAdmin()
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      const button = () => wrapper.findComponent('[data-test="admin-warmth-load"]')
+      await find(wrapper, 'admin-warmth-load').trigger('click')
+      await vi.waitFor(() => expect(button().props('loading')).toBe(true))
+      expect(find(wrapper, 'admin-warmth-status').text()).toBe('Loading qwen-fictional:chat…')
+      await vi.advanceTimersByTimeAsync(WARM_POLL_MS)
+      await flushPromises()
+      expect(button().props('loading')).toBe(true)
+      vi.setSystemTime(Date.now() + WARM_WAIT_MS)
+      await vi.advanceTimersByTimeAsync(WARM_POLL_MS)
+      await vi.waitFor(() => expect(button().props('loading')).toBe(false))
+      expect(find(wrapper, 'admin-warmth-status').text()).toBe('Not loaded: the next answer waits for it to load')
+    })
+
+    it('says a loaded model with no end time stays until Ollama restarts', async () => {
+      rhizome.state.nodeSettings.model_warmth = { ...WARMTH, loaded: true, expires_at: null }
+      const { wrapper } = await mountAdmin()
+      expect(find(wrapper, 'admin-warmth-status').text()).toBe('Loaded, until Ollama restarts')
+    })
+  })
+
+  it('reads again every few seconds only while visible and nothing is under way', async () => {
+    rhizome.state.nodeSettings.model_warmth = { choice: 'default', choices: ['default', 'always'], model: 'm', loaded: true, expires_at: null }
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const reads = vi.spyOn(useRhizome(), 'protocol')
+    const { wrapper } = await mountAdmin()
+    expect(reads).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(REFRESH_MS)
+    await flushPromises()
+    expect(reads).toHaveBeenCalledTimes(2)
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+    vi.advanceTimersByTime(REFRESH_MS)
+    delete document.visibilityState
+    expect(reads).toHaveBeenCalledTimes(2)
+    let finish
+    vi.spyOn(useRhizome(), 'saveNodeSettings').mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+    wrapper.findComponent({ name: 'QSelect' }).vm.$emit('update:model-value', 'always')
+    vi.advanceTimersByTime(REFRESH_MS)
+    expect(reads).toHaveBeenCalledTimes(2)
+    finish({ ...rhizome.state.nodeSettings, model_warmth: { ...rhizome.state.nodeSettings.model_warmth, choice: 'always' } })
+    await vi.waitFor(() => expect(wrapper.findComponent({ name: 'QSelect' }).props('modelValue')).toBe('always'))
   })
 })

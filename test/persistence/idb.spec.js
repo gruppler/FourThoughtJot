@@ -43,6 +43,7 @@ function abortNextTransaction (error) {
 
 afterEach(async () => {
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   await settle(indexedDB.deleteDatabase('jot'))
 })
 
@@ -125,5 +126,16 @@ describe('idbKV', () => {
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(seen).toHaveLength(2)
   })
-})
 
+  it('stores and watches quietly where the browser has no BroadcastChannel', async () => {
+    vi.stubGlobal('BroadcastChannel', undefined)
+    const kv = idbKV(uniqueName())
+    const seen = []
+    const stop = kv.watch('draft', (value) => seen.push(value))
+    await kv.set('draft', { thought: 'a' })
+    await kv.remove('draft')
+    await expect(kv.get('draft')).resolves.toBeUndefined()
+    expect(stop()).toBeUndefined()
+    expect(seen).toEqual([])
+  })
+})

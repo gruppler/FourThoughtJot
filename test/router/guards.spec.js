@@ -121,6 +121,15 @@ describe('routes', () => {
       'FeedPage', 'ThreadPage', 'FeedPage', 'SettingsPage', 'OptionsPage'
     ])
   })
+
+  it('loads the chat and every admin page lazily, each under its own name', async () => {
+    const admin = child('admin').children.filter((r) => r.component)
+    const modules = await Promise.all([child('chat'), ...admin].map((r) => r.component()))
+    expect(modules.map((m) => m.default.name ?? m.default.__name)).toEqual([
+      'ChatPage', ...admin.map((r) => `Admin${r.path[0].toUpperCase()}${r.path.slice(1)}Page`)
+    ])
+    expect(admin.map((r) => r.name)).toEqual(admin.map((r) => `admin-${r.path}`))
+  })
 })
 
 describe('app router', () => {

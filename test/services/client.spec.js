@@ -244,6 +244,52 @@ describe('createClient: endpoints', () => {
   })
 })
 
+describe('createClient: optional fields', () => {
+  it('peerContext() GETs /api/rhizome/v1/peers/:node_id/context, URL-encoding node_id', async () => {
+    let seen
+    server.use(http.get(NODE + '/api/rhizome/v1/peers/:node_id/context', ({ request, params }) => {
+      seen = { url: request.url, node_id: params.node_id }
+      return HttpResponse.json({ node: { name: 'Peer' } })
+    }))
+    const { client } = setup()
+    expect(await client.peerContext('rhizome:peer/x')).toEqual({ node: { name: 'Peer' } })
+    expect(seen).toEqual({ url: NODE + '/api/rhizome/v1/peers/rhizome%3Apeer%2Fx/context', node_id: 'rhizome:peer/x' })
+  })
+
+  it('exportCsv() resolves the CSV text, or empty text when the node answers something other than text', async () => {
+    const { client } = signedIn()
+    expect(await client.exportCsv()).toMatch(/^id,thought\r\n/)
+    server.use(http.get(NODE + '/api/fourthought/export.csv', () => HttpResponse.json({ entries: [] })))
+    expect(await client.exportCsv({ scope: 'all' })).toBe('')
+  })
+
+  it('connectSubscription() sends the connection to sign in again, and leaves it out for a new one', async () => {
+    const bodies = []
+    server.use(http.post(NODE + '/api/inference/connect', async ({ request }) => {
+      bodies.push(await request.json())
+      return HttpResponse.json({ connection: 'conn-1', url: 'https://auth.test/', instruction: 'Sign in' })
+    }))
+    const { client } = signedIn({ login: 'ada' })
+    await client.connectSubscription('chatgpt', 'device', 'conn-1')
+    await client.connectSubscription('chatgpt', 'browser')
+    expect(bodies).toEqual([
+      { provider: 'chatgpt', method: 'device', connection: 'conn-1' },
+      { provider: 'chatgpt', method: 'browser' }
+    ])
+  })
+
+  it('chatRun() leaves confirm_stakes out when stakes are saved without asking', async () => {
+    const bodies = []
+    server.use(http.post(NODE + '/api/chat/run', async ({ request }) => {
+      bodies.push(await request.json())
+      return HttpResponse.json({ run_id: 'run-1', status: 'queued' })
+    }))
+    const { client } = signedIn()
+    expect(await client.chatRun({ prompt: 'Hi', history: [], confirm_stakes: false })).toEqual({ run_id: 'run-1', status: 'queued' })
+    expect(bodies).toEqual([{ prompt: 'Hi', max_steps: 4, agent_kwargs: { history: [] } }])
+  })
+})
+
 describe('createClient: CSRF', () => {
   it('sends X-Rhizome-CSRF on every write and never on a GET', async () => {
     const { client, requests, getCsrf } = signedIn()

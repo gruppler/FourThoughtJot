@@ -11,6 +11,11 @@ describe('chat commands', () => {
     expect(commandQuery('hello /sum')).toBeNull()
   })
 
+  it('reads no command from missing text, and lists every open command for a missing query', () => {
+    expect(commandQuery(undefined)).toBeNull()
+    expect(names(matchCommands(undefined))).toEqual(names(matchCommands('')))
+  })
+
   it('lists what this speaker may use, prefix matches first', () => {
     expect(names(matchCommands(''))).toEqual(['synthesize', 'challenge', 'connect', 'predict', 'protocol', 'clear'])
     expect(names(matchCommands('', { canStake: true, attached: 1 }))).toEqual(['synthesize', 'challenge', 'connect', 'predict', 'stake', 'protocol', 'integrate', 'clear'])

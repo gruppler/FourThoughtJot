@@ -19,4 +19,9 @@ describe('sentences', () => {
     expect(isMultiSentence('Rain fell, and the river rose; the town stayed dry.')).toBe(false)
     expect(isMultiSentence('Rain fell. The river rose.')).toBe(true)
   })
+
+  it('finds no sentences in a missing text', () => {
+    expect(sentences(null)).toEqual(sentences(''))
+    expect(isMultiSentence(undefined)).toBe(false)
+  })
 })

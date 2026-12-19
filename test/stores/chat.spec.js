@@ -5,7 +5,8 @@ import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, resetApp } from '../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { useSettingsStore } from 'src/stores/settings.js'
-import { useChatStore } from 'src/stores/chat.js'
+import { useRhizome } from 'src/services/rhizome/index.js'
+import { threadRequest, useChatStore } from 'src/stores/chat.js'
 
 // A polled run's status is read again a second later (POLL_MS in the store),
 // so a run failed after its first read settles past waitFor's default second.
@@ -83,6 +84,7 @@ describe('useChatStore', () => {
     rhizome.state.chatAnswer = null
     const chat = await signedIn()
     expect(await chat.send('   ')).toBe(false)
+    expect(await chat.send(undefined)).toBe(false)
     chat.send('First')
     await vi.waitFor(() => expect(Object.keys(rhizome.state.chatRuns)).toHaveLength(1))
     expect(await chat.send('Second')).toBe(false)
@@ -570,5 +572,753 @@ describe('retry, edit and delete', () => {
     await chat.send('Three')
     expect(chat.removed).toBeNull()
     expect(await chat.undoRemove()).toBe(false)
+  })
+})
+
+const fail = (route, status, error) =>
+  server.use(...rhizome({ [route]: () => HttpResponse.json({ error }, { status }) }))
+
+/** Holds the answer to `route` until `release()`; `release` is set once the request arrives. */
+function held (route, answer) {
+  const gate = {}
+  server.use(...rhizome({
+    [route]: (info) => new Promise((resolve) => {
+      gate.release = () => resolve(answer(info))
+    })
+  }))
+  return gate
+}
+
+const arrived = (gate) => vi.waitFor(() => expect(gate.release).toBeTypeOf('function'))
+
+/** The paths of the `method` requests made under `path`. */
+function pathsTo (method, path) {
+  const seen = []
+  server.events.on('request:start', ({ request }) => {
+    const url = new URL(request.url)
+    if (request.method === method && url.pathname.startsWith(path)) seen.push(url.pathname)
+  })
+  return seen
+}
+
+const proposal = (id, fields = {}) =>
+  ({ id, owner: 'spk-alice', status: 'pending', author: 'agent', thought: `${id}.`, type: 'statement', verity: 0.6, valence: 0, reply_to: null, references: [], ...fields })
+
+describe('threadRequest', () => {
+  it('reads a bare stake id as its stake, a thread without a node as this node\'s, and nothing else', () => {
+    expect(threadRequest('Integrate [this thread](/fourthought?thought=12345678-abcd-abcd-abcd-1234567890ab:2).'))
+      .toEqual({ id: 'fourthought:stake:12345678-abcd-abcd-abcd-1234567890ab:2', peerId: null })
+    expect(threadRequest('Integrate [this thread](/fourthought?thought=9).')).toEqual({ id: '9', peerId: null })
+    expect(threadRequest(undefined)).toBeNull()
+  })
+})
+
+describe('loading and saving', () => {
+  it('ends the session when the node no longer knows the speaker', async () => {
+    fail('GET /api/chat/history', 401, 'authentication required')
+    const chat = await signedIn()
+    expect(useSessionStore().status).toBe('anonymous')
+    expect(chat.error).toMatchObject({ kind: 'auth', status: 401 })
+    expect([chat.loaded, chat.loading]).toEqual([false, false])
+  })
+
+  it('reads a conversation the node sends without messages, revision or speaker as an empty one of this speaker', async () => {
+    server.use(...rhizome({ 'GET /api/chat/history': () => HttpResponse.json({}) }))
+    const chat = await signedIn()
+    expect([chat.messages, chat.revision, chat.loaded]).toEqual([[], 0, true])
+    const puts = requestsTo('PUT', '/api/chat/history')
+    expect(await chat.clear()).toBe(true)
+    expect(puts[0]).toMatchObject({ speaker_id: 'spk-alice', revision: 0, messages: [] })
+  })
+
+  it('saves as the signed-in speaker at revision 0 before the conversation is loaded', async () => {
+    rhizome.signIn('alice')
+    await useSessionStore().init()
+    const chat = useChatStore()
+    const puts = requestsTo('PUT', '/api/chat/history')
+    expect(await chat.clear()).toBe(true)
+    expect(puts).toEqual([{ speaker_id: 'spk-alice', revision: 0, messages: [] }])
+  })
+
+  it('drops a conversation, or its failure, that arrives after a reset', async () => {
+    rhizome.state.chats['spk-alice'] = { revision: 2, messages: [{ role: 'user', content: 'Old' }] }
+    const chat = await signedIn()
+    chat.reset()
+    const gate = held('GET /api/chat/history', () => HttpResponse.json({ revision: 2, messages: [{ role: 'user', content: 'Old' }] }))
+    const loading = chat.load()
+    await arrived(gate)
+    chat.reset()
+    gate.release()
+    await loading
+    expect([chat.messages, chat.loaded, chat.revision]).toEqual([[], false, null])
+
+    const failing = held('GET /api/chat/history', () => HttpResponse.json({ error: 'boom' }, { status: 500 }))
+    const again = chat.load()
+    await arrived(failing)
+    chat.reset()
+    failing.release()
+    await again
+    expect(chat.error).toBeNull()
+  })
+
+  it('keeps the message out and reports why when the node refuses to save it', async () => {
+    const chat = await signedIn()
+    fail('PUT /api/chat/history', 500, 'disk full')
+    expect(await chat.send('Hello')).toBe(false)
+    expect(chat.error).toMatchObject({ kind: 'server', status: 500, message: 'disk full' })
+    expect([chat.messages, chat.running]).toEqual([[], false])
+  })
+
+  it('drops a save, or its failure, that settles after a reset', async () => {
+    const chat = await signedIn()
+    const gate = held('PUT /api/chat/history', () => HttpResponse.json({ speaker_id: 'spk-alice', revision: 1 }))
+    const sent = chat.send('Hello')
+    await arrived(gate)
+    chat.reset()
+    gate.release()
+    expect(await sent).toBe(false)
+    expect([chat.messages, chat.revision]).toEqual([[], null])
+
+    await chat.load()
+    const failing = held('PUT /api/chat/history', () => HttpResponse.json({ error: 'boom' }, { status: 500 }))
+    const again = chat.send('Hello')
+    await arrived(failing)
+    chat.reset()
+    failing.release()
+    expect(await again).toBe(false)
+    expect(chat.error).toBeNull()
+  })
+})
+
+describe('what the node can do', () => {
+  it('asks again after the node failed to say', async () => {
+    fail('GET /api/chat/runs', 500, 'boom')
+    const chat = await signedIn()
+    await vi.waitFor(() => expect(chat.confirmsStakes).toBe(false))
+    expect(chat.thinks).toBe(false)
+    server.resetHandlers()
+    rhizome.state.features = ['stake_confirmation', 'thinking']
+    await chat.loadProposals()
+    expect([chat.confirmsStakes, chat.thinks]).toEqual([true, true])
+  })
+
+  it('forgets an answer about the node, or its proposals, that arrives after a reset', async () => {
+    rhizome.state.features = ['stake_confirmation']
+    rhizome.state.proposals.push(proposal('p1'))
+    const chat = await signedIn()
+    await vi.waitFor(() => expect(chat.proposals).toHaveLength(1))
+    chat.reset()
+    const runs = held('GET /api/chat/runs', () => HttpResponse.json({ runs: [], features: ['stake_confirmation'] }))
+    const reading = chat.loadProposals()
+    await arrived(runs)
+    chat.reset()
+    runs.release()
+    await reading
+    expect([chat.confirmsStakes, chat.thinks]).toEqual([null, null])
+
+    server.resetHandlers()
+    const listed = held('GET /api/chat/proposals', () => HttpResponse.json({ proposals: [proposal('p1')] }))
+    const again = chat.loadProposals()
+    await arrived(listed)
+    chat.reset()
+    listed.release()
+    await again
+    expect(chat.proposals).toEqual([])
+  })
+
+  it('reads a proposal list the node sends without proposals as none', async () => {
+    rhizome.state.features = ['stake_confirmation']
+    server.use(...rhizome({ 'GET /api/chat/proposals': () => HttpResponse.json({}) }))
+    const chat = await signedIn()
+    await vi.waitFor(() => expect(chat.confirmsStakes).toBe(true))
+    await chat.loadProposals()
+    expect(chat.proposals).toEqual([])
+  })
+
+  it('ends the session when reading proposals finds the speaker signed out, and lets other failures pass', async () => {
+    rhizome.state.features = ['stake_confirmation']
+    fail('GET /api/chat/proposals', 500, 'boom')
+    const chat = await signedIn()
+    await chat.loadProposals()
+    expect(useSessionStore().status).toBe('authenticated')
+    expect(chat.error).toBeNull()
+
+    fail('GET /api/chat/proposals', 401, 'authentication required')
+    const signedOut = held('GET /api/chat/proposals', () => HttpResponse.json({ error: 'authentication required' }, { status: 401 }))
+    const late = chat.loadProposals()
+    await arrived(signedOut)
+    chat.reset()
+    signedOut.release()
+    await late
+    expect(useSessionStore().status).toBe('authenticated')
+
+    fail('GET /api/chat/proposals', 401, 'authentication required')
+    await chat.loadProposals()
+    expect(useSessionStore().status).toBe('anonymous')
+  })
+})
+
+describe('following a run', () => {
+  it('lists tool steps however the node words them, and ignores frames it cannot read', async () => {
+    rhizome.state.chatAnswer = null
+    const sockets = fakeSockets()
+    const chat = await signedIn()
+    const sent = chat.send('Look')
+    await vi.waitFor(() => expect(sockets).toHaveLength(1))
+    const [ws] = sockets
+    ws.emit({ type: 'tool_call', tool: 'search' })
+    ws.emit({ type: 'tool_result', tool: 'other', result: 'not this one' })
+    ws.emit({ type: 'tool_result', tool: 'search' })
+    ws.emit({ type: 'tool_result', tool: 'search', result: 'a second result' })
+    ws.emit({ type: 'heartbeat' })
+    ws.onmessage({ data: 'not json' })
+    ws.emit({ type: 'content_delta' })
+    ws.emit({ type: 'reasoning_delta' })
+    expect(chat.steps).toEqual([{ tool: 'search', description: '', result: '' }])
+    expect([chat.streaming, chat.thinking]).toEqual(['', ''])
+    // A result without a response is an empty answer, and what follows it is ignored.
+    ws.emit({ type: 'completed', result: {} })
+    ws.emit({ type: 'completed', result: { response: 'Too late' } })
+    ws.onclose()
+    await sent
+    expect(chat.messages.at(-1)).toEqual({ role: 'assistant', content: '' })
+    expect(rhizome.state.chats['spk-alice'].messages).toHaveLength(2)
+  })
+
+  it('opens a secure socket on a secure page', async () => {
+    rhizome.state.chatAnswer = null
+    const sockets = fakeSockets()
+    const chat = await signedIn()
+    window.happyDOM.setURL('https://node.test/')
+    const sent = chat.send('Hi')
+    await vi.waitFor(() => expect(sockets).toHaveLength(1))
+    expect(sockets[0].url).toMatch(/^wss:\/\/node\.test\/ws\/chat\/run1/)
+    sockets[0].emit({ type: 'completed', result: { response: 'Hello' } })
+    await sent
+    expect(chat.messages.at(-1)).toEqual({ role: 'assistant', content: 'Hello' })
+  })
+
+  it('reports a run that fails over the socket, in the node\'s words where it gives them', async () => {
+    rhizome.state.chatAnswer = null
+    const sockets = fakeSockets()
+    const chat = await signedIn()
+    const sent = chat.send('Fail me')
+    await vi.waitFor(() => expect(sockets).toHaveLength(1))
+    sockets[0].emit({ type: 'failed', error: 'quota reached' })
+    await sent
+    expect(chat.error).toMatchObject({ kind: 'server', message: 'quota reached' })
+    expect(sockets[0].closed).toBe(true)
+    const retried = chat.retry()
+    await vi.waitFor(() => expect(sockets).toHaveLength(2))
+    sockets[1].emit({ type: 'failed' })
+    await retried
+    expect(chat.error).toMatchObject({ kind: 'server', message: 'The run failed' })
+    expect(chat.messages).toEqual([{ role: 'user', content: 'Fail me' }])
+  })
+
+  it('leaves the message unanswered when the run is cancelled, over the socket or polled', async () => {
+    rhizome.state.chatAnswer = null
+    const sockets = fakeSockets()
+    const chat = await signedIn()
+    const sent = chat.send('Cancel me')
+    await vi.waitFor(() => expect(sockets).toHaveLength(1))
+    sockets[0].emit({ type: 'cancelled' })
+    await sent
+    expect([chat.messages, chat.error, chat.running]).toEqual([[{ role: 'user', content: 'Cancel me' }], null, false])
+
+    vi.stubGlobal('WebSocket', undefined)
+    server.use(...rhizome({ 'GET /api/chat/status/:id': ({ params }) => HttpResponse.json({ run_id: params.id, status: 'cancelled' }) }))
+    await chat.retry()
+    expect([chat.messages, chat.error, chat.running]).toEqual([[{ role: 'user', content: 'Cancel me' }], null, false])
+  })
+
+  it('stops polling a run whose status arrives after a reset', async () => {
+    rhizome.state.chatAnswer = null
+    const chat = await signedIn()
+    const polls = pathsTo('GET', '/api/chat/status/')
+    const status = held('GET /api/chat/status/:id', ({ params }) => HttpResponse.json({ run_id: params.id, status: 'in_progress' }))
+    const sent = chat.send('Hi')
+    await arrived(status)
+    chat.reset()
+    status.release()
+    await sent
+    expect(polls).toHaveLength(1)
+    expect(chat.running).toBe(false)
+  })
+
+  it('drops what a stopped run\'s socket still sends', async () => {
+    rhizome.state.chatAnswer = null
+    const sockets = fakeSockets()
+    const chat = await signedIn()
+    const sent = chat.send('Oops')
+    await vi.waitFor(() => expect(sockets).toHaveLength(1))
+    expect(await chat.stop()).toBe('Oops')
+    sockets[0].emit({ type: 'content_delta', delta: 'late' })
+    await sent
+    expect(sockets[0].closed).toBe(true)
+    expect([chat.streaming, chat.messages]).toEqual(['', []])
+  })
+
+  it('does not poll on for a stopped run whose socket then drops', async () => {
+    rhizome.state.chatAnswer = null
+    const sockets = fakeSockets()
+    const chat = await signedIn()
+    const polls = pathsTo('GET', '/api/chat/status/')
+    const sent = chat.send('Oops')
+    await vi.waitFor(() => expect(sockets).toHaveLength(1))
+    await chat.stop()
+    sockets[0].onerror()
+    sockets[0].onclose()
+    await sent
+    expect(polls).toHaveLength(1)
+    expect(chat.messages).toEqual([])
+  })
+})
+
+describe('starting a run', () => {
+  it('asks the node whether it thinks before a first run that follows no load', async () => {
+    rhizome.state.features = ['thinking']
+    rhizome.signIn('alice')
+    await useSessionStore().init()
+    const chat = useChatStore()
+    useSettingsStore().thinkFirst = true
+    expect(await chat.send('Hi')).toBe(true)
+    expect(chat.thinks).toBe(true)
+    expect(rhizome.state.runKwargs.at(-1)).toMatchObject({ enable_thinking: true })
+    expect(chat.messages.at(-1)).toEqual({ role: 'assistant', content: 'You said: Hi' })
+  })
+
+  it('starts no run when reset while asking the node what it can do', async () => {
+    rhizome.signIn('alice')
+    await useSessionStore().init()
+    const chat = useChatStore()
+    const runs = held('GET /api/chat/runs', () => HttpResponse.json({ runs: [] }))
+    const sent = chat.send('Hi')
+    await arrived(runs)
+    chat.reset()
+    runs.release()
+    expect(await sent).toBe(true)
+    expect(rhizome.state.chatRuns).toEqual({})
+    expect(chat.running).toBe(false)
+  })
+
+  it('cancels a run that starts after a reset', async () => {
+    rhizome.state.features = ['run_cancel']
+    const chat = await signedIn()
+    await vi.waitFor(() => expect(chat.thinks).toBe(false))
+    rhizome.state.chatRuns['run-held'] = { speaker_id: 'spk-alice', prompt: 'Hi', history: [], status: 'in_progress' }
+    const started = held('POST /api/chat/run', () => HttpResponse.json({ run_id: 'run-held', status: 'started' }))
+    const sent = chat.send('Hi')
+    await arrived(started)
+    chat.reset()
+    started.release()
+    await sent
+    await vi.waitFor(() => expect(rhizome.state.chatRuns['run-held'].status).toBe('cancelled'))
+  })
+
+  it('saves no answer when reset while asking whether the node keeps runs', async () => {
+    let asked = 0
+    const runs = {}
+    server.use(...rhizome({
+      'GET /api/chat/runs': () => {
+        if (++asked === 1) return HttpResponse.json({ error: 'boom' }, { status: 500 })
+        return new Promise((resolve) => { runs.release = () => resolve(HttpResponse.json({ runs: [], features: ['proposal_set_aside'] })) })
+      }
+    }))
+    const chat = await signedIn()
+    await vi.waitFor(() => expect(chat.thinks).toBe(false))
+    const sent = chat.send('Hi')
+    await arrived(runs)
+    chat.reset()
+    runs.release()
+    await sent
+    expect(rhizome.state.chats['spk-alice'].messages).toEqual([{ role: 'user', content: 'Hi' }])
+  })
+
+  it('reports a failure that does not come from the node as a server error', async () => {
+    const chat = await signedIn()
+    vi.spyOn(useRhizome(), 'chatRun').mockRejectedValue('socket hang up')
+    await chat.send('Hi')
+    expect(chat.error).toEqual({ kind: 'server', status: 0, message: 'socket hang up' })
+  })
+
+  it('drops a run that fails after a reset', async () => {
+    const chat = await signedIn()
+    const started = held('POST /api/chat/run', () => HttpResponse.json({ error: 'boom' }, { status: 500 }))
+    const sent = chat.send('Hi')
+    await arrived(started)
+    chat.reset()
+    started.release()
+    await sent
+    expect(chat.error).toBeNull()
+  })
+})
+
+describe('attaching thoughts', () => {
+  it('attaches each thought once, a peer\'s by its stake, and detaches only the one named', () => {
+    const chat = useChatStore()
+    chat.attach({ id: 5, peer_id: 'peer-1', stake_id: 'fourthought:stake:peer.test:5', type: 'statement', thought: 'A.' })
+    chat.attach({ id: 5, peer_id: 'peer-1', stake_id: 'fourthought:stake:peer.test:5', type: 'statement', thought: 'A.' })
+    chat.attach({ id: 6, peer_id: 'peer-1' })
+    chat.attach({ id: 6 })
+    chat.attach({ id: '6' })
+    expect(chat.attached).toEqual([
+      { id: 'fourthought:stake:peer.test:5', peer_id: 'peer-1', type: 'statement', thought: 'A.' },
+      { id: '6', peer_id: 'peer-1', type: null, thought: '' },
+      { id: '6', peer_id: null, type: null, thought: '' }
+    ])
+    chat.detach(6)
+    expect(chat.attached.map((r) => [r.id, r.peer_id])).toEqual([['fourthought:stake:peer.test:5', 'peer-1'], ['6', 'peer-1']])
+  })
+})
+
+describe('discussing a thread', () => {
+  it('waits for a running answer, and loads the conversation first', async () => {
+    rhizome.state.chatAnswer = null
+    const chat = await signedIn()
+    chat.send('Busy')
+    await vi.waitFor(() => expect(Object.keys(rhizome.state.chatRuns)).toHaveLength(1))
+    expect(await chat.discuss(1)).toBe(false)
+    chat.reset()
+    rhizome.state.chatAnswer = (prompt) => `You said: ${prompt}`
+    expect(await chat.discuss(1)).toBe(true)
+    expect(chat.loaded).toBe(true)
+    await vi.waitFor(() => expect(chat.running).toBe(false))
+    expect(chat.messages.map((m) => m.role)).toEqual(['user', 'user', 'assistant'])
+  })
+
+  it('gives up when the conversation cannot be loaded', async () => {
+    rhizome.signIn('alice')
+    await useSessionStore().init()
+    const chat = useChatStore()
+    fail('GET /api/chat/history', 500, 'boom')
+    const prepared = requestsTo('POST', '/api/chat/thread-context')
+    expect(await chat.discuss(1)).toBe(false)
+    expect(chat.error).toMatchObject({ message: 'boom' })
+    expect(prepared).toEqual([])
+  })
+
+  it('prepares the thread at revision 0 when the node did not say which revision it saved', async () => {
+    const chat = await signedIn()
+    server.use(...rhizome({ 'PUT /api/chat/history': () => HttpResponse.json({ speaker_id: 'spk-alice' }) }))
+    await chat.clear()
+    expect(chat.revision).toBeUndefined()
+    server.resetHandlers()
+    const prepared = requestsTo('POST', '/api/chat/thread-context')
+    expect(await chat.discuss(1)).toBe(true)
+    expect(prepared[0]).toMatchObject({ revision: 0 })
+    await vi.waitFor(() => expect(chat.running).toBe(false))
+  })
+
+  it('drops a prepared thread, or its refusal, that arrives after a reset', async () => {
+    const chat = await signedIn()
+    const puts = requestsTo('PUT', '/api/chat/history')
+    const refused = held('POST /api/chat/thread-context', () => HttpResponse.json({ error: 'boom' }, { status: 500 }))
+    const first = chat.discuss(1)
+    await arrived(refused)
+    chat.reset()
+    refused.release()
+    expect(await first).toBe(false)
+    expect(chat.error).toBeNull()
+
+    await chat.load()
+    const prepared = held('POST /api/chat/thread-context', () => HttpResponse.json({ prompt: 'Integrate [this thread](/fourthought?thought=1).', preparation_token: 'tok' }))
+    const second = chat.discuss(1)
+    await arrived(prepared)
+    chat.reset()
+    prepared.release()
+    expect(await second).toBe(false)
+    expect(puts).toEqual([])
+  })
+
+  it('starts no run when the prepared prompt cannot be saved', async () => {
+    const chat = await signedIn()
+    fail('PUT /api/chat/history', 500, 'disk full')
+    expect(await chat.discuss(1)).toBe(false)
+    expect(chat.running).toBe(false)
+    expect(chat.error).toMatchObject({ message: 'disk full' })
+    expect(rhizome.state.chatRuns).toEqual({})
+  })
+})
+
+describe('deciding on proposals', () => {
+  async function waiting (...list) {
+    rhizome.state.features = ['stake_confirmation']
+    rhizome.state.proposals.push(...list)
+    const chat = await signedIn()
+    await vi.waitFor(() => expect(chat.proposals).toHaveLength(list.length))
+    return chat
+  }
+
+  it('reads again the proposals that refer to one staked', async () => {
+    const chat = await waiting(proposal('p1'), proposal('p3', { references: undefined }), proposal('p2', { references: ['proposal:p1'] }))
+    const entry = await chat.stakeProposal('p1')
+    await vi.waitFor(() => expect(chat.proposals.find((p) => p.id === 'p2').references).toEqual([entry.id]))
+  })
+
+  it('decides on a proposal once at a time', async () => {
+    const chat = await waiting(proposal('p1'))
+    const stakes = pathsTo('POST', '/api/chat/proposals/')
+    const first = chat.stakeProposal('p1')
+    expect(await chat.stakeProposal('p1')).toBeNull()
+    expect((await first).thought).toBe('p1.')
+    expect(stakes).toHaveLength(1)
+  })
+
+  it('drops a decision, or its refusal, that settles after a reset', async () => {
+    const chat = await waiting(proposal('p1'))
+    const gate = held('POST /api/chat/proposals/:id', () => HttpResponse.json({ proposal: {}, entry: { id: 9 } }))
+    const staked = chat.stakeProposal('p1')
+    await arrived(gate)
+    chat.reset()
+    gate.release()
+    expect(await staked).toBeNull()
+    expect(chat.deciding).toEqual({})
+
+    rhizome.state.features = ['stake_confirmation']
+    await chat.load()
+    await vi.waitFor(() => expect(chat.proposals).toHaveLength(1))
+    const refusing = held('POST /api/chat/proposals/:id', () => HttpResponse.json({ error: 'boom' }, { status: 500 }))
+    const discarded = chat.discardProposal('p1')
+    await arrived(refusing)
+    chat.reset()
+    refusing.release()
+    expect(await discarded).toBe(false)
+    expect(chat.proposalErrors).toEqual({})
+  })
+
+  it('ends the session when deciding finds the speaker signed out', async () => {
+    const chat = await waiting(proposal('p1'))
+    fail('POST /api/chat/proposals/:id', 401, 'authentication required')
+    expect(await chat.discardProposal('p1')).toBe(false)
+    expect(useSessionStore().status).toBe('anonymous')
+    expect(chat.proposalErrors).toEqual({ p1: 'authentication required' })
+  })
+
+  it('says it could not save when the failure has no words', async () => {
+    const chat = await waiting(proposal('p1'))
+    vi.spyOn(useRhizome(), 'stakeProposal').mockRejectedValue({ status: 500 })
+    expect(await chat.stakeProposal('p1')).toBeNull()
+    expect(chat.proposalErrors).toEqual({ p1: 'Could not save' })
+    expect(chat.proposals.map((p) => p.id)).toEqual(['p1'])
+  })
+
+  it('ignores a revision that names no proposal', async () => {
+    rhizome.state.chatAnswer = null
+    const chat = await waiting(proposal('p1'))
+    const sockets = fakeSockets()
+    const sent = chat.send('Revise')
+    await vi.waitFor(() => expect(sockets).toHaveLength(1))
+    sockets[0].emit({ type: 'proposal_revised' })
+    sockets[0].emit({ type: 'proposal_revised', proposal: { id: 'other', thought: 'Elsewhere.' } })
+    expect(chat.proposals.map((p) => p.thought)).toEqual(['p1.'])
+    sockets[0].emit({ type: 'completed', result: { response: 'Done.' } })
+    await sent
+  })
+
+  it('stakes every waiting proposal, a reply after its parent, without a staker of its own', async () => {
+    const chat = await waiting(proposal('p2', { reply_to: 'proposal:p1' }), proposal('p1'))
+    const all = chat.stakeAll()
+    // Staking already: a second call waits for nothing.
+    await chat.stakeAll()
+    await all
+    const [first, second] = rhizome.state.entries.slice(-2)
+    expect([first.thought, second.thought]).toEqual(['p1.', 'p2.'])
+    expect(second.reply_to).toBe(first.id)
+    expect(chat.proposals).toEqual([])
+    expect(chat.stakingAll).toBe(false)
+  })
+
+  it('keeps the staker registered last when an earlier one is removed', async () => {
+    const chat = await waiting(proposal('p1'))
+    const first = vi.fn(async () => null)
+    const second = vi.fn(async () => null)
+    const removeFirst = chat.registerStaker('p1', first)
+    const removeSecond = chat.registerStaker('p1', second)
+    removeFirst()
+    await chat.stakeAll()
+    expect(first).not.toHaveBeenCalled()
+    expect(second).toHaveBeenCalledTimes(1)
+    // With none left, the proposal stakes as the node has it.
+    removeSecond()
+    await chat.stakeAll()
+    expect(chat.proposals).toEqual([])
+    expect(rhizome.state.entries.at(-1).thought).toBe('p1.')
+  })
+
+  it('stops staking every proposal after a reset', async () => {
+    const chat = await waiting(proposal('p1'), proposal('p2'))
+    const gate = held('POST /api/chat/proposals/:id', () => HttpResponse.json({ proposal: {}, entry: { id: 9 } }))
+    const stakes = pathsTo('POST', '/api/chat/proposals/')
+    const all = chat.stakeAll()
+    await arrived(gate)
+    chat.reset()
+    gate.release()
+    await all
+    expect(stakes).toEqual(['/api/chat/proposals/p1'])
+    expect(chat.stakingAll).toBe(false)
+  })
+})
+
+describe('answers kept and set aside', () => {
+  const said = (text) => [{ role: 'user', content: text }, { role: 'assistant', content: `You said: ${text}` }]
+
+  async function talked (messages, features = []) {
+    rhizome.state.features = features
+    rhizome.state.chats['spk-alice'] = { revision: 1, messages }
+    const chat = await signedIn()
+    await vi.waitFor(() => expect(chat.thinks).not.toBeNull())
+    return chat
+  }
+
+  it('keeps the conversation when answering again cannot save', async () => {
+    const chat = await talked(said('One'))
+    fail('PUT /api/chat/history', 500, 'disk full')
+    expect(await chat.regenerate(1, null)).toBe(false)
+    expect(chat.messages).toEqual(said('One'))
+    expect(rhizome.state.chatRuns).toEqual({})
+  })
+
+  it('sets nothing aside on a node that cannot', async () => {
+    const chat = await talked([{ role: 'user', content: 'One' }, { role: 'assistant', content: 'First.', run_id: 'r-old' }])
+    const asides = requestsTo('POST', '/api/chat/proposal-runs')
+    expect(await chat.remove(0)).toBe(true)
+    expect(chat.messages).toEqual([])
+    expect(asides).toEqual([])
+  })
+
+  it('keeps the proposals shown when the node answers without them', async () => {
+    const chat = await talked([{ role: 'user', content: 'One' }, { role: 'assistant', content: 'First.', run_id: 'r-old' }], ['proposal_set_aside'])
+    chat.proposals = [proposal('kept')]
+    server.use(...rhizome({ 'POST /api/chat/proposal-runs': () => HttpResponse.json({}) }))
+    expect(await chat.remove(1)).toBe(true)
+    expect(chat.proposals.map((p) => p.id)).toEqual(['kept'])
+  })
+
+  it('deletes even when the proposals cannot be set aside, ending the session if the node signed out', async () => {
+    const chat = await talked([...said('One'), { role: 'user', content: 'Two' }, { role: 'assistant', content: 'Second.', run_id: 'r-2' }], ['proposal_set_aside'])
+    fail('POST /api/chat/proposal-runs', 500, 'boom')
+    expect(await chat.remove(2)).toBe(true)
+    expect(useSessionStore().status).toBe('authenticated')
+    await chat.undoRemove()
+    fail('POST /api/chat/proposal-runs', 401, 'authentication required')
+    expect(await chat.remove(2)).toBe(true)
+    expect(chat.messages).toEqual(said('One'))
+    expect(useSessionStore().status).toBe('anonymous')
+  })
+
+  it('does not answer again once another message is on its way', async () => {
+    rhizome.state.chatAnswer = null
+    const chat = await talked(said('One'))
+    const again = chat.regenerate(1)
+    const sent = chat.send('Other')
+    expect(await again).toBe(false)
+    await vi.waitFor(() => expect(Object.keys(rhizome.state.chatRuns)).toHaveLength(1))
+    expect(Object.values(rhizome.state.chatRuns)[0].prompt).toBe('Other')
+    chat.reset()
+    await sent
+  })
+
+  it('does not answer again when a message is sent while its proposals are set aside', async () => {
+    rhizome.state.chatAnswer = null
+    const chat = await talked([{ role: 'user', content: 'One' }, { role: 'assistant', content: 'First.', run_id: 'r-old' }], ['proposal_set_aside'])
+    const asides = held('POST /api/chat/proposal-runs', () => HttpResponse.json({ proposals: [] }))
+    const again = chat.regenerate(1)
+    await arrived(asides)
+    const sent = chat.send('Other')
+    asides.release()
+    expect(await again).toBe(false)
+    await vi.waitFor(() => expect(Object.keys(rhizome.state.chatRuns)).toHaveLength(1))
+    expect(Object.values(rhizome.state.chatRuns)[0].prompt).toBe('Other')
+    chat.reset()
+    await sent
+  })
+
+  it('shows only a version that exists, while nothing runs, and keeps the one shown when saving fails', async () => {
+    const versions = [{ content: 'A' }, { content: 'B' }]
+    rhizome.state.chatAnswer = null
+    const chat = await talked([{ role: 'user', content: 'One' }, { role: 'assistant', content: 'B', versions }], ['answer_versions'])
+    expect(await chat.showVersion(1, 5)).toBe(false)
+    fail('PUT /api/chat/history', 500, 'disk full')
+    expect(await chat.showVersion(1, 0)).toBe(false)
+    expect(chat.messages[1].content).toBe('B')
+    server.resetHandlers()
+    chat.send('Two')
+    await vi.waitFor(() => expect(chat.running).toBe(true))
+    expect(await chat.showVersion(1, 0)).toBe(false)
+    chat.reset()
+  })
+
+  it('deletes the version shown, showing its neighbour with its thinking', async () => {
+    const versions = [{ content: 'A', thinking: 'Thought A.' }, { content: 'B' }]
+    const chat = await talked([{ role: 'user', content: 'One' }, { role: 'assistant', content: 'B', versions }], ['answer_versions', 'thinking'])
+    expect(await chat.remove(1)).toBe(true)
+    expect(chat.messages[1]).toEqual({ role: 'assistant', content: 'A', versions: [versions[0]], thinking: 'Thought A.' })
+    expect(await chat.undoRemove()).toBe(true)
+    expect(chat.messages[1]).toEqual({ role: 'assistant', content: 'B', versions })
+  })
+
+  it('keeps everything when a deletion, or its undoing, cannot be saved', async () => {
+    const versions = [{ content: 'A' }, { content: 'B' }]
+    const chat = await talked([{ role: 'user', content: 'One' }, { role: 'assistant', content: 'B', versions }, ...said('Two')], ['answer_versions'])
+    const before = chat.messages
+    expect(await chat.remove(9)).toBe(false)
+    fail('PUT /api/chat/history', 500, 'disk full')
+    expect(await chat.remove(1)).toBe(false)
+    expect(await chat.remove(2)).toBe(false)
+    expect(chat.messages).toEqual(before)
+    expect(chat.removed).toBeNull()
+    server.resetHandlers()
+    expect(await chat.remove(2)).toBe(true)
+    fail('PUT /api/chat/history', 500, 'disk full')
+    expect(await chat.undoRemove()).toBe(false)
+    expect(chat.messages).toHaveLength(2)
+    expect(chat.removed).toBeNull()
+  })
+
+  it('edits only with text', async () => {
+    const chat = await talked(said('One'))
+    expect(await chat.edit(0, undefined)).toBe(false)
+    expect(chat.messages).toEqual(said('One'))
+  })
+})
+
+describe('while a message is on its way', () => {
+  it('neither retries, deletes, clears nor stops more than once', async () => {
+    rhizome.state.chatAnswer = null
+    rhizome.state.chats['spk-alice'] = { revision: 1, messages: [{ role: 'user', content: 'One' }, { role: 'assistant', content: 'Answer' }] }
+    const chat = await signedIn()
+    expect(await chat.stop()).toBeNull()
+    await chat.retry()
+    expect(rhizome.state.chatRuns).toEqual({})
+    chat.send('Two')
+    await vi.waitFor(() => expect(Object.keys(rhizome.state.chatRuns)).toHaveLength(1))
+    await chat.retry()
+    expect(await chat.remove(0)).toBe(false)
+    expect(await chat.clear()).toBe(false)
+    expect(Object.keys(rhizome.state.chatRuns)).toHaveLength(1)
+    chat.reset()
+  })
+
+  it('takes nothing back when stopped before the message was saved', async () => {
+    const chat = await signedIn()
+    const gate = held('PUT /api/chat/history', () => HttpResponse.json({ speaker_id: 'spk-alice', revision: 1 }))
+    const sent = chat.send('Oops')
+    await arrived(gate)
+    expect(await chat.stop()).toBeNull()
+    gate.release()
+    expect(await sent).toBe(false)
+    expect(rhizome.state.chatRuns).toEqual({})
+  })
+
+  it('takes nothing back when the message cannot be taken off the node', async () => {
+    rhizome.state.chatAnswer = null
+    const chat = await signedIn()
+    chat.send('Oops')
+    await vi.waitFor(() => expect(Object.keys(rhizome.state.chatRuns)).toHaveLength(1))
+    fail('PUT /api/chat/history', 500, 'disk full')
+    expect(await chat.stop()).toBeNull()
+    expect(chat.messages).toEqual([{ role: 'user', content: 'Oops' }])
+    expect(chat.error).toMatchObject({ message: 'disk full' })
   })
 })

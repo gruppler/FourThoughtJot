@@ -41,4 +41,29 @@ describe('sidePanel', () => {
     const api = { windows: { getCurrent: async () => ({ id: 1 }) }, sidePanel: { setOptions: vi.fn(async () => { throw new Error('no') }), open: vi.fn() } }
     await expect(sidePanel(api).prepare('x')).resolves.toBeUndefined()
   })
+
+  it("keeps Chrome's panel closed when the popup's window is unknown", async () => {
+    const api = {
+      windows: { getCurrent: vi.fn(async () => { throw new Error('no window') }) },
+      sidePanel: { setOptions: vi.fn(async () => {}), open: vi.fn(async () => {}) }
+    }
+    const panel = sidePanel(api)
+    await panel.prepare('www/index.html')
+    await flush()
+    await expect(panel.open()).rejects.toThrow('window not known yet')
+
+    api.windows.getCurrent = vi.fn(async () => ({}))
+    await panel.prepare('www/index.html')
+    await flush()
+    await expect(panel.open()).rejects.toThrow('window not known yet')
+    expect(api.sidePanel.open).not.toHaveBeenCalled()
+  })
+
+  it("ignores a failure to set Firefox's sidebar page", async () => {
+    const api = {
+      runtime: { getURL: (path) => `moz-extension://id/${path}` },
+      sidebarAction: { setPanel: vi.fn(async () => { throw new Error('no') }), open: vi.fn() }
+    }
+    await expect(sidePanel(api).prepare('x')).resolves.toBeUndefined()
+  })
 })

@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { HttpResponse, http } from 'msw'
 import { rhizome } from '../msw/handlers.js'
-import { server } from '../msw/server.js'
+import { NODE, server } from '../msw/server.js'
 import { atNodeOrigin, resetApp } from '../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
+import { forgetManifests } from 'src/utils/node-id.js'
 import { SPEAKERS_TTL_MS, useMentionableStore } from 'src/stores/mentionable.js'
 
 beforeEach(async () => {
@@ -59,5 +61,57 @@ describe('useMentionableStore', () => {
     await store.load()
     expect(reads).toBe(2)
     server.events.removeAllListeners()
+  })
+  it('names a peer speaker by its serving node, and by node id where no node is named', async () => {
+    rhizome.state.accessibleSpeakers = {
+      speakers: [
+        { serving_node_id: 'peer-2', source_id: 'src-dan', username: 'Dan' },
+        { serving_node_id: 'peer-2', source_id: 'src-nameless' }
+      ]
+    }
+    const store = useMentionableStore()
+    await store.load()
+    expect(store.speakers).toEqual([
+      { key: 'peer-2\nsrc-dan', node_id: 'peer-2', speaker_id: 'src-dan', name: 'Dan', nodeName: 'peer-2', local: false }
+    ])
+  })
+
+  it('lists no one when the answer holds no speakers', async () => {
+    server.use(http.get(`${NODE}/api/fourthought/accessible-speakers`, () => HttpResponse.json({})))
+    const store = useMentionableStore()
+    await store.load()
+    expect(store.loaded).toBe(true)
+    expect(store.speakers).toEqual([])
+  })
+
+  it("marks no speaker as this node's when the node's id cannot be read", async () => {
+    forgetManifests()
+    server.use(http.get(`${NODE}/.well-known/rhizome`, () => HttpResponse.json({ error: 'boom' }, { status: 500 })))
+    const store = useMentionableStore()
+    await store.load()
+    expect(store.nodeId).toBe(null)
+    expect(store.speakers.find((s) => s.name === 'Bob')).toMatchObject({ local: false, nodeName: 'rhizome:home' })
+  })
+
+  it('keeps nothing from a read that ends after a reset, and reads again after it', async () => {
+    let reads = 0
+    server.events.on('request:start', ({ request }) => {
+      if (request.url.includes('accessible-speakers')) reads++
+    })
+    const store = useMentionableStore()
+    const reading = store.load()
+    store.reset()
+    await reading
+    expect(store.loaded).toBe(false)
+    expect(store.speakers).toEqual([])
+    await store.load()
+    expect(store.speakers.map((s) => s.name)).toEqual(['Bob', 'Abby', 'Carol'])
+    expect(reads).toBe(2)
+  })
+
+  it('matches every speaker when there is no query', async () => {
+    const store = useMentionableStore()
+    await store.load()
+    expect(store.matching(undefined).map((s) => s.name)).toEqual(['Bob', 'Abby', 'Carol'])
   })
 })

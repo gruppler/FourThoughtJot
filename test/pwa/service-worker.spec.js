@@ -151,3 +151,76 @@ describe('custom service worker', () => {
     expect(sw.skipWaiting).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('push notifications', () => {
+  const SCOPE = 'https://jot.test/'
+
+  beforeEach(() => {
+    sw.registration = { scope: SCOPE, showNotification: vi.fn(async () => {}) }
+    sw.location = { origin: 'https://jot.test' }
+    sw.clients.openWindow = vi.fn(async () => ({}))
+  })
+
+  const pushOf = (data) => extendable({ data })
+  const windowAt = (url, navigate = vi.fn(async () => ({}))) => ({ url, focus: vi.fn(async () => {}), navigate })
+
+  it("shows a node's notification in its own words, opening its thought", async () => {
+    const event = pushOf({ json: () => ({ id: 'n1', event: 'reply', sender: 'Carol', thought: 'Yes.', url: '/t/7' }) })
+    sw.listeners.push(event)
+    await Promise.all(event.waits)
+    expect(sw.registration.showNotification).toHaveBeenCalledWith('Carol replied to your thought', expect.objectContaining({
+      body: 'Yes.', tag: 'jot-n1', data: { url: 'https://jot.test/t/7' }
+    }))
+  })
+
+  it('shows nothing for a push without a notification the app knows', () => {
+    for (const event of [pushOf(undefined), pushOf({ json: () => null }), pushOf({ json: () => ({ event: 'other' }) })]) {
+      sw.listeners.push(event)
+      expect(event.waitUntil).not.toHaveBeenCalled()
+    }
+    expect(sw.registration.showNotification).not.toHaveBeenCalled()
+  })
+
+  it('shows nothing for a push whose data is not JSON', () => {
+    const event = pushOf({ json: () => { throw new SyntaxError('Unexpected token') } })
+    sw.listeners.push(event)
+    expect(event.waitUntil).not.toHaveBeenCalled()
+    expect(sw.registration.showNotification).not.toHaveBeenCalled()
+  })
+
+  const click = (data) => {
+    const event = extendable({ notification: { data, close: vi.fn() } })
+    sw.listeners.notificationclick(event)
+    return event
+  }
+
+  it('focuses an open Jot window on the thought when clicked', async () => {
+    const elsewhere = windowAt('https://other.test/')
+    const jot = windowAt('https://jot.test/settings')
+    sw.windows.splice(0, sw.windows.length, elsewhere, jot)
+    const event = click({ url: 'https://jot.test/t/7' })
+    expect(event.notification.close).toHaveBeenCalled()
+    await Promise.all(event.waits)
+    expect(sw.clients.matchAll).toHaveBeenCalledWith({ type: 'window', includeUncontrolled: true })
+    expect(jot.focus).toHaveBeenCalled()
+    expect(jot.navigate).toHaveBeenCalledWith('https://jot.test/t/7')
+    expect(elsewhere.focus).not.toHaveBeenCalled()
+    expect(sw.clients.openWindow).not.toHaveBeenCalled()
+  })
+
+  it('opens a window on the thought when the open one cannot be moved there', async () => {
+    const jot = windowAt('https://jot.test/', vi.fn(async () => { throw new TypeError('not controlled') }))
+    sw.windows.splice(0, sw.windows.length, jot)
+    const event = click({ url: 'https://jot.test/t/7' })
+    await Promise.all(event.waits)
+    expect(jot.focus).toHaveBeenCalled()
+    expect(sw.clients.openWindow).toHaveBeenCalledWith('https://jot.test/t/7')
+  })
+
+  it("opens a window, at the app's start for a notification without a link, when none is open", async () => {
+    sw.windows.splice(0, sw.windows.length, windowAt('https://other.test/'))
+    const event = click(undefined)
+    await Promise.all(event.waits)
+    expect(sw.clients.openWindow).toHaveBeenCalledWith(SCOPE)
+  })
+})

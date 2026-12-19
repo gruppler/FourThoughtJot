@@ -3,6 +3,7 @@ import { h } from 'vue'
 import { RouterView, createRouter, createWebHistory } from 'vue-router'
 import { mount, flushPromises } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
+import { QTooltip } from 'quasar'
 import { HttpResponse } from 'msw'
 import { server } from '../msw/server.js'
 import { rhizome } from '../msw/handlers.js'
@@ -16,6 +17,7 @@ import ThreadPage from 'src/pages/ThreadPage.vue'
 import { POLL_MS } from 'src/composables/feed-listener.js'
 import ThoughtCard from 'src/components/ThoughtCard.vue'
 import ThoughtComposer from 'src/components/ThoughtComposer.vue'
+import ExportButton from 'src/components/ExportButton.vue'
 import VotePanel from 'src/components/VotePanel.vue'
 import { useSettingsStore } from 'src/stores/settings.js'
 import { iconPath } from '../helpers/icon.js'
@@ -189,6 +191,69 @@ describe('ThreadPage', () => {
     await router.push('/t/3?vote=1')
     await flushPromises()
     expect(open).toHaveBeenCalledTimes(1)
+  })
+
+  it('holds no places for the replies of a thought from the feed that gives no count', async () => {
+    useFeedStore().byId['1'] = { ...rhizome.state.entries[0], reply_count: undefined }
+    let answer
+    const real = useRhizome().thread
+    vi.spyOn(useRhizome(), 'thread').mockImplementation((...args) => new Promise((resolve) => { answer = () => resolve(real(...args)) }))
+    const { wrapper } = await mountThread('/t/1', { settle: false })
+    await vi.waitFor(() => expect(answer).toBeDefined())
+    await flushPromises()
+    expect(cards(wrapper)).toHaveLength(1)
+    expect(find(wrapper, 'replies-pending').exists()).toBe(false)
+    answer()
+    await vi.waitFor(() => expect(cards(wrapper).length).toBeGreaterThan(1))
+  })
+
+  it('opens no vote for a thread the page has already moved on from', async () => {
+    let answer
+    const real = useRhizome().thread
+    vi.spyOn(useRhizome(), 'thread')
+      .mockImplementationOnce((...args) => new Promise((resolve) => { answer = () => resolve(real(...args)) }))
+      .mockImplementation((...args) => real(...args))
+    const { router, wrapper } = await mountThread('/t/1?vote=1', { settle: false })
+    await vi.waitFor(() => expect(answer).toBeDefined())
+    await router.push('/t/3')
+    await flushPromises()
+    answer()
+    await flushPromises()
+    expect(cards(wrapper).map((c) => c.props('entry').id)).toEqual([3])
+    expect(wrapper.findComponent(VotePanel).exists()).toBe(false)
+  })
+
+  it('scrolls the thought asked for into view when it opens below the fold', async () => {
+    const scrollBy = vi.fn()
+    vi.stubGlobal('scrollBy', scrollBy)
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function () {
+      const below = this.matches('[data-node-id]') ? 1500 : 0
+      return { top: below, bottom: below + 100, left: 0, right: 0, width: 0, height: below ? 100 : 0 }
+    })
+    rhizome.signIn('alice')
+    await useSessionStore().init()
+    const router = memoryRouter([{ path: '/t/:id', component: ThreadPage }])
+    await router.push('/t/2')
+    // In the document, where the page looks for the thought.
+    const wrapper = mount({ render: () => h(RouterView) }, { attachTo: document.body, global: { plugins: plugins(router) } })
+    try {
+      await vi.waitFor(() => expect(scrollBy).toHaveBeenCalledWith({ top: expect.any(Number), behavior: 'smooth' }))
+      expect(scrollBy.mock.calls[0][0].top).toBeGreaterThan(0)
+    } finally {
+      wrapper.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('names its CSV after the thought shown when the root is not known, and plainly when neither is', async () => {
+    const { wrapper } = await mountThread('/t/2')
+    const thread = useThreadStore()
+    thread.rootId = null
+    await flushPromises()
+    expect(wrapper.findComponent(ExportButton).props('name')).toBe('thread-2.csv')
+    thread.focusId = null
+    await flushPromises()
+    expect(wrapper.findComponent(ExportButton).props('name')).toBe('thread.csv')
   })
 
   it('asks for no thread when the route leaves the page inside a shared layout', async () => {
@@ -581,6 +646,78 @@ describe('ThreadPage discuss and feedback', () => {
       await flushPromises()
       expect(find(wrapper, 'feedback-banner').exists()).toBe(false)
     }
+  })
+
+  it('names what Discuss does in a tooltip', async () => {
+    const { wrapper } = await mountThread('/t/2')
+    find(wrapper, 'discuss').findComponent(QTooltip).vm.show()
+    await vi.waitFor(() => expect(document.body.querySelector('.q-tooltip')?.textContent)
+      .toBe('Refer Iris to this thread: Adds it to the thoughts your next message refers to'))
+    wrapper.unmount()
+  })
+
+  it("refers the chat to a peer's thought through its peer", async () => {
+    addRemoteThread()
+    const { router, wrapper } = await mountThread(`/t/${encodeURIComponent(REMOTE)}?peer=${PEER}`)
+    await find(wrapper, 'discuss').trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/chat'))
+    const { useChatStore } = await import('src/stores/chat.js')
+    expect(useChatStore().attached).toEqual([expect.objectContaining({ thought: 'Remote root.', peer_id: PEER })])
+  })
+
+  it("gives a thought known from the feed its thread's peer when referring the chat to it", async () => {
+    addRemoteThread()
+    const { router, wrapper } = await mountThread(`/t/${encodeURIComponent(REMOTE)}?peer=${PEER}`)
+    const thread = useThreadStore()
+    thread.remember({ id: 'fourthought:stake:peer.test:11', thought: 'Seen in the feed.' })
+    thread.focusId = 'fourthought:stake:peer.test:11'
+    await find(wrapper, 'discuss').trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/chat'))
+    const { useChatStore } = await import('src/stores/chat.js')
+    expect(useChatStore().attached).toEqual([expect.objectContaining({ thought: 'Seen in the feed.', peer_id: PEER })])
+  })
+
+  it('refers the chat to nothing while no thought of the thread is in focus', async () => {
+    const { router, wrapper } = await mountThread('/t/2')
+    const { useChatStore } = await import('src/stores/chat.js')
+    for (const focus of [null, 'not-in-this-thread']) {
+      useThreadStore().focusId = focus
+      await find(wrapper, 'discuss').trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.path).toBe('/t/2')
+      expect(useChatStore().attached).toEqual([])
+    }
+  })
+
+  it('says what was asked when the request has already been read', async () => {
+    rhizome.state.feedback['spk-alice'] = {
+      incoming: [{ id: 'n4', direction: 'in', status: 'read', event: 'request', action: 'vote', target: { node_id: 'rhizome:home', thought: '1' } }],
+      outgoing: []
+    }
+    const { wrapper } = await mountThread('/t/1?feedback=n4')
+    await vi.waitFor(() => expect(find(wrapper, 'feedback-banner').text()).toContain('Feedback requested: a vote.'))
+  })
+
+  it('follows a new feedback link on the same thread, ignoring the answer about the old one', async () => {
+    rhizome.state.feedback['spk-alice'] = {
+      incoming: [{ id: 'n2', direction: 'in', status: 'unread', event: 'reply', action: 'either', target: { node_id: 'rhizome:home', thought: '1' } }],
+      outgoing: []
+    }
+    let answer
+    const real = useRhizome().notification
+    vi.spyOn(useRhizome(), 'notification').mockImplementationOnce(() => new Promise((resolve) => {
+      answer = () => resolve({ id: 'n1', direction: 'in', status: 'unread', event: 'request', action: 'vote' })
+    })).mockImplementation((...args) => real(...args))
+    const { router, wrapper } = await mountThread('/t/1?feedback=n1')
+    const open = vi.spyOn(useThreadStore(), 'open')
+    await router.push('/t/1?feedback=n2')
+    await flushPromises()
+    expect(useRhizome().notification).toHaveBeenLastCalledWith('n2')
+    answer()
+    await flushPromises()
+    expect(find(wrapper, 'feedback-banner').exists()).toBe(false)
+    // The thread itself is not read again.
+    expect(open).not.toHaveBeenCalled()
   })
 })
 

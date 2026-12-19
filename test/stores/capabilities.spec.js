@@ -48,4 +48,28 @@ describe('useCapabilitiesStore', () => {
     await caps.load()
     expect(requests).toHaveLength(3)
   })
+  it('offers nothing extra when the answer lists no features', async () => {
+    server.use(http.get(`${NODE}/api/fourthought/capabilities`, () => HttpResponse.json({})))
+    const caps = useCapabilitiesStore()
+    expect([...await caps.load()]).toEqual([])
+    expect(caps.features).toEqual(new Set())
+  })
+
+  it('keeps nothing from a read that ends after reset', async () => {
+    rhizome.state.features = ['vote_voters']
+    const caps = useCapabilitiesStore()
+    const reading = caps.load()
+    caps.reset()
+    await reading
+    expect(caps.features).toBe(null)
+    expect(caps.has('vote_voters')).toBe(false)
+  })
+  it('shares one read between callers that ask at once', async () => {
+    rhizome.state.features = ['vote_voters']
+    const requests = asked()
+    const caps = useCapabilitiesStore()
+    const [a, b] = await Promise.all([caps.supports('vote_voters'), caps.supports('vote_voters')])
+    expect([a, b]).toEqual([true, true])
+    expect(requests).toHaveLength(1)
+  })
 })

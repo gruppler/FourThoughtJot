@@ -99,6 +99,37 @@ describe('VoteBreakdown', () => {
     expect(wrapper.find('[data-test="no-voters"]').exists()).toBe(true)
     expect(rows(wrapper).map((row) => row[0])).toEqual(['row-original', 'row-average', 'row-iris'])
   })
+
+  it('shows Iris once when both the listing and the summary have her vote', async () => {
+    const wrapper = await mountBreakdown({ summary: { ...SUMMARY, iris: { verity: 0.2, valence: 0 } } })
+    const iris = rows(wrapper).filter((row) => row[0] === 'row-iris')
+    expect(iris).toEqual([['row-iris', 'Iris · Iris', '30% −10', '-0.50 −0.30']])
+  })
+
+  it('shows Iris from the summary when the listing has only people', async () => {
+    const wrapper = await mountBreakdown({ voters: VOTERS.filter((v) => !v.iris), summary: { ...SUMMARY, iris: { verity: 0.2, valence: 0 } } })
+    expect(rows(wrapper).map((row) => row[0])).toEqual(['row-original', 'row-average', 'row-iris', 'row-mine', 'row-voter'])
+  })
+
+  it('takes the original from the thought without a summary, unnamed when it has no speaker name', async () => {
+    const wrapper = await mountBreakdown({ entry: { ...ENTRY, username: '' }, summary: null, voters: [] })
+    expect(rows(wrapper)).toEqual([['row-original', 'Original', '40%', '-0.20']])
+  })
+
+  it('says my vote is being sent', async () => {
+    const wrapper = await mountBreakdown({ voters: [], summary: { ...SUMMARY, mine: { verity: 0.5, valence: 0 }, pending: true } })
+    expect(rows(wrapper)).toContainEqual(['row-mine', 'You · Sending', '50% +10', '0.00 +0.20'])
+  })
+
+  it('gives no change from an original without scores, nor for a vote without them', async () => {
+    const voters = [{ speakerId: 'spk-bob', name: 'Bob', verity: null, valence: null, timestamp: null, iris: false }]
+    const wrapper = await mountBreakdown({ voters, summary: { ...SUMMARY, original: { verity: null, valence: null } } })
+    expect(rows(wrapper)).toEqual([
+      ['row-original', 'Original · Alice', '—', '—'],
+      ['row-average', 'Average · 2 votes', '70%', '+0.30'],
+      ['row-voter', 'Bob', '—', '—']
+    ])
+  })
 })
 
 describe('VoteBreakdown your vote colour', () => {

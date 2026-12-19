@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { isProxy } from 'vue'
-import { HttpResponse } from 'msw'
+import { HttpResponse, http } from 'msw'
 import { NODE, server } from '../msw/server.js'
 import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, resetApp } from '../helpers/app.js'
@@ -869,5 +869,142 @@ describe('new thoughts', () => {
     feed.filters = { ...feed.filters, source: { peer: 'peer-1' } }
     await feed.checkNew()
     expect(asked).toHaveLength(0)
+  })
+})
+
+describe('checking for new thoughts', () => {
+  it('shares one check between calls made while it is out', async () => {
+    const feed = await signedIn()
+    await feed.load()
+    const asked = requestsTo('/api/fourthought/list')
+    await Promise.all([feed.checkNew(), feed.checkNew()])
+    expect(asked).toHaveLength(1)
+  })
+
+  it('shows the first page at once when the list is empty, and nothing when the page is empty too', async () => {
+    const feed = await signedIn()
+    const list = vi.spyOn(useRhizome(), 'list').mockResolvedValueOnce({ entries: [], next_cursor: null })
+    await feed.checkNew()
+    expect(feed.ids).toEqual([])
+    expect(feed.waiting).toEqual([])
+    list.mockResolvedValueOnce({ entries: [{ id: 1 }, { id: 2 }], next_cursor: 'c2' })
+    await feed.checkNew()
+    expect(feed.ids).toEqual([1, 2])
+    expect(feed.nextCursor).toBe('c2')
+    expect(feed.waiting).toEqual([])
+  })
+
+  it('drops a check answered after a reset', async () => {
+    const feed = await signedIn()
+    await feed.load()
+    let answer
+    vi.spyOn(useRhizome(), 'list').mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+    const checking = feed.checkNew()
+    await vi.waitFor(() => expect(answer).toBeTypeOf('function'))
+    feed.reset()
+    answer({ entries: [{ id: 900 }], next_cursor: null })
+    await checking
+    expect(feed.ids).toEqual([])
+    expect(feed.waiting).toEqual([])
+  })
+
+  it('keeps the list as it is when the check fails', async () => {
+    const feed = await signedIn()
+    await feed.load()
+    const shown = [...feed.ids]
+    fail('GET /api/fourthought/list', 500, 'boom')
+    await expect(feed.checkNew()).resolves.toBeUndefined()
+    expect(feed.ids).toEqual(shown)
+    expect(feed.waiting).toEqual([])
+    expect(feed.error).toBeNull()
+  })
+})
+
+describe('collecting every match', () => {
+  it('collects nothing for a group with no members on a node that exports', async () => {
+    rhizome.state.features = ['export_scope']
+    rhizome.state.speakerGroups.alice = [{ id: 'group:p', name: 'Peers', speakers: ['speaker:peer-1:src-carol'] }]
+    const feed = await signedIn()
+    const exports = requestsTo('/api/fourthought/export.csv')
+    feed.filters.group = 'group:p'
+    expect(await feed.collect()).toEqual({ entries: [], complete: true })
+    expect(exports).toHaveLength(0)
+  })
+
+  it('collects each thought once when pages overlap', async () => {
+    const feed = await signedIn()
+    vi.spyOn(useRhizome(), 'list')
+      .mockResolvedValueOnce({ entries: [{ id: 1 }, { id: 2 }], next_cursor: 'c2' })
+      .mockResolvedValueOnce({ entries: [{ id: '2' }, { id: 3 }], next_cursor: null })
+    const { entries, complete } = await feed.collect()
+    expect(entries.map((e) => e.id)).toEqual([1, 2, 3])
+    expect(complete).toBe(true)
+  })
+
+  it('stops after the most pages it may read, and says the list is incomplete', async () => {
+    const feed = await signedIn()
+    const list = vi.spyOn(useRhizome(), 'list').mockResolvedValue({ entries: [{ id: 1 }], next_cursor: 'more' })
+    const { entries, complete } = await feed.collect({ maxPages: 2 })
+    expect(entries.map((e) => e.id)).toEqual([1])
+    expect(complete).toBe(false)
+    expect(list).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('the timeline range', () => {
+  const CONTEXT = `${NODE}/api/rhizome/v1/peers/:node_id/context`
+
+  it("reads a peer's range from its context", async () => {
+    server.use(http.get(CONTEXT, ({ params }) => HttpResponse.json({ range: params.node_id === 'peer-1' ? { min: '2026-01-01', max: '2026-02-01' } : null })))
+    const feed = await signedIn()
+    feed.filters = { ...feed.filters, source: { peer: 'peer-1' } }
+    await feed.loadRange()
+    expect(feed.range).toEqual({ min: '2026-01-01', max: '2026-02-01' })
+  })
+
+  it('has no range when the node gives only one end', async () => {
+    const feed = await signedIn()
+    server.use(http.get(`${NODE}/api/fourthought/range`, () => HttpResponse.json({ min: '2026-01-01' }), { once: true }))
+    await feed.loadRange()
+    expect(feed.range).toBeNull()
+  })
+
+  it('has no range when it cannot be read', async () => {
+    const feed = await signedIn()
+    await feed.loadRange()
+    expect(feed.range).not.toBeNull()
+    fail('GET /api/fourthought/range', 500, 'boom')
+    await feed.loadRange()
+    expect(feed.range).toBeNull()
+  })
+
+  it('keeps only the latest read, whichever answers first', async () => {
+    const feed = await signedIn()
+    const answers = []
+    server.use(http.get(`${NODE}/api/fourthought/range`, () => new Promise((resolve) => answers.push(resolve))))
+    const first = feed.loadRange()
+    const second = feed.loadRange()
+    await vi.waitFor(() => expect(answers).toHaveLength(2))
+    answers[1](HttpResponse.json({ min: '2026-03-01', max: '2026-03-31' }))
+    await second
+    answers[0](HttpResponse.json({ min: '2026-01-01', max: '2026-01-31' }))
+    await first
+    expect(feed.range).toEqual({ min: '2026-03-01', max: '2026-03-31' })
+    const third = feed.loadRange()
+    const fourth = feed.loadRange()
+    await vi.waitFor(() => expect(answers).toHaveLength(4))
+    answers[3](HttpResponse.json({ min: '2026-04-01', max: '2026-04-30' }))
+    await fourth
+    answers[2](HttpResponse.json({ error: 'boom' }, { status: 500 }))
+    await third
+    expect(feed.range).toEqual({ min: '2026-04-01', max: '2026-04-30' })
+    const fifth = feed.loadRange()
+    const sixth = feed.loadRange()
+    await vi.waitFor(() => expect(answers).toHaveLength(6))
+    answers[5](HttpResponse.json({ min: '2026-05-01', max: '2026-05-31' }))
+    await sixth
+    answers[4](HttpResponse.json({ min: '2026-01-01', max: '2026-01-31' }))
+    await fifth
+    expect(feed.range).toEqual({ min: '2026-05-01', max: '2026-05-31' })
   })
 })

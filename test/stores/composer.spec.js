@@ -1275,3 +1275,209 @@ describe('useComposerStore', () => {
     })
   })
 })
+
+describe('mentions', () => {
+  it('remembers each speaker a thought names once, dropping those whose names left the text', async () => {
+    const composer = await signedIn()
+    const bob = { node_id: 'rhizome:home', speaker_id: 'spk-bob', name: 'Bob' }
+    const cara = { node_id: 'rhizome:home', speaker_id: 'spk-cara', name: 'Cara' }
+    const carol = { node_id: 'peer-1', speaker_id: 'src-carol', name: 'Carol' }
+    composer.addMention(bob, 'Ask @Bob')
+    composer.addMention(carol, 'Ask @Bob and @Carol')
+    composer.addMention(cara, 'Ask @Bob and @Carol and @Cara')
+    composer.addMention({ ...bob, name: 'Bobby' }, 'Ask @Bobby and @Carol')
+    expect(composer.draft.thought).toBe('Ask @Bobby and @Carol')
+    expect(composer.draft.mentions).toEqual([carol, { ...bob, name: 'Bobby' }])
+  })
+})
+
+describe('the Iris review switch', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('is on unless turned off, also when storage cannot be read', () => {
+    expect(useComposerStore().irisReview).toBe(false)
+    globalThis.localStorage.removeItem('fourthought-iris-review')
+    setActivePinia(createPinia())
+    expect(useComposerStore().irisReview).toBe(true)
+    vi.stubGlobal('localStorage', { getItem () { throw new Error('denied') } })
+    setActivePinia(createPinia())
+    expect(useComposerStore().irisReview).toBe(true)
+  })
+
+  it('remembers the choice, and still takes it when storage cannot be written', () => {
+    const composer = useComposerStore()
+    composer.setIrisReview(true)
+    expect(composer.irisReview).toBe(true)
+    expect(globalThis.localStorage.getItem('fourthought-iris-review')).toBe('1')
+    composer.setIrisReview(0)
+    expect(composer.irisReview).toBe(false)
+    expect(globalThis.localStorage.getItem('fourthought-iris-review')).toBe('0')
+    vi.stubGlobal('localStorage', { setItem () { throw new Error('quota') } })
+    composer.setIrisReview(true)
+    expect(composer.irisReview).toBe(true)
+  })
+})
+
+describe('review', () => {
+  it("resolves the draft's own labels beside Iris's, leaving the draft as it is", async () => {
+    const composer = await signedIn()
+    const bodies = bodiesOf('/api/fourthought/suggest')
+    rhizome.state.suggestion = { ...rhizome.state.suggestion, type: 'prediction', verity: 1.5, valence: -2 }
+    composer.update({ thought: 'Rain will come.', tier: 'global', domain: 'art', verity: 0.3, valence: 0.1 })
+    const before = { ...composer.draft }
+    const pending = composer.review()
+    expect(composer.reviewing).toBe(true)
+    const result = await pending
+    const mine = { type: 'statement', domain: 'art', tier: 'global', verity: 0.3, valence: 0.1 }
+    expect(result).toEqual({
+      mine,
+      iris: { ...mine, type: 'statement', verity: 1, valence: -1 },
+      reason: 'It asserts a claim.',
+      receipt: 'receipt-1'
+    })
+    expect(bodies).toEqual([{ thought: 'Rain will come.', tier: 'global', provided_type: 'statement' }])
+    expect(composer.draft).toEqual(before)
+    expect(composer.reviewing).toBe(false)
+  })
+
+  it("keeps the draft's labels where Iris gives none validly", async () => {
+    const composer = await signedIn()
+    vi.spyOn(useRhizome(), 'suggest').mockResolvedValue({ type: 'oracle', verity: 'x', valence: null, type_reason: 7, iris_assessment_receipt: '' })
+    composer.update({ thought: 'X.', type: 'question', verity: 0.3, valence: 0.1 })
+    const { mine, iris, reason, receipt } = await composer.review()
+    expect(iris).toEqual(mine)
+    expect([reason, receipt]).toEqual(['', null])
+  })
+
+  it('asks once while a review is out', async () => {
+    const composer = await signedIn()
+    const suggest = vi.spyOn(useRhizome(), 'suggest')
+    composer.update({ thought: 'Once.' })
+    const first = composer.review()
+    expect(await composer.review()).toBeNull()
+    expect(await first).toMatchObject({ reason: 'It asserts a claim.' })
+    expect(suggest).toHaveBeenCalledTimes(1)
+  })
+
+  it('resolves null once the text has changed', async () => {
+    const composer = await signedIn()
+    composer.update({ thought: 'First.' })
+    const pending = composer.review()
+    composer.update({ thought: 'Second.' })
+    expect(await pending).toBeNull()
+    expect(composer.reviewing).toBe(false)
+  })
+
+  it('resolves null after a clear, leaving the next review free to run', async () => {
+    const composer = await signedIn()
+    composer.update({ thought: 'First.' })
+    const pending = composer.review()
+    await composer.clear()
+    composer.update({ thought: 'First.' })
+    const next = composer.review()
+    expect(await pending).toBeNull()
+    expect(composer.reviewing).toBe(true)
+    expect(await next).toMatchObject({ reason: 'It asserts a claim.' })
+    expect(composer.reviewing).toBe(false)
+  })
+
+  it("rejects with the node's error, and expires the session on auth", async () => {
+    const composer = await signedIn()
+    composer.update({ thought: 'Two. Claims.' })
+    await expect(composer.review()).rejects.toMatchObject({ kind: 'validation', message: SINGLE_CLAIM_MESSAGE })
+    expect(composer.reviewing).toBe(false)
+    expect(useSessionStore().status).toBe('authenticated')
+    fail('POST /api/fourthought/suggest', 401, 'log in')
+    composer.update({ thought: 'X.' })
+    await expect(composer.review()).rejects.toMatchObject({ kind: 'auth' })
+    expect(useSessionStore().status).toBe('anonymous')
+  })
+})
+
+describe('saving and taking the draft from another page', () => {
+  it('stores nothing on flush without an edit waiting', async () => {
+    const composer = await signedIn()
+    const set = vi.spyOn(getKV(), 'set')
+    composer.flush()
+    expect(set).not.toHaveBeenCalled()
+  })
+
+  it('stores nothing once the session that edited it has ended here', async () => {
+    const composer = await signedIn()
+    const set = vi.spyOn(getKV(), 'set')
+    persistTimers()
+    composer.update({ thought: 'Mine.' })
+    useSessionStore().forgetLocal()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(set).not.toHaveBeenCalled()
+  })
+
+  it('stores nothing on flush once the session that edited it has ended here', async () => {
+    const composer = await signedIn()
+    const set = vi.spyOn(getKV(), 'set')
+    persistTimers()
+    composer.update({ thought: 'Mine.' })
+    useSessionStore().forgetLocal()
+    composer.flush()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(set).not.toHaveBeenCalled()
+  })
+
+  it('keeps the draft when another page removes it while no one is signed in here', async () => {
+    const composer = await signedIn()
+    await getKV().set(KEYS.draft, own({ thought: 'From the popup.' }))
+    await vi.waitFor(() => expect(composer.draft.thought).toBe('From the popup.'))
+    useSessionStore().forgetLocal()
+    await getKV().remove(KEYS.draft)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(composer.draft.thought).toBe('From the popup.')
+  })
+
+  it("takes the thoughts it cites and what it answers from another page's draft", async () => {
+    const composer = await signedIn()
+    await getKV().set(KEYS.draft, own({ thought: 'A reply.', reply_to: 2, references: [{ id: 3 }, null, { id: 'not a thought' }] }))
+    await vi.waitFor(() => expect(composer.draft.thought).toBe('A reply.'))
+    expect(composer.draft.references).toEqual([{ id: 3 }])
+    expect(composer.replyTarget).toEqual({ id: 2, thought: '', speaker: '' })
+    composer.replyTarget = { id: 2, thought: 'The parent.', speaker: 'Alice' }
+    await getKV().set(KEYS.draft, own({ thought: 'A reply, edited.', reply_to: 2 }))
+    await vi.waitFor(() => expect(composer.draft.thought).toBe('A reply, edited.'))
+    expect(composer.replyTarget).toEqual({ id: 2, thought: 'The parent.', speaker: 'Alice' })
+    await getKV().set(KEYS.draft, own({ thought: 'A reply to another.', reply_to: 4 }))
+    await vi.waitFor(() => expect(composer.replyTarget).toEqual({ id: 4, thought: '', speaker: '' }))
+    await getKV().set(KEYS.draft, own({ thought: 'No reply.' }))
+    await vi.waitFor(() => expect(composer.replyTarget).toBeNull())
+  })
+})
+
+describe('editing several thoughts', () => {
+  it('edits nothing for a key it does not hold', async () => {
+    const composer = await signedIn()
+    writeThoughts(composer, 'One. Two.')
+    composer.focusThought(-1)
+    composer.removeThought(-1)
+    expect(texts(composer)).toEqual(['One.', 'Two.'])
+    expect(composer.activeIndex).toBe(0)
+  })
+
+  it('keeps editing the same thought when one before it is removed', async () => {
+    const composer = await signedIn()
+    writeThoughts(composer, 'One. Two. Three.')
+    composer.focusThought(composer.others[1].key)
+    expect(composer.draft.thought).toBe('Three.')
+    composer.removeThought(composer.others[0].key)
+    expect(texts(composer)).toEqual(['Two.', 'Three.'])
+    expect(composer.activeIndex).toBe(1)
+    expect(composer.draft.thought).toBe('Three.')
+  })
+
+  it('neither moves nor splits a thought while staking', async () => {
+    const composer = await signedIn()
+    writeThoughts(composer, 'One. Two.')
+    composer.update({ thought: 'One. More.' })
+    composer.staking = true
+    composer.moveThought(composer.others[0].key, 0)
+    composer.splitDraft()
+    expect(texts(composer)).toEqual(['One. More.', 'Two.'])
+  })
+})

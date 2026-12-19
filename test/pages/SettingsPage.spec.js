@@ -260,4 +260,12 @@ describe('SettingsPage private content', () => {
     await vi.waitFor(() => expect(wrapper.find('[data-test="privacy-message"]').text()).toBe('Third-party model access is not enabled for this account'))
     expect(useSessionStore().privateProcessing.allow_external).toBe(false)
   })
+
+  it('says the preference was not saved when the failure has no message', async () => {
+    const { wrapper } = await mountSettings()
+    vi.spyOn(useSessionStore(), 'setPrivateProcessing').mockRejectedValue(new Error(''))
+    wrapper.findComponent('[data-test="allow-external"]').vm.$emit('update:modelValue', true)
+    await vi.waitFor(() => expect(wrapper.find('[data-test="privacy-message"]').text()).toBe('Could not save preference'))
+    expect(useSessionStore().privateProcessing.allow_external).toBe(false)
+  })
 })
