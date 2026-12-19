@@ -88,6 +88,8 @@ function createState () {
     exports: [],
     // Stakes Iris proposed in chat (`stake_confirmation`), each with its `owner` speaker id.
     proposals: [],
+    /** Set to answer the `edit` action as a node from before it does. */
+    proposalEditsUnsupported: false,
     // Each run's `agent_kwargs`, in order.
     runKwargs: [],
     accounts,
@@ -902,7 +904,14 @@ const defaults = {
     const proposal = rhizome.state.proposals.find((p) => p.id === params.id && p.owner === acct.speaker.speaker_id)
     if (!proposal) return error(404, 'proposal not found')
     if (proposal.status !== 'pending') return error(409, `proposal already ${proposal.status}`)
-    const { action, edits = {} } = await body(request)
+    const { action, edits: sent = {} } = await body(request)
+    if (action === 'edit') {
+      if (rhizome.state.proposalEditsUnsupported) return error(400, 'action must be stake or discard')
+      proposal.speaker_edits = { ...sent }
+      return HttpResponse.json({ proposal })
+    }
+    // Like Rhizome: edits the node keeps for it, under those sent now.
+    const edits = { ...(proposal.speaker_edits ?? {}), ...sent }
     // Like Rhizome (`proposal_links`): links to a proposal are rewritten when it is staked, dropped when it goes.
     const link = `proposal:${proposal.id}`
     const relink = (to) => {

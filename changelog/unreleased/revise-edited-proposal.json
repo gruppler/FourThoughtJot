@@ -1,0 +1,9 @@
+{
+  "bump": "patch",
+  "changes": [
+    {
+      "type": "fixed",
+      "description": "Asking Iris to revise a proposal you edited now revises your version, and her revision shows instead of being hidden under your edits. Edits you didn't ask her to change, such as the tier, stay."
+    }
+  ]
+}

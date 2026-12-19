@@ -838,6 +838,36 @@ describe('ChatPage stake proposals', () => {
     expect(rhizome.state.entries.at(-1)).toMatchObject({ reply_to: parent.id, tier: 'local' })
   })
 
+  it("shows Iris's revision of an edited proposal, keeping the edits she left alone", async () => {
+    rhizome.state.proposals.push(proposal())
+    const { wrapper } = await mountChat()
+    const { useChatStore } = await import('src/stores/chat.js')
+    const chat = useChatStore()
+    await find(wrapper, 'proposal-edit').trigger('click')
+    await find(wrapper, 'proposal-input').setValue('The river may crest on Saturday.')
+    await find(wrapper, 'proposal-domain-tier').find('[data-tier="private"]').trigger('click')
+    // She changes the verity of the proposal as edited: the edited words stay, now hers too.
+    chat.proposals = [{ ...chat.proposals[0], thought: 'The river may crest on Saturday.', verity: 0.9, speaker_edits: { thought: 'The river may crest on Saturday.', tier: 'private' } }]
+    await flushPromises()
+    expect(find(wrapper, 'proposal-input').element.value).toBe('The river may crest on Saturday.')
+    // She rewords it: her words replace the edit; the Speaker's tier stays.
+    const reworded = { thought: 'The river will crest this weekend.', verity: 0.9, speaker_edits: { tier: 'private' } }
+    Object.assign(rhizome.state.proposals[0], reworded)
+    chat.proposals = [{ ...chat.proposals[0], ...reworded }]
+    await flushPromises()
+    expect(find(wrapper, 'proposal-input').element.value).toBe('The river will crest this weekend.')
+    expect(find(wrapper, 'proposal-heading').text()).toContain('Private')
+    await find(wrapper, 'proposal-stake').trigger('click')
+    await flushPromises()
+    expect(rhizome.state.entries.at(-1)).toMatchObject({ thought: 'The river will crest this weekend.', tier: 'private', verity: 0.9 })
+  })
+
+  it('shows the edits the node keeps for a proposal, made in another browser', async () => {
+    rhizome.state.proposals.push(proposal({ speaker_edits: { thought: 'The river may crest on Sunday.' } }))
+    const { wrapper } = await mountChat()
+    await vi.waitFor(() => expect(find(wrapper, 'proposal-thought').text()).toContain('The river may crest on Sunday.'))
+  })
+
   it('keeps edits to a proposal across a refresh, until it is staked', async () => {
     rhizome.state.proposals.push(proposal())
     const first = await mountChat()
