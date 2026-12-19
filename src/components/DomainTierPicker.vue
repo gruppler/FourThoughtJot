@@ -34,7 +34,7 @@
       </q-btn-toggle>
     </div>
     <div v-if="tierLimit && tierLimit !== 'global'" data-test="tier-limit" class="text-caption text-grey">
-      {{ limitNote || t("replyTierLimit", { tier: t(capitalize(tierLimit)) }) }}
+      {{ limitNote || t("replyTierLimit") }}
     </div>
   </div>
 </template>

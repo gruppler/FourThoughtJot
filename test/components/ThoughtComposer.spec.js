@@ -173,7 +173,7 @@ describe('ThoughtComposer', () => {
     expect(toggle(wrapper, 'tier').props('options').map((o) => [o.value, Boolean(o.disable)])).toEqual([
       ['private', false], ['local', false], ['global', true]
     ])
-    expect(find(wrapper, 'tier-limit').text()).toBe("A reply can't be more visible than the thought it answers, so it stays Local or narrower.")
+    expect(find(wrapper, 'tier-limit').text()).toBe("A reply can't be more visible than its thought.")
   })
 
   it('shows the domain as General and keeps sending cognicism', async () => {

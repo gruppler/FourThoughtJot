@@ -1,0 +1,9 @@
+{
+  "bump": "patch",
+  "changes": [
+    {
+      "type": "changed",
+      "description": "The note under a reply's visibility choices is shorter."
+    }
+  ]
+}

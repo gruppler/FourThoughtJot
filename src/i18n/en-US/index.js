@@ -347,7 +347,7 @@ export default {
   cmdIntegrateHelp: "Bring the thread into the conversation",
   cmdClearHelp: "Start a new conversation",
   "No commands match": "No commands match",
-  replyTierLimit: "A reply can't be more visible than the thought it answers, so it stays {tier} or narrower.",
+  replyTierLimit: "A reply can't be more visible than its thought.",
   chatFailed: "{name} couldn't answer",
   irisNotAnswered: "{name} hasn't answered this yet",
   stepCount: "{count} step | {count} steps",
