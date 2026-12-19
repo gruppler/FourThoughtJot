@@ -200,14 +200,12 @@ export default defineComponent({
     const candidates = ref([]);
     // Why this node's speakers could not be read; a claim is not approved without them.
     const candidatesFailed = ref("");
-    // Only the latest read fills the page, so a slow earlier answer cannot replace it.
-    let loads = 0;
     // The local speaker chosen for each unrecognized source: `{ [exchangeId]: { [sourceKey]: speaker_id } }`.
     const choices = reactive({});
     // The item the last outcome belongs to, so it shows there.
     const statusItem = ref(null);
 
-    const empty = computed(() => Object.values(groups.value ?? {}).every((list) => !list.length));
+    const empty = computed(() => Object.values(groups.value).every((list) => !list.length));
     const itemKeys = computed(() => {
       const { requests = [], decide = [], retention = [] } = groups.value ?? {};
       return new Set([
@@ -250,7 +248,6 @@ export default defineComponent({
 
     async function load() {
       const rhizome = useRhizome();
-      const started = ++loads;
       try {
         let data;
         try {
@@ -268,7 +265,6 @@ export default defineComponent({
           rhizome.peers(),
           claims ? rhizome.recognitionCandidates() : Promise.resolve(null),
         ]);
-        if (started !== loads) return;
         if (peers.status === "fulfilled") {
           peerNames.value = Object.fromEntries((peers.value?.peers ?? []).map((peer) => [peer.node_id, peer.name]));
         }
@@ -281,7 +277,6 @@ export default defineComponent({
         groups.value = found;
         failed.value = "";
       } catch (err) {
-        if (started !== loads) return;
         failed.value = err?.message || t("This node's approvals could not be read.");
       }
     }

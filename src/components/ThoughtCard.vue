@@ -249,14 +249,12 @@
       :model-value="shareOpen"
       :entry="subject"
       @update:model-value="setShareOpen"
-      @click.stop
     />
     <request-feedback-dialog
       v-if="feedbackOpen && subject"
       :model-value="feedbackOpen"
       :entry="subject"
       @update:model-value="setFeedbackOpen"
-      @click.stop
     />
   <q-slide-transition>
       <div
@@ -294,7 +292,7 @@ import { useRouteDialog } from "src/composables/route-dialog.js";
 import RequestFeedbackDialog from "components/RequestFeedbackDialog.vue";
 import ShareDialog from "components/ShareDialog.vue";
 import ThoughtReference from "components/ThoughtReference.vue";
-import { mentionLabel, mentionParts, mentionText } from "src/utils/mentions.js";
+import { mentionLabel, mentionParts } from "src/utils/mentions.js";
 import { useMentionNames } from "src/composables/mention-names.js";
 import { typeColor } from "src/utils/type-color.js";
 import ScoreMeter from "components/ScoreMeter.vue";
@@ -399,7 +397,6 @@ export default defineComponent({
     // Discord mentions in the text, named from the thoughts loaded, and the speakers it names.
     const nameOf = useMentionNames();
     const textParts = computed(() => mentionParts(props.entry.thought, nameOf, props.entry.mentions));
-    const plain = (text) => mentionText(text, nameOf);
     const mentionTip = ({ kind, id, name }) =>
       kind === "speaker" ? t("mentionPeer", { name }) : t(kind === "channel" ? "mentionChannel" : kind === "role" ? "mentionRole" : "mentionUser", { id });
     // A named speaker opens the feed of their thoughts: this node's, or their peer's.
@@ -580,7 +577,6 @@ export default defineComponent({
       typeColor,
       relativeTime,
       formatTimestamp,
-      plain,
       mentionLabel,
       mentionTip,
       mentionLink,

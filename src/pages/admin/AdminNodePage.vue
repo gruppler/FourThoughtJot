@@ -401,7 +401,6 @@ export default defineComponent({
       feed.value?.threads != null ? Math.max(0, feed.value.threads - feed.value.reserved_threads) : null);
     const feedWarning = computed(() => {
       const value = feed.value;
-      if (!value) return "";
       if (value.refused > 0) return t("Pages have been turned away. Raise the limit if the server has threads to spare.");
       if (value.limit > 0 && value.peak >= Math.ceil(value.limit * 0.8)) return t("Use has come near the limit.");
       return "";
