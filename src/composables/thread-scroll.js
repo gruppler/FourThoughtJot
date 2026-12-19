@@ -45,10 +45,8 @@ function shown (to) {
   const ready = () => !thread.loading && (thread.error || (thread.focusId !== null && String(thread.askedId) === String(to.params.id)))
   if (ready()) return Promise.resolve()
   return new Promise((resolve) => {
-    let stop = () => {}
     const timer = setTimeout(() => { stop(); resolve() }, RESTORE_WAIT_MS)
-    stop = watch(ready, (done) => {
-      if (!done) return
+    const stop = watch(ready, () => {
       clearTimeout(timer)
       stop()
       resolve()

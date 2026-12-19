@@ -3,6 +3,8 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
 import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, plugins, resetApp } from '../helpers/app.js'
+import { QBtn } from 'quasar'
+import ICONS from 'src/icons.js'
 import ExtensionCard, { browserFamily, offerFor } from 'src/components/ExtensionCard.vue'
 
 installQuasarPlugin()
@@ -39,6 +41,8 @@ describe('browserFamily', () => {
     expect(browserFamily({ userAgent: 'x', userAgentData: { brands: [{ brand: 'Chromium' }] } })).toBe('chrome')
     expect(browserFamily({ userAgent: `${CHROME} Mobile Android` })).toBeNull()
     expect(browserFamily({ userAgent: 'Safari/605.1.15' })).toBeNull()
+    expect(browserFamily({})).toBeNull()
+    expect(browserFamily(null)).toBeNull()
   })
 })
 
@@ -53,6 +57,8 @@ describe('offerFor', () => {
     expect(zip).toMatchObject({ href: '/extension/jot-chrome-1.0.0.zip', download: 'jot-chrome-1.0.0.zip' })
     expect(zip.steps).toHaveLength(3)
     expect(offerFor('chrome', null, t)).toBeNull()
+    // Published without a package, there is nothing to offer.
+    expect(offerFor('chrome', { chrome: { store_url: null } }, t)).toBeNull()
   })
 })
 
@@ -84,6 +90,34 @@ describe('ExtensionCard', () => {
   it('stays hidden while nothing is published', async () => {
     const wrapper = await mountCard(CHROME, null)
     await flushPromises()
+    expect(wrapper.find('[data-test="extension-card"]').exists()).toBe(false)
+  })
+
+  it('opens a store listing in a new tab', async () => {
+    const wrapper = await mountCard(CHROME, { ...unsigned, chrome: { store_url: 'https://chromewebstore.test/jot', zip: 'jot-chrome-1.0.0.zip' } })
+    const install = wrapper.find('[data-test="extension-install"]')
+    expect(install.text()).toBe('Add to Chrome')
+    expect(install.attributes('href')).toBe('https://chromewebstore.test/jot')
+    expect(install.attributes('target')).toBe('_blank')
+    expect(wrapper.findComponent(QBtn).props('icon')).toBe(ICONS.open_external)
+    expect(wrapper.find('[data-test="extension-steps"]').exists()).toBe(false)
+  })
+
+  it('leaves out a browser published without a package', async () => {
+    const wrapper = await mountCard(FIREFOX, { ...unsigned, chrome: { store_url: null } })
+    expect(wrapper.find('[data-test="extension-install"]').text()).toBe('Download for Firefox')
+    expect(wrapper.findComponent(QBtn).props('icon')).toBe(ICONS.export)
+    expect(wrapper.find('[data-test="extension-other-chrome"]').exists()).toBe(false)
+  })
+
+  it('is hidden inside the extension itself, without asking for the release', async () => {
+    vi.stubEnv('MODE', 'bex')
+    const fetch = vi.spyOn(globalThis, 'fetch')
+    vi.stubGlobal('navigator', { userAgent: CHROME })
+    rhizome.state.extension = unsigned
+    const wrapper = mount(ExtensionCard, { global: { plugins: plugins() } })
+    await flushPromises()
+    expect(fetch).not.toHaveBeenCalled()
     expect(wrapper.find('[data-test="extension-card"]').exists()).toBe(false)
   })
 })

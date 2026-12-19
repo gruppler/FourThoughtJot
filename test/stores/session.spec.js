@@ -96,6 +96,8 @@ describe('session store', () => {
     expect(session.access).toBeNull()
     expect(session.csrfToken).toBeNull()
     expect(session.canStake).toBe(false)
+    expect(session.canChat).toBe(false)
+    expect(session.speakerId).toBeNull()
     expect(session.displayName).toBe('')
     expect(session.lastError).toBeNull()
   })
@@ -265,6 +267,22 @@ describe('session store', () => {
       await session.login('reader', 'fictional reader password')
       expect(session.canStake).toBe(false)
       expect(session.displayName).toBe('Reader')
+    })
+
+    it('can chat only with the agent grant and some model to run it on', async () => {
+      const session = useSessionStore()
+      await session.login(...ALICE)
+      expect(session.canChat).toBe(true)
+      expect(session.speakerId).toBe('spk-alice')
+      await session.login('reader', 'fictional reader password')
+      expect(session.canChat).toBe(false)
+      const grants = rhizome.state.accounts.find((a) => a.account.login_name === 'reader').access
+      Object.assign(grants, { use_agents: true, use_subscription_models: true })
+      await session.login('reader', 'fictional reader password')
+      expect(session.canChat).toBe(true)
+      Object.assign(grants, { use_subscription_models: false })
+      await session.login('reader', 'fictional reader password')
+      expect(session.canChat).toBe(false)
     })
   })
 
@@ -926,6 +944,45 @@ describe('session store', () => {
       expect(session.status).toBe('anonymous')
       expect(session.lastError).toBeNull()
     })
+  })
+})
+
+describe('authority and private processing', () => {
+  it('takes no authority or private processing from a node that does not say them', async () => {
+    const older = { ...rhizome.signIn('alice') }
+    delete older.authority
+    delete older.private_processing
+    server.use(http.get(NODE + '/api/account', () => HttpResponse.json(older)))
+    const session = useSessionStore()
+    await session.init()
+    expect(session.status).toBe('authenticated')
+    expect(session.isAdmin).toBe(false)
+    expect(session.privateProcessing).toBeNull()
+  })
+
+  it('saves whether outside models may process private thoughts', async () => {
+    const session = useSessionStore()
+    await session.login(...ALICE)
+    expect(session.privateProcessing).toEqual({ eligible: true, allow_external: false })
+    await session.setPrivateProcessing(true)
+    expect(session.privateProcessing).toEqual({ eligible: true, allow_external: true })
+  })
+
+  it('knows nothing of private processing when the node answers without it', async () => {
+    const session = useSessionStore()
+    await session.login(...ALICE)
+    server.use(http.put(NODE + '/api/account/private-processing', () => HttpResponse.json({ ok: true })))
+    await session.setPrivateProcessing(true)
+    expect(session.privateProcessing).toBeNull()
+  })
+
+  it('drops an answer that arrives after the session ended', async () => {
+    const session = useSessionStore()
+    await session.login(...ALICE)
+    const saving = session.setPrivateProcessing(true)
+    session.forgetLocal()
+    await saving
+    expect(session.privateProcessing).toBeNull()
   })
 })
 

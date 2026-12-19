@@ -71,4 +71,75 @@ describe('useVoteSummariesStore', () => {
     store.reset()
     expect(store.get({ id: 2 })).toBeNull()
   })
+  it('keys a remote entry without a peer as a local one', () => {
+    expect(summaryKey({ id: 5, remote: true })).toBe(':5')
+    expect(summaryKey({ id: 5 })).toBe(':5')
+  })
+
+  it('asks for nothing, and records nothing, without an id or a summary', async () => {
+    const store = await signedIn()
+    const seen = requestsTo('/api/fourthought/votes')
+    store.request(null)
+    store.request({ thought: 'no id' })
+    store.put({ thought: 'no id' }, { original: {} })
+    store.put({ id: 1 }, null)
+    store.claim(null)
+    store.release(undefined)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(seen).toEqual([])
+    expect(store.summaries).toEqual({})
+  })
+
+  it('drops answers and failures that arrive after a reset', async () => {
+    const releases = []
+    server.use(...rhizome({
+      'GET /api/fourthought/votes': ({ request }) => new Promise((resolve) => {
+        const ok = new URL(request.url).searchParams.get('id') === '1'
+        releases.push(() => resolve(ok ? HttpResponse.json({ original: {}, aggregate: null, iris: null }) : HttpResponse.json({ error: 'session expired' }, { status: 401 })))
+      })
+    }))
+    const store = await signedIn()
+    store.request({ id: 1 })
+    store.request({ id: 2 })
+    await vi.waitFor(() => expect(releases).toHaveLength(2))
+    let answered = 0
+    server.events.on('response:mocked', () => answered++)
+    store.reset()
+    releases.forEach((release) => release())
+    await vi.waitFor(() => expect(answered).toBe(2))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(store.summaries).toEqual({})
+    expect(useSessionStore().status).toBe('authenticated')
+  })
+
+  it('ends the session when the node no longer knows it', async () => {
+    server.use(...rhizome({ 'GET /api/fourthought/votes': () => HttpResponse.json({ error: 'session expired' }, { status: 401 }) }))
+    const store = await signedIn()
+    store.request({ id: 1 })
+    await vi.waitFor(() => expect(useSessionStore().status).toBe('anonymous'))
+    expect(store.get({ id: 1 })).toBeNull()
+  })
+
+  it('waits for a claimed summary, and asks for it once the claim is released', async () => {
+    const store = await signedIn()
+    const seen = requestsTo('/api/fourthought/votes')
+    store.claim({ id: 1 })
+    store.request({ id: 1 })
+    store.release({ id: 1 })
+    store.request({ id: 1 })
+    await vi.waitFor(() => expect(store.get({ id: 1 })).not.toBeNull())
+    expect(seen).toEqual([{ id: '1' }])
+  })
+
+  it('keeps a summary that arrived before the claim was released', async () => {
+    const store = await signedIn()
+    const seen = requestsTo('/api/fourthought/votes')
+    store.claim({ id: 1 })
+    store.put({ id: 1 }, { original: { verity: 1 } })
+    store.release({ id: 1 })
+    store.request({ id: 1 })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(seen).toEqual([])
+    expect(store.get({ id: 1 })).toEqual({ original: { verity: 1 }, aggregate: null, iris: null })
+  })
 })

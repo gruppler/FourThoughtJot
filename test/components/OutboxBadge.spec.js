@@ -1,7 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
-import { QBadge } from 'quasar'
+import { QBadge, QTooltip } from 'quasar'
 import { h } from 'vue'
 import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../helpers/app.js'
 import { useOutboxStore } from 'src/stores/outbox.js'
@@ -24,13 +24,13 @@ const entry = (state) => ({
   nodeUrl: 'http://node.test'
 })
 
-async function mountBadge () {
+async function mountBadge (options = {}) {
   const router = memoryRouter([
     { path: '/', component: { render: () => h('p') } },
     { path: '/settings', component: { render: () => h('p') } }
   ])
   await router.push('/')
-  const wrapper = mount(OutboxBadge, { global: { plugins: plugins(router) } })
+  const wrapper = mount(OutboxBadge, { ...options, global: { plugins: plugins(router) } })
   return { router, wrapper }
 }
 
@@ -56,6 +56,14 @@ describe('OutboxBadge', () => {
     expect(badge.text()).toBe('3')
     expect(badge.props('color')).toBe('negative')
     expect(badge.classes()).toEqual(expect.arrayContaining(['bg-negative', 'text-white', 'outbox-badge--failed']))
+  })
+
+  it('names the outbox in a tooltip', async () => {
+    useOutboxStore().items = [entry('queued')]
+    const { wrapper } = await mountBadge({ attachTo: document.body })
+    wrapper.findComponent(QTooltip).vm.show()
+    await vi.waitFor(() => expect(document.body.querySelector('.q-tooltip')?.textContent).toBe('Outbox'))
+    wrapper.unmount()
   })
 
   it('routes to settings on click', async () => {

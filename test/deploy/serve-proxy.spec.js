@@ -1,12 +1,12 @@
 // @vitest-environment node
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { once } from 'node:events'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { EventEmitter, once } from 'node:events'
 import http from 'node:http'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { connect } from 'node:net'
+import { connect, createServer as createNetServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { config, createServer } from '../../deploy/serve.mjs'
+import { config, createHandler, createServer, start } from '../../deploy/serve.mjs'
 import { server as msw } from '../msw/server.js'
 
 let dir, root, upstream, upstreamUrl
@@ -365,3 +365,171 @@ describe('when Rhizome is down', () => {
     expect(text).toMatch(/^HTTP\/1\.1 502/)
   })
 })
+
+describe('a Rhizome that answers byte by byte', () => {
+  // A stand-in that speaks raw HTTP, so it can send what a Node server would not.
+  const seen = []
+  let raw, rawUrl, node
+
+  /** Sends `text` on a fresh connection to `port` and resolves with all it read once the connection closes. */
+  function exchange (port, text, { reset = false } = {}) {
+    return new Promise((resolve) => {
+      const socket = connect(port, '127.0.0.1', () => socket.write(text))
+      let out = ''
+      socket.on('data', (chunk) => {
+        out += chunk
+        if (reset && out.includes('\r\n\r\n')) socket.resetAndDestroy()
+      })
+      socket.on('error', () => {})
+      socket.on('close', () => resolve(out))
+    })
+  }
+
+  beforeAll(async () => {
+    raw = createNetServer((socket) => {
+      let text = ''
+      const entry = { closed: false }
+      socket.on('close', () => { entry.closed = true })
+      socket.on('error', () => {})
+      socket.on('data', (chunk) => {
+        text += chunk
+        const split = text.indexOf('\r\n\r\n')
+        if (split < 0) return
+        if (!entry.head) {
+          entry.head = text.slice(0, split)
+          entry.url = entry.head.split(' ')[1]
+          seen.push(entry)
+        }
+        entry.rest = text.slice(split + 4)
+        respond(socket, entry)
+      })
+    })
+    rawUrl = `http://127.0.0.1:${await listen(raw)}`
+    node = await jot({ JOT_RHIZOME: rawUrl })
+  })
+  afterAll(() => {
+    node.close()
+    raw.close()
+  })
+
+  function respond (socket, entry) {
+    if (entry.answered) {
+      if (entry.url === '/ws/early') socket.end('upstream got:' + entry.rest)
+      return
+    }
+    entry.answered = true
+    if (entry.url === '/api/garbled') {
+      socket.write('HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nfirst\r\n')
+      setTimeout(() => socket.write('not a chunk size\r\n\r\n'), 20)
+    } else if (entry.url === '/ws/early') {
+      socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\nhello from upstream;')
+      if (entry.rest) socket.end('upstream got:' + entry.rest)
+    } else if (entry.url === '/ws/reset') {
+      socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n')
+      setTimeout(() => socket.resetAndDestroy(), 20)
+    } else if (entry.url === '/ws/hang') {
+      // Never answers: the client gives up first.
+    } else {
+      socket.end('HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok')
+    }
+  }
+
+  const lastSeen = () => seen[seen.length - 1]
+
+  it('cuts the response off when Rhizome garbles its body after the headers', async () => {
+    const res = await request(node.port, '/api/garbled')
+    expect(res.status).toBe(200)
+    expect(res.body).toContain('first')
+    expect(res.body).not.toContain('Bad Gateway')
+    expect((await request(node.port, '/api/after')).body).toBe('ok')
+  })
+
+  it('tells Rhizome no host when the request named none', async () => {
+    const res = await exchange(node.port, 'GET /api/hostless HTTP/1.0\r\n\r\n')
+    expect(res).toMatch(/^HTTP\/1\.1 200/)
+    const head = lastSeen().head.toLowerCase()
+    expect(head).toContain('x-forwarded-for: 127.0.0.1')
+    expect(head).toContain('x-forwarded-proto: http')
+    expect(head).not.toContain('x-forwarded-host')
+    expect(head).not.toMatch(/\r\nhost:/)
+  })
+
+  it('passes on bytes either side sent along with the upgrade', async () => {
+    const text = await exchange(node.port,
+      'GET /ws/early HTTP/1.1\r\nHost: jot.test\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\nearly bytes')
+    expect(text).toMatch(/^HTTP\/1\.1 101/)
+    expect(text).toContain('hello from upstream;')
+    expect(text).toContain('upstream got:early bytes')
+  })
+
+  it('closes the client when Rhizome resets the websocket', async () => {
+    const text = await exchange(node.port,
+      'GET /ws/reset HTTP/1.1\r\nHost: jot.test\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n')
+    expect(text).toMatch(/^HTTP\/1\.1 101/)
+  })
+
+  it('cancels the upgrade at Rhizome when the client resets its connection', async () => {
+    const socket = connect(node.port, '127.0.0.1', () => socket.write(
+      'GET /ws/hang HTTP/1.1\r\nHost: jot.test\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n'))
+    socket.on('error', () => {})
+    await vi.waitFor(() => expect(lastSeen()?.url).toBe('/ws/hang'))
+    const waiting = lastSeen()
+    socket.resetAndDestroy()
+    await vi.waitFor(() => expect(waiting.closed).toBe(true))
+  })
+})
+
+describe('more of what reaches Rhizome', () => {
+  it('reads an IPv4 client address a proxy wrote in IPv6 form', async () => {
+    const node = await jot({ JOT_TRUSTED_PROXY_IPS: '127.0.0.1' })
+    await request(node.port, '/api/x', { headers: { 'X-Forwarded-For': '::FFFF:198.51.100.7' } })
+    expect(last().headers['x-forwarded-for']).toBe('198.51.100.7')
+    await request(node.port, '/api/x', { headers: { 'X-Forwarded-For': '::ffff:not-an-address' } })
+    expect(last().headers['x-forwarded-for']).toBe('127.0.0.1')
+    node.close()
+  })
+
+  it('takes the rightmost value of a forwarded header given as a list', async () => {
+    const handle = createHandler(config({ JOT_ROOT: root, JOT_RHIZOME: upstreamUrl, JOT_TRUSTED_PROXY_IPS: '127.0.0.1' }))
+    const srv = http.createServer((req, res) => {
+      req.headers['x-forwarded-host'] = ['evil.test', 'jot.example']
+      handle(req, res)
+    })
+    const port = await listen(srv)
+    await request(port, '/api/x')
+    expect(last().headers['x-forwarded-host']).toBe('jot.example')
+    srv.close()
+  })
+
+  it("answers 502 when Rhizome's HTTPS address on its default port is not answering", async () => {
+    const node = await jot({ JOT_RHIZOME: 'https://127.0.0.1' })
+    const res = await request(node.port, '/api/account')
+    expect(res.status).toBe(502)
+    expect(res.body).toContain('Rhizome')
+    node.close()
+  })
+
+  it('refuses an upgrade on a server made without proxy settings', async () => {
+    const srv = createServer({ root })
+    const port = await listen(srv)
+    const text = await new Promise((resolve) => {
+      const socket = connect(port, '127.0.0.1', () => socket.write(
+        'GET /ws/chat/abc HTTP/1.1\r\nHost: jot.test\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n'))
+      let out = ''
+      socket.on('data', (chunk) => { out += chunk })
+      socket.on('close', () => resolve(out))
+    })
+    expect(text).toMatch(/^HTTP\/1\.1 404/)
+    srv.close()
+  })
+
+  it("names Rhizome's address when it starts in proxy mode", async () => {
+    const signals = new EventEmitter()
+    const log = { log: vi.fn() }
+    const { server: srv, stop } = start({ env: { JOT_PORT: '0', JOT_ROOT: root, JOT_RHIZOME: upstreamUrl }, signals, log })
+    await once(srv, 'listening')
+    await vi.waitFor(() => expect(log.log).toHaveBeenCalledWith(expect.stringContaining(`forwarding Rhizome's paths to ${upstreamUrl}`)))
+    stop()
+  })
+})
+

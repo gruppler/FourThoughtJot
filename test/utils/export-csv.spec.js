@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { COLUMNS, countRows, csvName, toCsv } from 'src/utils/export-csv.js'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { COLUMNS, countRows, csvName, downloadCsv, toCsv } from 'src/utils/export-csv.js'
 
 describe('toCsv', () => {
   it('writes Rhizome\'s export header and columns', () => {
@@ -22,6 +22,36 @@ describe('toCsv', () => {
     expect(line.startsWith('fourthought:stake:abc:2,')).toBe(true)
     expect(line).toContain(',Carol,')
   })
+
+  it('falls back to the local id of a peer thought with no portable id', () => {
+    const line = toCsv([{ id: 'x', remote: true, username: 'carol' }]).split('\r\n')[1]
+    expect(line.startsWith('x,')).toBe(true)
+    expect(line).toContain(',carol,')
+  })
+})
+
+describe('downloadCsv', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('saves the text as a file through a link it then takes away', async () => {
+    vi.useFakeTimers()
+    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:csv')
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    let clicked = null
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () {
+      clicked = { href: this.href, download: this.download, attached: this.isConnected }
+    })
+    downloadCsv('fourthoughts.csv', 'id\r\n')
+    expect(await create.mock.calls[0][0].text()).toBe('id\r\n')
+    expect(clicked).toEqual({ href: 'blob:csv', download: 'fourthoughts.csv', attached: true })
+    expect(document.querySelector('a[download]')).toBeNull()
+    expect(revoke).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(revoke).toHaveBeenCalledWith('blob:csv')
+  })
 })
 
 describe('csvName', () => {
@@ -37,5 +67,6 @@ describe('countRows', () => {
     expect(countRows('id,thought\r\n')).toBe(0)
     expect(countRows('id,thought\r\n1,"a\r\nb"\r\n2,c\r\n')).toBe(2)
     expect(countRows('id,thought\n1,"say ""hi""\n"\n2,c')).toBe(2)
+    expect(countRows('id,thought\r\n\r\n1,a\r\n\r\n')).toBe(1)
   })
 })

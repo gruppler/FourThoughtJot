@@ -48,4 +48,33 @@ describe('useRepliesSeenStore', () => {
     expect(useRepliesSeenStore().isNew({ id: 4, last_reply_at: '2026-02-01T12:30:00Z' })).toBe(false)
     expect(useRepliesSeenStore().isNew({ id: 4, last_reply_at: '2026-02-01T13:30:00Z' })).toBe(true)
   })
+  it('marks nothing and remembers nothing without a signed-in speaker', () => {
+    useSessionStore().forgetLocal()
+    const seen = useRepliesSeenStore()
+    seen.start()
+    seen.markSeen(1)
+    expect(seen.isNew({ id: 1, last_reply_at: '2026-02-02T00:00:00Z' })).toBe(false)
+    expect(globalThis.localStorage.length).toBe(0)
+  })
+
+  it('ignores a thread without an id', () => {
+    const seen = useRepliesSeenStore()
+    seen.start()
+    seen.markSeen(null)
+    expect(Object.keys(JSON.parse(globalThis.localStorage.getItem(globalThis.localStorage.key(0))).seen)).toEqual([])
+  })
+
+  it('forgets the threads seen longest ago once it remembers five hundred', () => {
+    const seen = useRepliesSeenStore()
+    for (let id = 0; id <= 500; id++) {
+      vi.setSystemTime(new Date(Date.UTC(2026, 1, 1, 13, 0, id)))
+      seen.markSeen(id)
+    }
+    const saved = JSON.parse(globalThis.localStorage.getItem(globalThis.localStorage.key(0))).seen
+    expect(Object.keys(saved)).toHaveLength(500)
+    expect(saved['0']).toBeUndefined()
+    expect(saved['1']).toBe('2026-02-01T13:00:01.000Z')
+    expect(seen.isNew({ id: 0, last_reply_at: '2026-02-01T13:00:00.500Z' })).toBe(true)
+    expect(seen.isNew({ id: 1, last_reply_at: '2026-02-01T13:00:00.500Z' })).toBe(false)
+  })
 })

@@ -90,7 +90,7 @@ export default defineComponent({
       { immediate: true }
     );
 
-    const label = (i) => (first.value === null ? "—" : isoDay(first.value + i * MS_PER_DAY));
+    const label = (i) => isoDay(first.value + i * MS_PER_DAY);
     function apply({ min, max }) {
       emit("change", {
         dateStart: min > 0 ? label(min) : "",

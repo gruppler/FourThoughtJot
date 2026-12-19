@@ -69,4 +69,38 @@ describe('InlineActions', () => {
     globalThis.visualViewport.dispatchEvent(new Event('resize'))
     expect(scrollBy).toHaveBeenCalledTimes(1)
   })
+
+  it('scrolls the page once the vote panel has slid open', () => {
+    page()
+    const scrollBy = vi.fn()
+    vi.stubGlobal('scrollBy', scrollBy)
+    const wrapper = mount(InlineActions, { props: { entry: { id: 1 }, voting: true }, global: { plugins: plugins(), stubs } })
+    vi.spyOn(wrapper.find('[data-test="inline-vote"]').element, 'getBoundingClientRect').mockReturnValue({ top: 600, bottom: 760 })
+    wrapper.findAllComponents(QSlideTransition)[0].vm.$emit('show')
+    expect(scrollBy).toHaveBeenCalledWith({ top: 32, behavior: 'smooth' })
+  })
+
+  it('reveals the reply form over the vote panel when both are open, and nothing when neither is', async () => {
+    page({ keyboardTop: 400 })
+    const scrollBy = vi.fn()
+    vi.stubGlobal('scrollBy', scrollBy)
+    const wrapper = mount(InlineActions, { props: { entry: { id: 1 }, voting: true, replying: true }, global: { plugins: plugins(), stubs } })
+    vi.spyOn(wrapper.find('[data-test="inline-vote"]').element, 'getBoundingClientRect').mockReturnValue({ top: 100, bottom: 200 })
+    vi.spyOn(wrapper.find('[data-test="inline-reply"]').element, 'getBoundingClientRect').mockReturnValue({ top: 300, bottom: 450 })
+    globalThis.visualViewport.dispatchEvent(new Event('resize'))
+    expect(scrollBy).toHaveBeenCalledWith({ top: 450 - (400 - 12), behavior: 'smooth' })
+    await wrapper.setProps({ voting: false, replying: false })
+    globalThis.visualViewport.dispatchEvent(new Event('resize'))
+    expect(scrollBy).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('passes on what the reply composer staked or queued', () => {
+    const wrapper = mount(InlineActions, { props: { entry: { id: 1 }, replying: true }, global: { plugins: plugins(), stubs } })
+    const composer = wrapper.findComponent({ name: 'ThoughtComposer' })
+    composer.vm.$emit('staked', [{ id: 9 }])
+    composer.vm.$emit('queued')
+    expect(wrapper.emitted('staked')).toEqual([[[{ id: 9 }]]])
+    expect(wrapper.emitted('queued')).toEqual([[]])
+  })
 })

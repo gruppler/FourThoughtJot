@@ -33,6 +33,15 @@ describe('TimelineRange', () => {
     expect(wrapper.emitted('change')).toEqual([[{ dateStart: '2026-12-03', dateEnd: '' }], [{ dateStart: '', dateEnd: '2026-12-06' }]])
   })
 
+  it('names the days under the handles while they move, emitting only on release', async () => {
+    const wrapper = mountRange()
+    wrapper.findComponent(QRange).vm.$emit('update:modelValue', { min: 3, max: 9 })
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('[data-test="timeline-start"]').text()).toBe('2026-12-04')
+    expect(wrapper.find('[data-test="timeline-end"]').text()).toBe('2026-12-10')
+    expect(wrapper.emitted('change')).toBeUndefined()
+  })
+
   it('clears both ends with All time, offered only when narrowed', async () => {
     const wrapper = mountRange()
     expect(wrapper.find('[data-test="timeline-all"]').attributes('disabled')).toBeDefined()
@@ -44,6 +53,12 @@ describe('TimelineRange', () => {
   it('says so when the range is not known', () => {
     const wrapper = mountRange({ min: '', max: '' })
     expect(wrapper.find('[data-test="timeline-unknown"]').exists()).toBe(true)
+  })
+
+  it('still starts at the first thought\'s day when the last one\'s is unreadable', () => {
+    const wrapper = mountRange({ max: 'not a time' })
+    expect(wrapper.find('[data-test="timeline-unknown"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="timeline-start"]').text()).toBe('2026-12-01')
   })
 
   it('names the one day when every thought is from it', () => {

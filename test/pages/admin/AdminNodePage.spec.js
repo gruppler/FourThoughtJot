@@ -3,11 +3,13 @@ import { h } from 'vue'
 import { RouterView } from 'vue-router'
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
+import { http, HttpResponse } from 'msw'
+import { server } from '../../msw/server.js'
 import { rhizome } from '../../msw/handlers.js'
 import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../../helpers/app.js'
 import { useRhizome } from 'src/services/rhizome/index.js'
 import { useSessionStore } from 'src/stores/session.js'
-import AdminNodePage from 'src/pages/admin/AdminNodePage.vue'
+import AdminNodePage, { REFRESH_MS } from 'src/pages/admin/AdminNodePage.vue'
 
 installQuasarPlugin()
 beforeEach(() => atNodeOrigin())
@@ -233,6 +235,43 @@ describe('AdminNodePage', () => {
       await vi.advanceTimersByTimeAsync(121000)
       await vi.waitFor(() => expect(find(wrapper, 'admin-status').text()).toContain('The node has not come back yet'))
     })
+
+    it('says why the node could not check for updates, and keeps what it showed', async () => {
+      const { wrapper } = await mountAdmin()
+      server.use(http.post('*/api/admin/update/check', () => HttpResponse.json({ error: 'GitHub is unavailable' }, { status: 502 })))
+      await find(wrapper, 'admin-update-check').trigger('click')
+      await vi.waitFor(() => expect(find(wrapper, 'admin-status').text()).toBe('GitHub is unavailable'))
+      expect(find(wrapper, 'admin-software').text()).toContain('Up to date')
+    })
+
+    it('closes the update question on Cancel without updating', async () => {
+      rhizome.state.updateStatus = { ...READY }
+      const { wrapper } = await mountAdmin()
+      await find(wrapper, 'admin-update-apply').trigger('click')
+      await vi.waitFor(() => expect(confirmButton()).not.toBeNull())
+      const cancel = [...document.body.querySelectorAll('.q-dialog button')].find((b) => b.textContent === 'Cancel')
+      cancel.click()
+      await vi.waitFor(() => expect(confirmButton()).toBeNull())
+      expect(rhizome.state.updateApplied).toEqual([])
+    })
+
+    it('waits for the version it asked for when the node names no target, from a node with no past result', async () => {
+      const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {})
+      rhizome.state.updateStatus = { version: '1.0.0', latest: 'v1.1.0', update_available: true, can_apply: true }
+      rhizome.state.updateApply = { status: 202, body: { status: 'restarting' } }
+      const { wrapper } = await mountAdmin()
+      expect(find(wrapper, 'admin-update-blockers').exists()).toBe(false)
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+      await find(wrapper, 'admin-update-apply').trigger('click')
+      await vi.waitFor(() => expect(confirmButton()).not.toBeNull())
+      confirmButton().click()
+      await vi.waitFor(() => expect(find(wrapper, 'admin-software').text()).toContain('Restarting…'))
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(reload).not.toHaveBeenCalled()
+      rhizome.state.updateStatus = { version: '1.1.0', latest: 'v1.1.0', update_available: false, can_apply: true }
+      await vi.advanceTimersByTimeAsync(3000)
+      await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+    })
   })
 
   it('says so when the node will not show its settings', async () => {
@@ -243,5 +282,114 @@ describe('AdminNodePage', () => {
     const wrapper = mount({ render: () => h(RouterView) }, { global: { plugins: plugins(router) } })
     await flushPromises()
     expect(find(wrapper, 'admin-error').text()).toBe('administrator access required')
+  })
+
+  it('opens at the live feed card when linked to it', async () => {
+    rhizome.state.nodeSettings.feed = { ...FEED }
+    const scrolled = vi.fn()
+    vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(function () { scrolled(this.id) })
+    await mountAdmin('/admin/node#listeners')
+    await vi.waitFor(() => expect(scrolled).toHaveBeenCalledWith('listeners'))
+  })
+
+  it('saves the name Iris goes by here', async () => {
+    const { wrapper } = await mountAdmin()
+    expect(find(wrapper, 'admin-iris-name-save').attributes('disabled')).toBeDefined()
+    await find(wrapper, 'admin-iris-name').setValue('  Sage  ')
+    await find(wrapper, 'admin-iris-name-save').trigger('click')
+    await vi.waitFor(() => expect(rhizome.state.nodeSettings.iris_name).toBe('Sage'))
+    await vi.waitFor(() => expect(find(wrapper, 'admin-iris-name-save').attributes('disabled')).toBeDefined())
+  })
+
+  it('shows empty fields for what a node leaves out, and keeps edits while following the rest', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const contact = { default: 'mailto:ops@home.test' }
+    rhizome.state.nodeSettings = { name: 'Home', iris_name: 'Iris', addresses: [], web_push_contact: contact, feed: { ...FEED, threads: null } }
+    const { wrapper } = await mountAdmin()
+    expect(find(wrapper, 'admin-app-url').element.value).toBe('')
+    expect(find(wrapper, 'admin-push-contact').element.value).toBe('')
+    expect(find(wrapper, 'admin-address').exists()).toBe(false)
+    expect(find(wrapper, 'admin-app-url-save').attributes('disabled')).toBeDefined()
+    expect(find(wrapper, 'admin-push-contact-save').attributes('disabled')).toBeDefined()
+    // Without the server's threads there is no most to name.
+    expect(find(wrapper, 'admin-feed-limit').attributes('max')).toBeUndefined()
+    expect(find(wrapper, 'admin-feed').text()).not.toContain('At most')
+    expect(find(wrapper, 'admin-feed').text()).not.toContain('server threads')
+    const refresh = async (settings) => {
+      rhizome.state.nodeSettings = settings
+      vi.advanceTimersByTime(REFRESH_MS)
+      await flushPromises()
+    }
+    await find(wrapper, 'admin-iris-name').setValue('Sage')
+    await refresh({ iris_name: 'Rowan', app_url: 'https://jot.home.test', addresses: [], web_push_contact: { ...contact, saved: 'mailto:me@home.test' } })
+    expect(find(wrapper, 'admin-node-name').element.value).toBe('')
+    expect(find(wrapper, 'admin-iris-name').element.value).toBe('Sage')
+    expect(find(wrapper, 'admin-app-url').element.value).toBe('https://jot.home.test')
+    expect(find(wrapper, 'admin-push-contact').element.value).toBe('mailto:me@home.test')
+    // Put back as the node has it, the field follows the node again.
+    await find(wrapper, 'admin-iris-name').setValue('Rowan')
+    await refresh({ addresses: [] })
+    expect(find(wrapper, 'admin-node-name').element.value).toBe('')
+    expect(find(wrapper, 'admin-iris-name').element.value).toBe('')
+    expect(find(wrapper, 'admin-app-url').element.value).toBe('')
+    expect(find(wrapper, 'admin-push').exists()).toBe(false)
+  })
+
+  it('shows the address and contact empty when the node answers a save without them', async () => {
+    const { wrapper } = await mountAdmin()
+    const { app_url: _url, web_push_contact: _contact, ...rest } = rhizome.state.nodeSettings
+    server.use(http.post('*/api/rhizome/v1/settings', () => HttpResponse.json(rest)))
+    await find(wrapper, 'admin-app-url').setValue('https://jot.home.test')
+    await find(wrapper, 'admin-app-url-save').trigger('click')
+    await vi.waitFor(() => expect(find(wrapper, 'admin-status').text()).toBe('Saved'))
+    expect(find(wrapper, 'admin-app-url').element.value).toBe('')
+    rhizome.state.nodeSettings = { ...rhizome.state.nodeSettings }
+    wrapper.unmount()
+    server.resetHandlers()
+    const again = await mountAdmin()
+    server.use(http.post('*/api/rhizome/v1/settings', () => HttpResponse.json({ ...rest, web_push_contact: { default: 'mailto:ops@home.test' } })))
+    await find(again.wrapper, 'admin-push-contact').setValue('me@home.test')
+    await find(again.wrapper, 'admin-push-contact-save').trigger('click')
+    await vi.waitFor(() => expect(find(again.wrapper, 'admin-status').text()).toBe('Saved'))
+    expect(find(again.wrapper, 'admin-push-contact').element.value).toBe('')
+  })
+
+  it('says the settings could not be read when the failure gives no reason', async () => {
+    vi.spyOn(useRhizome(), 'nodeSettings').mockRejectedValue(new Error(''))
+    const { wrapper } = await mountAdmin()
+    expect(find(wrapper, 'admin-error').text()).toBe("This node's settings could not be read.")
+  })
+
+  it('says so when the node has no address to share for the scope chosen', async () => {
+    const writeText = vi.fn().mockResolvedValue()
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+    server.use(http.post('*/api/rhizome/v1/settings', () => HttpResponse.json({ ...rhizome.state.nodeSettings, addresses: [] })))
+    const { wrapper } = await mountAdmin()
+    await find(wrapper, 'admin-copy-internet').trigger('click')
+    await vi.waitFor(() => expect(find(wrapper, 'admin-status').text()).toBe('The node has no address to share.'))
+    expect(writeText).not.toHaveBeenCalled()
+    expect(find(wrapper, 'admin-address').text()).toContain('home.test:4445')
+  })
+
+  it('reads again every few seconds only while visible and nothing is under way', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const reads = vi.spyOn(useRhizome(), 'nodeSettings')
+    const { wrapper } = await mountAdmin()
+    expect(reads).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(REFRESH_MS)
+    await flushPromises()
+    expect(reads).toHaveBeenCalledTimes(2)
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+    vi.advanceTimersByTime(REFRESH_MS)
+    delete document.visibilityState
+    expect(reads).toHaveBeenCalledTimes(2)
+    let finish
+    vi.spyOn(useRhizome(), 'saveNodeSettings').mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+    await find(wrapper, 'admin-node-name').setValue('Hearth')
+    await find(wrapper, 'admin-node-name-save').trigger('click')
+    vi.advanceTimersByTime(REFRESH_MS)
+    expect(reads).toHaveBeenCalledTimes(2)
+    finish({ ...rhizome.state.nodeSettings, name: 'Hearth' })
+    await vi.waitFor(() => expect(find(wrapper, 'admin-status').text()).toBe('Saved'))
   })
 })

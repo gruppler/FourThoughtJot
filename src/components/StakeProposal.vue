@@ -181,7 +181,6 @@ export default defineComponent({
     // swap renders, then animated from there once it has.
     watch(editing, () => {
       const el = root.value;
-      if (!el) return;
       const from = el.offsetHeight;
       nextTick(() => resizeFrom(el, from));
     }, { flush: "pre" });

@@ -8,6 +8,7 @@ import { rhizome } from '../../msw/handlers.js'
 import { server } from '../../msw/server.js'
 import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
+import { useRhizome } from 'src/services/rhizome/index.js'
 import AdminModelsPage, { SIGNIN_POLL_MS } from 'src/pages/admin/AdminModelsPage.vue'
 
 installQuasarPlugin()
@@ -239,5 +240,189 @@ describe('AdminModelsPage', () => {
     server.use(http.get('*/api/inference/settings', () => HttpResponse.json({ error: 'Node administrator is unavailable' }, { status: 403 })))
     const { wrapper } = await mountAdmin()
     expect(find(wrapper, 'admin-error').text()).toContain('Node administrator is unavailable')
+  })
+
+  it('says the settings could not be read when the failure gives no reason', async () => {
+    vi.spyOn(useRhizome(), 'inferenceSettings').mockRejectedValue(new Error(''))
+    const { wrapper } = await mountAdmin()
+    expect(find(wrapper, 'admin-error').text()).toBe('Model settings could not be read.')
+  })
+
+  it("says the mode's models could not be read when the failure gives no reason", async () => {
+    vi.spyOn(useRhizome(), 'inferenceModels').mockRejectedValue(new Error(''))
+    const { wrapper } = await mountAdmin()
+    expect(find(wrapper, 'admin-models-models-error').text()).toBe('Models could not be read.')
+  })
+
+  it('offers no models when the node sends no list, or none that can chat', async () => {
+    server.use(http.get('*/api/inference/models', () => HttpResponse.json({})))
+    const { wrapper } = await mountAdmin()
+    expect(select(wrapper, 'admin-models-chat').props('options')).toEqual([])
+    expect(select(wrapper, 'admin-models-chat').props('modelValue')).toBe(null)
+    expect(saveButton(wrapper).props('disable')).toBe(true)
+    wrapper.unmount()
+    rhizome.state.inference.catalogs.local = [{ id: 'gemma3:4b', tools: false }]
+    server.resetHandlers()
+    const again = await mountAdmin()
+    expect(select(again.wrapper, 'admin-models-chat').props('modelValue')).toBe(null)
+    expect(saveButton(again.wrapper).props('disable')).toBe(true)
+  })
+
+  it('names a model by its id when the node gives it no name', async () => {
+    rhizome.state.inference.catalogs.local = [{ id: 'qwen3:8b', tools: true }, { id: 'qwen3:1.7b', tools: true }, { id: 'gemma3:4b', tools: false }]
+    const { wrapper } = await mountAdmin()
+    expect(select(wrapper, 'admin-models-chat').props('options').map((o) => o.label)).toEqual(['qwen3:8b', 'qwen3:1.7b', "gemma3:4b (can't use tools)"])
+    expect(select(wrapper, 'admin-models-helper').props('options').map((o) => o.label)).toEqual(['qwen3:8b', 'qwen3:1.7b', 'gemma3:4b'])
+  })
+
+  it('takes changing a model and changing it back as no change', async () => {
+    const { wrapper } = await mountAdmin()
+    select(wrapper, 'admin-models-helper').vm.$emit('update:modelValue', 'qwen3:8b')
+    await flushPromises()
+    expect(saveButton(wrapper).props('disable')).toBe(false)
+    select(wrapper, 'admin-models-helper').vm.$emit('update:modelValue', 'qwen3:1.7b')
+    await flushPromises()
+    expect(saveButton(wrapper).props('disable')).toBe(true)
+  })
+
+  it('names no one when the node lists no accounts, or cannot be asked', async () => {
+    server.use(http.get('*/api/admin/speakers', () => HttpResponse.json({})))
+    const { wrapper } = await mountAdmin()
+    await flushPromises()
+    expect(find(wrapper, 'admin-models-excluded').exists()).toBe(false)
+    wrapper.unmount()
+    server.use(http.get('*/api/admin/speakers', () => HttpResponse.json({ error: 'database is locked' }, { status: 500 })))
+    const again = await mountAdmin()
+    await flushPromises()
+    expect(find(again.wrapper, 'admin-models-excluded').exists()).toBe(false)
+    expect(find(again.wrapper, 'admin-error').exists()).toBe(false)
+  })
+
+  it('counts an account with no standing as active, and names it by its login when it has no display name', async () => {
+    server.use(http.get('*/api/admin/speakers', () => HttpResponse.json({
+      accounts: [
+        { authority: 'member', account: { login_name: 'grace' }, access: {} },
+        { authority: 'member', access: {} }
+      ]
+    })))
+    const { wrapper } = await mountAdmin()
+    await flushPromises()
+    expect(find(wrapper, 'admin-models-excluded').text()).toContain('grace and ')
+    expect(find(wrapper, 'admin-models-excluded').text()).toContain("can't use this mode")
+  })
+
+  it('names no one for a mode this page does not know', async () => {
+    Object.assign(rhizome.state.inference, { mode: 'cluster', selected_profile: 'cluster', profiles: { cluster: { model: 'big' } } })
+    const { wrapper } = await mountAdmin()
+    await flushPromises()
+    expect(find(wrapper, 'admin-models-excluded').exists()).toBe(false)
+    expect(find(wrapper, 'admin-models-models-error').text()).toBe('Unknown inference mode')
+  })
+
+  it('says the settings could not be saved when the failure gives no reason', async () => {
+    vi.spyOn(useRhizome(), 'saveInferenceSettings').mockRejectedValue(new Error(''))
+    const { wrapper } = await mountAdmin()
+    select(wrapper, 'admin-models-chat').vm.$emit('update:modelValue', 'qwen3:1.7b')
+    await flushPromises()
+    await save(wrapper)
+    expect(find(wrapper, 'admin-status').text()).toBe('The model settings could not be saved.')
+  })
+
+  describe('ChatGPT connections', () => {
+    function subscription (connection) {
+      Object.assign(rhizome.state.inference, {
+        mode: 'subscription',
+        selected_profile: 'subscription:chatgpt',
+        profiles: { 'subscription:chatgpt': { provider: 'chatgpt', ...(connection ? { connection } : {}), model: 'gpt-5.1', helper_model: 'gpt-5.1' } }
+      })
+    }
+    const connectionRow = (wrapper, label) => wrapper.findAll('[data-test="admin-models-connection"]').find((row) => row.text().includes(label))
+
+    it('picks the first connected account when the saved profile names none', async () => {
+      rhizome.state.inference.connections['conn-7'] = { pending: false, connected: false, label: 'ChatGPT · conn-7' }
+      connected('conn-9')
+      subscription(null)
+      const { wrapper } = await mountAdmin()
+      expect(radio(wrapper, 'admin-models-connection').props('modelValue')).toBe('conn-9')
+      // An account that is not connected and gives no reason says so plainly.
+      expect(connectionRow(wrapper, 'conn-7').find('[data-test="admin-models-connection-state"]').text()).toBe('Not connected')
+    })
+
+    it('switches to another connected account and saves it', async () => {
+      connected('conn-8')
+      connected('conn-9')
+      subscription('conn-8')
+      const { wrapper } = await mountAdmin()
+      expect(saveButton(wrapper).props('disable')).toBe(true)
+      connectionRow(wrapper, 'conn-9').findComponent({ name: 'QRadio' }).vm.$emit('update:modelValue', 'conn-9')
+      await flushPromises()
+      expect(saveButton(wrapper).props('disable')).toBe(false)
+      await save(wrapper)
+      expect(rhizome.state.inference.profiles['subscription:chatgpt']).toMatchObject({ connection: 'conn-9', model: 'gpt-5.1' })
+    })
+
+    it('keeps the chosen account when another is disconnected, and says Disconnected when the node gives no word', async () => {
+      connected('conn-8')
+      connected('conn-9')
+      subscription('conn-9')
+      server.use(http.post('*/api/inference/disconnect', async ({ request }) => {
+        const { connection } = await request.json()
+        Object.assign(rhizome.state.inference.connections[connection], { connected: false, message: 'Signed out' })
+        return HttpResponse.json({ ok: true })
+      }))
+      const { wrapper } = await mountAdmin()
+      await connectionRow(wrapper, 'conn-8').find('[data-test="admin-models-disconnect"]').trigger('click')
+      await flushPromises()
+      expect(find(wrapper, 'admin-status').text()).toBe('Disconnected')
+      expect(connectionRow(wrapper, 'conn-8').find('[data-test="admin-models-connection-state"]').text()).toBe('Signed out')
+      expect(connectionRow(wrapper, 'conn-9').findComponent({ name: 'QRadio' }).props('modelValue')).toBe('conn-9')
+    })
+
+    it('says why an account could not be disconnected, and keeps it', async () => {
+      connected('conn-9')
+      subscription('conn-9')
+      server.use(http.post('*/api/inference/disconnect', () => HttpResponse.json({ error: 'OpenAI is unavailable' }, { status: 502 })))
+      const reads = vi.spyOn(useRhizome(), 'inferenceSettings')
+      const { wrapper } = await mountAdmin()
+      await find(wrapper, 'admin-models-disconnect').trigger('click')
+      await flushPromises()
+      expect(find(wrapper, 'admin-status').text()).toBe('OpenAI is unavailable')
+      expect(reads).toHaveBeenCalledTimes(1)
+      expect(find(wrapper, 'admin-models-connection-state').text()).toBe('Connected')
+    })
+
+    it('does not let an older read put back its settings over a newer one', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+      connected('conn-9')
+      subscription('conn-9')
+      rhizome.state.inference.connections['conn-8'] = { pending: true, connected: false, checks: 99, label: 'ChatGPT · conn-8', message: 'Waiting for sign-in' }
+      const { wrapper } = await mountAdmin()
+      let older
+      vi.spyOn(useRhizome(), 'inferenceSettings').mockReturnValueOnce(new Promise((resolve) => { older = resolve }))
+      await vi.advanceTimersByTimeAsync(SIGNIN_POLL_MS)
+      await vi.advanceTimersByTimeAsync(SIGNIN_POLL_MS)
+      await flushPromises()
+      older({ revision: 1, mode: 'api', profiles: { api: { model: 'gpt-5' } }, selected_profile: 'api', providers: [] })
+      await flushPromises()
+      expect(radio(wrapper, 'admin-models-mode-subscription').props('modelValue')).toBe('subscription')
+      expect(find(wrapper, 'admin-models-subscription').exists()).toBe(true)
+    })
+
+    it('does not show the failure of a read a newer one replaced', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+      connected('conn-9')
+      subscription('conn-9')
+      rhizome.state.inference.connections['conn-8'] = { pending: true, connected: false, checks: 99, label: 'ChatGPT · conn-8', message: 'Waiting for sign-in' }
+      const { wrapper } = await mountAdmin()
+      let fail
+      vi.spyOn(useRhizome(), 'inferenceSettings').mockReturnValueOnce(new Promise((resolve, reject) => { fail = reject }))
+      await vi.advanceTimersByTimeAsync(SIGNIN_POLL_MS)
+      await vi.advanceTimersByTimeAsync(SIGNIN_POLL_MS)
+      await flushPromises()
+      fail(new Error('Node administrator is unavailable'))
+      await flushPromises()
+      expect(find(wrapper, 'admin-error').exists()).toBe(false)
+      expect(find(wrapper, 'admin-models-subscription').exists()).toBe(true)
+    })
   })
 })

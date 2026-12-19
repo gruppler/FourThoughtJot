@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { CHECK_MS, FRESH_MS, applyUpdate, checkForUpdate, holdUpdate, offerUpdate, resetAppUpdate, setBusy, state, watchForUpdates } from 'src/services/app-update.js'
+import { CHECK_MS, FRESH_MS, applyUpdate, checkForUpdate, holdUpdate, isBusy, offerUpdate, resetAppUpdate, setBusy, state, watchForUpdates } from 'src/services/app-update.js'
 
 let hidden = false
 let reload
@@ -98,6 +98,63 @@ describe('app updates', () => {
     expect(reload).not.toHaveBeenCalled()
     holdUpdate('chat-draft', false)
     worker.dispatchEvent(new Event('controllerchange'))
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('has nothing under way when the app starts', async () => {
+    vi.resetModules()
+    const fresh = await import('src/services/app-update.js')
+    expect(fresh.isBusy()).toBe(false)
+    fresh.holdUpdate('chat-draft', true)
+    expect(fresh.isBusy()).toBe(true)
+    fresh.resetAppUpdate()
+  })
+
+  it("treats a busy check that is not a function as nothing under way", () => {
+    setBusy(() => true)
+    expect(isBusy()).toBe(true)
+    setBusy('staking')
+    expect(isBusy()).toBe(false)
+  })
+
+  it('keeps checking when asking for a new version fails', async () => {
+    vi.useFakeTimers()
+    const registration = { ...fakeRegistration(), update: vi.fn().mockRejectedValue(new Error('offline')) }
+    watchForUpdates(registration)
+    await vi.advanceTimersByTimeAsync(CHECK_MS * 2)
+    expect(registration.update).toHaveBeenCalledTimes(2)
+  })
+
+  it('listens for the app coming back into view only once', () => {
+    const first = fakeRegistration()
+    const second = fakeRegistration()
+    watchForUpdates(first)
+    watchForUpdates(second)
+    setHidden(false)
+    expect(first.update).not.toHaveBeenCalled()
+    expect(second.update).toHaveBeenCalledTimes(1)
+  })
+
+  it('takes a version offered without a registration through the one being watched', () => {
+    const registration = fakeRegistration()
+    watchForUpdates(registration)
+    offerUpdate()
+    setHidden(true)
+    expect(registration.waiting.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' })
+  })
+
+  it('reloads at once when no worker is waiting', () => {
+    applyUpdate()
+    expect(state.applying).toBe(true)
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('reloads at once where there is no navigator to hand over to', () => {
+    const registration = fakeRegistration()
+    offerUpdate(registration)
+    vi.stubGlobal('navigator', undefined)
+    applyUpdate()
+    expect(registration.waiting.postMessage).not.toHaveBeenCalled()
     expect(reload).toHaveBeenCalledTimes(1)
   })
 

@@ -242,7 +242,6 @@ export default defineComponent({
     }
     const warmthStatus = computed(() => {
       const state = warmth.value;
-      if (!state?.model) return "";
       if (warmingUp.value) return t("Loading {model}…", { model: state.model });
       if (state.loaded === null) return t("Ollama is not answering");
       if (!state.loaded) return t("Not loaded: the next answer waits for it to load");

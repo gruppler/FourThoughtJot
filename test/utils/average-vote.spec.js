@@ -14,4 +14,8 @@ describe('averageVote', () => {
   it('leaves verity out of a question', () => {
     expect(averageVote({ aggregate: { verity: 0.7, valence: 0.4, count: 1 }, question: true })).toEqual({ verity: null, valence: 0.4, votes: 1 })
   })
+
+  it('leaves out a score no vote gave', () => {
+    expect(averageVote({ aggregate: { verity: null, valence: Number.NaN, count: 3 } })).toEqual({ verity: null, valence: null, votes: 3 })
+  })
 })

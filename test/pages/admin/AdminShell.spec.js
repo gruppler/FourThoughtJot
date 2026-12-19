@@ -3,7 +3,7 @@ import { h } from 'vue'
 import { RouterView } from 'vue-router'
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
-import { Screen } from 'quasar'
+import { QTooltip, Screen } from 'quasar'
 import { rhizome } from '../../msw/handlers.js'
 import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../../helpers/app.js'
 import { useNotificationsStore } from 'stores/notifications'
@@ -83,6 +83,25 @@ describe('AdminShell', () => {
     }
     await mountShell('/admin/network?notification=n-1&request=rhizome:willow')
     await vi.waitFor(() => expect(rhizome.state.feedback['spk-operator'].incoming[0].status).toBe('read'))
+  })
+
+  it('marks a notification already in the list read when a link to it opens', async () => {
+    const item = { id: 'n-3', direction: 'in', status: 'unread', event: 'connection', action: 'decide', note: '', created_at: 1, sender: { node_id: 'rhizome:willow', name: 'Willow' }, target: { node_id: 'rhizome:willow', thought: '' } }
+    rhizome.state.feedback['spk-operator'] = { incoming: [{ ...item }], outgoing: [] }
+    const { router } = await mountShell('/admin/node')
+    const notifications = useNotificationsStore()
+    notifications.incoming = [{ ...item }]
+    const setStatus = vi.spyOn(notifications, 'setStatus')
+    await router.push('/admin/network?notification=n-3')
+    expect(setStatus).toHaveBeenCalledWith(expect.objectContaining({ id: 'n-3', event: 'connection', sender: item.sender }), 'read')
+    await vi.waitFor(() => expect(rhizome.state.feedback['spk-operator'].incoming[0].status).toBe('read'))
+  })
+
+  it('names the way back in a tooltip on a phone', async () => {
+    const { wrapper } = await mountShell('/admin/people', { wide: false })
+    expect(find(wrapper, 'admin-back').attributes('aria-label')).toBe('Back')
+    find(wrapper, 'admin-back').findComponent(QTooltip).vm.show()
+    await vi.waitFor(() => expect(document.body.querySelector('.q-tooltip')?.textContent).toBe('Back'))
   })
 
   it('shows what waits beside each page', async () => {

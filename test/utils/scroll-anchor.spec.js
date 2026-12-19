@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { anchorOf, scrollFor } from 'src/utils/scroll-anchor.js'
+import { anchorOf, barBottom, scrollFor } from 'src/utils/scroll-anchor.js'
 
 const item = (id, top, height) => ({ id, getBoundingClientRect: () => ({ top, bottom: top + height }) })
 const idOf = (el) => el.id
@@ -25,5 +25,24 @@ describe('scrollFor', () => {
     const items = [item('c', 600, 100)]
     expect(scrollFor({ ids: ['b', 'c'], offset: 40 }, items, 100, idOf)).toBe(1000 + 600 - 100 - 40)
     expect(scrollFor({ ids: ['x'], offset: 0 }, items, 100, idOf)).toBeNull()
+  })
+})
+
+describe('barBottom', () => {
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  it('puts the top of the view at the top of the page when there is no bar', () => {
+    expect(barBottom(null)).toBe(0)
+  })
+
+  it('adds the bar\'s height to where it sticks', () => {
+    document.body.innerHTML = '<div style="position: sticky; top: 56px"></div><div></div>'
+    const [stuck, plain] = document.body.children
+    Object.defineProperty(stuck, 'offsetHeight', { value: 40 })
+    Object.defineProperty(plain, 'offsetHeight', { value: 30 })
+    expect(barBottom(stuck)).toBe(96)
+    expect(barBottom(plain)).toBe(30)
   })
 })

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // DOMPurify does not sanitise under happy-dom (it keeps <script> and drops
 // <p>), so these run in jsdom, as close to a browser as the suite gets.
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { safeMarkdown, thoughtRoute } from 'src/utils/safe-markdown.js'
 
 describe('safeMarkdown', () => {
@@ -23,6 +23,25 @@ describe('safeMarkdown', () => {
     expect(html).toContain('data-route="/t/42?peer=peer-1"')
     expect(html).not.toContain('target=')
   })
+
+  it('renders nothing for a missing text', () => {
+    expect(safeMarkdown(null)).toBe('')
+  })
+})
+
+describe('safeMarkdown without a working sanitiser', () => {
+  afterEach(() => {
+    vi.doUnmock('dompurify')
+    vi.resetModules()
+  })
+
+  it('shows the text as written, escaped, never as HTML', async () => {
+    vi.resetModules()
+    vi.doMock('dompurify', () => ({ default: () => ({ isSupported: false, addHook: () => {} }) }))
+    const { safeMarkdown: unsupported } = await import('src/utils/safe-markdown.js')
+    expect(unsupported('<b class="x">Tom & Jerry\'s</b>')).toBe('<p>&#60;b class=&#34;x&#34;&#62;Tom &#38; Jerry&#39;s&#60;/b&#62;</p>')
+    expect(unsupported(undefined)).toBe('<p></p>')
+  })
 })
 
 describe('thoughtRoute', () => {
@@ -35,7 +54,8 @@ describe('thoughtRoute', () => {
     ['/fourthought?thought=a79e9d01%3A183', '/t/a79e9d01%3A183'],
     ['/fourthought', null],
     ['/iris?thought=7', null],
-    ['https://other.example/fourthought?thought=7', null]
+    ['https://other.example/fourthought?thought=7', null],
+    ['http://[not a host', null]
   ])('%s → %s', (href, route) => {
     expect(thoughtRoute(href)).toBe(route)
   })

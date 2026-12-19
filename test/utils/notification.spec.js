@@ -28,4 +28,9 @@ describe('notificationRoute', () => {
     expect(notificationRoute({ id: 'l', event: 'listeners', sender: {}, target: {} }))
       .toEqual({ path: '/admin/node', query: { notification: 'l' }, hash: '#listeners' })
   })
+
+  it('opens a connection request from an unnamed node on the Network page', () => {
+    expect(notificationRoute({ id: 'n', event: 'connection' }))
+      .toEqual({ path: '/admin/network', query: { notification: 'n' } })
+  })
 })

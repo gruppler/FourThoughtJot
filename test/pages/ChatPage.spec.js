@@ -3,13 +3,20 @@ import { h } from 'vue'
 import { RouterView } from 'vue-router'
 import { mount, flushPromises, DOMWrapper, enableAutoUnmount } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
+import { QBtn, QMenu, QTooltip, Screen } from 'quasar'
+import { HttpResponse } from 'msw'
+import { server } from '../msw/server.js'
+import { useRhizome } from 'src/services/rhizome/index.js'
 import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
-import ChatPage from 'src/pages/ChatPage.vue'
+import ChatPage, { threadPrompt } from 'src/pages/ChatPage.vue'
 import { useChatStore } from 'src/stores/chat.js'
 import { LEAVE_MS, PRESS_MS } from 'src/composables/thought-peek.js'
 import { iconPath } from '../helpers/icon.js'
+import { SETTLE_MS } from 'src/utils/height-transition.js'
+import { storePlace } from 'src/utils/places.js'
+import UndoToast from 'src/components/UndoToast.vue'
 import ICONS from 'src/icons.js'
 
 installQuasarPlugin()
@@ -863,4 +870,657 @@ describe('ChatPage stake proposals', () => {
     await flushPromises()
     expect(rhizome.state.runKwargs.at(-1)).toMatchObject({ confirm_stakes: true })
   })
+})
+
+describe('ChatPage details', () => {
+  const said = (text) => [{ role: 'user', content: text }, { role: 'assistant', content: `You said: ${text}` }]
+  const page = (wrapper) => wrapper.findComponent(ChatPage)
+
+  /** The text of the tooltip of `el`, once shown. */
+  async function tooltip (el) {
+    const tip = el.findComponent(QTooltip)
+    tip.vm.show()
+    await vi.waitFor(() => expect(document.body.querySelector('.q-tooltip')).not.toBeNull())
+    const text = [...document.body.querySelectorAll('.q-tooltip')].at(-1).textContent.trim()
+    tip.vm.hide()
+    await vi.waitFor(() => expect(document.body.querySelector('.q-tooltip')).toBeNull())
+    return text
+  }
+
+  function fakeSockets () {
+    const sockets = []
+    vi.stubGlobal('WebSocket', class {
+      constructor () { sockets.push(this) }
+      emit (event) { this.onmessage?.({ data: JSON.stringify(event) }) }
+      close () {}
+    })
+    return sockets
+  }
+
+  async function ask (wrapper, text) {
+    await wrapper.find('textarea').setValue(text)
+    await find(wrapper, 'composer').trigger('submit')
+  }
+
+  it('reads no thread from a message without content', () => {
+    expect(threadPrompt(undefined)).toBeNull()
+    expect(threadPrompt('Integrate [this thread](/fourthought?thought=3).')).toBe('/t/3')
+  })
+
+  it('explains each of its buttons in a tooltip', async () => {
+    rhizome.state.features = ['thinking']
+    rhizome.state.chats['spk-alice'] = { revision: 1, messages: said('One') }
+    const { wrapper } = await mountChat()
+    await vi.waitFor(() => expect(find(wrapper, 'chat-think').exists()).toBe(true))
+    const turn = (i) => wrapper.findAll('[data-message-index]')[i]
+    expect(await tooltip(turn(0).find('[data-test="message-edit-start"]'))).toBe('Edit and send again')
+    expect(await tooltip(turn(0).find('[data-test="message-delete"]'))).toBe('Delete with its answer')
+    expect(await tooltip(turn(1).find('[data-test="message-delete"]'))).toBe('Delete')
+    expect(await tooltip(turn(1).find('[data-test="message-regenerate"]'))).toBe('Answer again')
+    expect(await tooltip(find(wrapper, 'chat-reference-open'))).toBe('Refer Iris to a thought')
+    expect(await tooltip(find(wrapper, 'chat-commands-open'))).toBe('Commands')
+    expect(await tooltip(find(wrapper, 'chat-think'))).toBe('Let Iris think before answering')
+    await find(wrapper, 'chat-think').trigger('click')
+    expect(await tooltip(find(wrapper, 'chat-think'))).toBe("Iris thinks before answering. Slower, and only where the node's model can think")
+    expect(await tooltip(find(wrapper, 'send'))).toBe('Send')
+    await turn(0).find('[data-test="message-edit-start"]').trigger('click')
+    expect(await tooltip(find(wrapper, 'message-edit-attach'))).toBe('Refer Iris to a thought')
+    rhizome.state.chatAnswer = null
+    await find(wrapper, 'message-edit-send').trigger('click')
+    await vi.waitFor(() => expect(find(wrapper, 'stop').exists()).toBe(true))
+    expect(await tooltip(find(wrapper, 'stop'))).toBe('Stop and take the message back')
+  })
+
+  describe('when something goes wrong', () => {
+    const fails = (err) => vi.spyOn(useRhizome(), 'chatRun').mockRejectedValueOnce(err)
+
+    it('says why a message got no answer, in words for each kind of failure', async () => {
+      rhizome.state.chats['spk-alice'] = { revision: 1, messages: [{ role: 'user', content: 'Hi' }] }
+      const { wrapper } = await mountChat()
+      const banner = async () => {
+        await find(wrapper, 'retry').trigger('click')
+        await vi.waitFor(() => expect(find(wrapper, 'error').exists()).toBe(true))
+        return find(wrapper, 'error').text()
+      }
+      fails({ kind: 'forbidden', message: 'use_paid_models is not enabled for this account' })
+      expect(await banner()).toBe('use_paid_models is not enabled for this account')
+      fails({ kind: 'forbidden', message: '' })
+      expect(await banner()).toBe('Iris is not enabled for this account')
+      fails({ kind: 'network', message: 'Failed to fetch' })
+      expect(await banner()).toBe("Can't reach your node. Try again when you're back online.")
+      fails({ kind: 'server', message: '' })
+      expect(await banner()).toBe("Iris couldn't answer")
+      await find(wrapper, 'retry').trigger('click')
+      await vi.waitFor(() => expect(find(wrapper, 'message-assistant').exists()).toBe(true))
+      expect(find(wrapper, 'error').exists()).toBe(false)
+      expect(page(wrapper).vm.errorText).toBe('')
+    })
+
+    it('says the conversation was reloaded after another tab changed it, offering no retry', async () => {
+      const { wrapper } = await mountChat()
+      rhizome.state.chats['spk-alice'] = { revision: 4, messages: [{ role: 'user', content: 'From elsewhere' }] }
+      await ask(wrapper, 'Here')
+      await vi.waitFor(() => expect(find(wrapper, 'error').exists()).toBe(true))
+      expect(find(wrapper, 'error').text()).toBe('The conversation changed in another tab, so it was reloaded. Send your message again.')
+      expect(find(wrapper, 'unanswered').exists()).toBe(false)
+      expect(wrapper.find('textarea').element.value).toBe('Here')
+    })
+
+    it('puts the message back in the box when it cannot be sent, unless something new was typed meanwhile', async () => {
+      const { wrapper } = await mountChat()
+      server.use(...rhizome({ 'PUT /api/chat/history': () => HttpResponse.json({ error: 'disk full' }, { status: 500 }) }))
+      await ask(wrapper, 'Hello')
+      await vi.waitFor(() => expect(find(wrapper, 'error').text()).toBe('disk full'))
+      expect(wrapper.find('textarea').element.value).toBe('Hello')
+
+      const gate = {}
+      server.use(...rhizome({
+        'PUT /api/chat/history': () => new Promise((resolve) => {
+          gate.release = () => resolve(HttpResponse.json({ error: 'disk full' }, { status: 500 }))
+        })
+      }))
+      await ask(wrapper, 'Second')
+      await vi.waitFor(() => expect(gate.release).toBeTypeOf('function'))
+      await wrapper.find('textarea').setValue('Third')
+      gate.release()
+      await vi.waitFor(() => expect(useChatStore().running).toBe(false))
+      await flushPromises()
+      expect(wrapper.find('textarea').element.value).toBe('Third')
+    })
+  })
+
+  it('sends nothing empty, and nothing more while Iris answers', async () => {
+    rhizome.state.chatAnswer = null
+    const { wrapper } = await mountChat()
+    const puts = []
+    server.events.on('request:start', ({ request }) => { if (request.method === 'PUT') puts.push(request.url) })
+    await find(wrapper, 'composer').trigger('submit')
+    await flushPromises()
+    expect(puts).toEqual([])
+    await ask(wrapper, 'First')
+    await vi.waitFor(() => expect(Object.keys(rhizome.state.chatRuns)).toHaveLength(1))
+    await ask(wrapper, 'Second')
+    await flushPromises()
+    expect(puts).toHaveLength(1)
+    expect(wrapper.find('textarea').element.value).toBe('Second')
+    useChatStore().reset()
+  })
+
+  it('shows each step Iris takes by what it does, or by its tool, with its result', async () => {
+    rhizome.state.chatAnswer = null
+    const sockets = fakeSockets()
+    const { wrapper } = await mountChat()
+    await ask(wrapper, 'Look it up')
+    await vi.waitFor(() => expect(sockets).toHaveLength(1))
+    sockets[0].emit({ type: 'tool_call', tool: 'fourthought_read', description: 'Reading thoughts' })
+    await flushPromises()
+    expect(find(wrapper, 'step').text()).toBe('Reading thoughts')
+    sockets[0].emit({ type: 'tool_call', tool: 'web_search' })
+    sockets[0].emit({ type: 'tool_result', tool: 'web_search', result: '3 pages' })
+    await flushPromises()
+    expect(find(wrapper, 'step').text()).toBe('web_search')
+    await find(wrapper, 'steps').find('.q-item').trigger('click')
+    await vi.waitFor(() => expect(find(wrapper, 'steps').findAll('li')).toHaveLength(2))
+    const [read, web] = find(wrapper, 'steps').findAll('li')
+    expect(read.text()).toBe('Reading thoughts')
+    expect(read.find('.chat-page__result').exists()).toBe(false)
+    expect(web.find('.chat-page__result').text()).toBe('3 pages')
+    expect(web.text()).toContain('web_search')
+    sockets[0].emit({ type: 'completed', result: { response: 'Found.' } })
+    await vi.waitFor(() => expect(find(wrapper, 'running').exists()).toBe(false))
+  })
+
+  it('follows a thought linked in the answer being written, and nothing else clicked in it', async () => {
+    rhizome.state.chatAnswer = null
+    const sockets = fakeSockets()
+    const { router, wrapper } = await mountChat()
+    await ask(wrapper, 'Which one?')
+    await vi.waitFor(() => expect(sockets).toHaveLength(1))
+    sockets[0].emit({ type: 'content_delta', delta: 'This one: #2, I think' })
+    await flushPromises()
+    await find(wrapper, 'streaming').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/chat')
+    await find(wrapper, 'streaming').find('a').trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/t/2'))
+    useChatStore().reset()
+  })
+
+  it('lets a finger moving off a link, or a cancelled touch, show nothing, and keeps the link menu away', async () => {
+    rhizome.state.chats['spk-alice'] = { revision: 1, messages: [{ role: 'user', content: 'Why?' }, { role: 'assistant', content: 'Because of #2.' }] }
+    const { wrapper } = await mountChat()
+    const link = wrapper.find('.chat-page__markdown a[data-route]')
+    link.element.getBoundingClientRect = () => ({ top: 400, bottom: 420, left: 20, right: 40 })
+    const peek = () => wrapper.find('[data-test="thought-peek"]')
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    for (const end of ['touchmove', 'touchcancel']) {
+      await link.trigger('touchstart')
+      await link.trigger(end)
+      await vi.advanceTimersByTimeAsync(PRESS_MS + 50)
+      expect(peek().exists()).toBe(false)
+    }
+    vi.useRealTimers()
+    const onLink = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+    link.element.dispatchEvent(onLink)
+    expect(onLink.defaultPrevented).toBe(true)
+    const beside = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+    wrapper.find('.chat-page__markdown').element.dispatchEvent(beside)
+    expect(beside.defaultPrevented).toBe(false)
+  })
+
+  describe('on a phone', () => {
+    it('gives a finger full-size buttons by each message', async () => {
+      vi.stubGlobal('matchMedia', (query) => ({ matches: query === '(pointer: coarse)' }))
+      rhizome.state.features = ['answer_versions']
+      rhizome.state.chats['spk-alice'] = { revision: 1, messages: [{ role: 'user', content: 'One' }, { role: 'assistant', content: 'A', versions: [{ content: 'A' }, { content: 'B' }] }] }
+      const { wrapper } = await mountChat()
+      const sizes = findAll(wrapper, 'message-actions').flatMap((a) => a.findAllComponents(QBtn).map((b) => b.props('size')))
+      expect(sizes).toHaveLength(6)
+      expect(new Set(sizes)).toEqual(new Set(['md']))
+    })
+
+    it('takes a browser without media queries for one with a mouse', async () => {
+      vi.stubGlobal('matchMedia', undefined)
+      rhizome.state.chats['spk-alice'] = { revision: 1, messages: said('One') }
+      const { wrapper } = await mountChat()
+      expect(new Set(find(wrapper, 'message-actions').findAllComponents(QBtn).map((b) => b.props('size')))).toEqual(new Set(['12px']))
+      await wrapper.find('textarea').setValue('Two')
+      await wrapper.find('textarea').trigger('keydown', { key: 'Enter' })
+      await vi.waitFor(() => expect(findAll(wrapper, 'message-assistant')).toHaveLength(2))
+    })
+
+    it('lists the commands roomily, with the help on its own line', async () => {
+      Screen.lt.sm = true
+      try {
+        const { wrapper } = await mountChat()
+        await wrapper.find('textarea').setValue('/cl')
+        const [clear] = findAll(wrapper, 'chat-command')
+        expect(clear.findAll('.q-item__label').map((l) => l.text())).toEqual(['/clear', 'Start a new conversation'])
+        expect(clear.classes()).not.toContain('q-item--dense')
+      } finally {
+        Screen.lt.sm = false
+      }
+    })
+  })
+
+  it('pages on to a later answer', async () => {
+    rhizome.state.features = ['answer_versions']
+    rhizome.state.chats['spk-alice'] = { revision: 1, messages: [{ role: 'user', content: 'One' }, { role: 'assistant', content: 'A', versions: [{ content: 'A' }, { content: 'B' }] }] }
+    const { wrapper } = await mountChat()
+    expect(find(wrapper, 'message-version').text()).toBe('1/2')
+    await find(wrapper, 'message-version-next').trigger('click')
+    await vi.waitFor(() => expect(find(wrapper, 'message-version').text()).toBe('2/2'))
+    expect(wrapper.find('[data-message-index="1"] .chat-page__markdown').text()).toBe('B')
+    // An answer without versions counts as its first.
+    expect(page(wrapper).vm.versionOf({ content: 'C' })).toBe(0)
+  })
+
+  it('answers again as asked in words, by Enter or by its button, and forgets the words when the menu closes', async () => {
+    rhizome.state.chats['spk-alice'] = { revision: 1, messages: said('One') }
+    const { wrapper } = await mountChat()
+    const body = new DOMWrapper(document.body)
+    const hint = () => body.find('[data-test="regenerate-hint"]')
+    const open = async () => {
+      await find(wrapper, 'message-regenerate').trigger('click')
+      await vi.waitFor(() => expect(hint().exists()).toBe(true))
+    }
+    const asked = () => Object.values(rhizome.state.chatRuns).map((r) => r.prompt)
+
+    await open()
+    await hint().trigger('keydown', { key: 'Enter' })
+    await hint().setValue('in French')
+    await hint().trigger('keydown', { key: 'Enter' })
+    await vi.waitFor(() => expect(asked()).toEqual(['One\n\n(in French)']))
+    await vi.waitFor(() => expect(find(wrapper, 'message-regenerate').exists()).toBe(true))
+
+    await open()
+    expect(hint().element.value).toBe('')
+    await hint().setValue('shorter')
+    const menu = find(wrapper, 'message-regenerate').findComponent(QMenu)
+    menu.vm.hide()
+    await vi.waitFor(() => expect(menu.emitted('hide')).toHaveLength(1))
+    await open()
+    expect(hint().element.value).toBe('')
+    await hint().setValue('as a poem')
+    await body.find('[data-test="regenerate-hint-send"]').trigger('click')
+    await vi.waitFor(() => expect(asked()).toEqual(['One\n\n(in French)', 'One\n\n(as a poem)']))
+  })
+
+  describe('slash commands, further', () => {
+    const key = (el, name) => {
+      const event = new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true })
+      el.dispatchEvent(event)
+      return event
+    }
+    const names = (wrapper) => findAll(wrapper, 'chat-command').map((c) => c.find('.text-weight-medium').text())
+    const selected = (wrapper) => findAll(wrapper, 'chat-command').findIndex((c) => c.attributes('aria-selected') === 'true')
+
+    it('leaves the keys alone while no commands are listed', async () => {
+      const { wrapper } = await mountChat()
+      const input = wrapper.find('textarea')
+      await input.setValue('Hello')
+      for (const name of ['ArrowDown', 'ArrowUp', 'Tab', 'Escape']) expect(key(input.element, name).defaultPrevented).toBe(false)
+      expect(input.element.value).toBe('Hello')
+    })
+
+    it('says when no command matches', async () => {
+      const { wrapper } = await mountChat()
+      await wrapper.find('textarea').setValue('/zz')
+      expect(find(wrapper, 'chat-command-none').text()).toBe('No commands match')
+      expect(findAll(wrapper, 'chat-command')).toHaveLength(0)
+    })
+
+    it('moves with the arrows in the box and in the list and with the pointer, and Tab takes the one marked', async () => {
+      const { wrapper } = await mountChat()
+      const input = wrapper.find('textarea')
+      await input.setValue('/')
+      await input.trigger('keydown', { key: 'ArrowDown' })
+      expect(selected(wrapper)).toBe(1)
+      await find(wrapper, 'chat-commands').trigger('keydown', { key: 'ArrowUp' })
+      expect(selected(wrapper)).toBe(0)
+      const third = findAll(wrapper, 'chat-command')[2]
+      await third.trigger('mouseenter')
+      expect(selected(wrapper)).toBe(2)
+      // Pressing on one keeps the focus in the box.
+      expect(key(third.element, 'x').defaultPrevented).toBe(false)
+      const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+      third.element.dispatchEvent(press)
+      expect(press.defaultPrevented).toBe(true)
+      await input.trigger('keydown', { key: 'Tab' })
+      await flushPromises()
+      expect(names(wrapper)).toEqual([])
+      expect(input.element.value).toBe('Find thoughts on this node that support, contradict or extend my recent thoughts, and link them.')
+    })
+
+    it('takes nothing on Enter when the command marked has just left the list', async () => {
+      const { wrapper } = await mountChat()
+      const input = wrapper.find('textarea')
+      await input.setValue('/')
+      await input.trigger('keydown', { key: 'ArrowUp' })
+      expect(selected(wrapper)).toBe(6)
+      input.element.value = '/cl'
+      input.element.dispatchEvent(new Event('input'))
+      key(input.element, 'Enter')
+      await flushPromises()
+      expect(input.element.value).toBe('/cl')
+      expect(document.body.querySelector('[data-test="clear-confirm"]')).toBeNull()
+      expect(names(wrapper)).toEqual(['/clear'])
+    })
+
+    it('puts the list away when its menu closes, and stays shut when the menu asks to open', async () => {
+      const { wrapper } = await mountChat()
+      const input = wrapper.find('textarea')
+      await input.setValue('/')
+      const menu = wrapper.findComponent(QMenu)
+      menu.vm.hide()
+      await flushPromises()
+      expect(input.element.value).toBe('')
+      expect(find(wrapper, 'chat-commands').exists()).toBe(false)
+      menu.vm.show()
+      await flushPromises()
+      expect(find(wrapper, 'chat-commands').exists()).toBe(false)
+    })
+
+    it('integrates nothing while Iris answers, and keeps the thought when the node refuses its thread', async () => {
+      rhizome.state.chatAnswer = null
+      const { wrapper } = await mountChat()
+      const chat = useChatStore()
+      const input = wrapper.find('textarea')
+      await ask(wrapper, 'Busy')
+      await vi.waitFor(() => expect(Object.keys(rhizome.state.chatRuns)).toHaveLength(1))
+      chat.attach({ id: 2, type: 'reflection', thought: 'It rose.' })
+      await input.setValue('/integrate')
+      await input.trigger('keydown', { key: 'Enter' })
+      await flushPromises()
+      expect(chat.attached.map((r) => r.id)).toEqual(['2'])
+      expect(chat.messages).toEqual([{ role: 'user', content: 'Busy' }])
+
+      chat.reset()
+      await chat.load()
+      chat.attach({ id: 404, type: 'statement', thought: 'Gone.' })
+      await input.setValue('/integrate')
+      await input.trigger('keydown', { key: 'Enter' })
+      await vi.waitFor(() => expect(find(wrapper, 'error').exists()).toBe(true))
+      expect(chat.attached).toEqual([{ id: '404', peer_id: null, type: 'statement', thought: 'Gone.' }])
+      expect(input.element.value).toBe('')
+    })
+  })
+
+
+  describe('editing, further', () => {
+    const turn = (wrapper, i) => wrapper.findAll('[data-message-index]')[i]
+    const editInput = (wrapper) => wrapper.find('[data-test="message-edit"] textarea')
+    const key = (el, name) => el.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }))
+
+    it('sends an edit on Enter, and only with text', async () => {
+      rhizome.state.chats['spk-alice'] = { revision: 1, messages: said('One') }
+      const { wrapper } = await mountChat()
+      await turn(wrapper, 0).find('[data-test="message-edit-start"]').trigger('click')
+      await editInput(wrapper).setValue('   ')
+      await editInput(wrapper).trigger('keydown', { key: 'Enter' })
+      await flushPromises()
+      expect(find(wrapper, 'message-edit').exists()).toBe(true)
+      await editInput(wrapper).setValue('Changed')
+      await editInput(wrapper).trigger('keydown', { key: 'Enter' })
+      await vi.waitFor(() => expect(rhizome.state.chats['spk-alice'].messages).toEqual(said('Changed')))
+    })
+
+    it('keeps the conversation when an edit cannot be sent', async () => {
+      rhizome.state.chats['spk-alice'] = { revision: 1, messages: said('One') }
+      const { wrapper } = await mountChat()
+      await turn(wrapper, 0).find('[data-test="message-edit-start"]').trigger('click')
+      await editInput(wrapper).setValue('Changed')
+      server.use(...rhizome({ 'PUT /api/chat/history': () => HttpResponse.json({ error: 'disk full' }, { status: 500 }) }))
+      await find(wrapper, 'message-edit-send').trigger('click')
+      await vi.waitFor(() => expect(find(wrapper, 'error').text()).toBe('disk full'))
+      expect(find(wrapper, 'message-edit').exists()).toBe(false)
+      expect(rhizome.state.chats['spk-alice'].messages).toEqual(said('One'))
+    })
+
+    it('edits one message at a time, however often its button is pressed, and closes once however often Escape is', async () => {
+      rhizome.state.chats['spk-alice'] = { revision: 1, messages: [...said('One'), ...said('Two')] }
+      const { wrapper } = await mountChat()
+      await turn(wrapper, 0).find('[data-test="message-edit-start"]').trigger('click')
+      await turn(wrapper, 2).find('[data-test="message-edit-start"]').trigger('click')
+      expect(findAll(wrapper, 'message-edit')).toHaveLength(1)
+      expect(editInput(wrapper).element.value).toBe('Two')
+      key(editInput(wrapper).element, 'Escape')
+      key(editInput(wrapper).element, 'Escape')
+      await flushPromises()
+      expect(find(wrapper, 'message-edit').exists()).toBe(false)
+      const start = turn(wrapper, 0).find('[data-test="message-edit-start"]').element
+      start.click()
+      start.click()
+      await flushPromises()
+      expect(findAll(wrapper, 'message-edit')).toHaveLength(1)
+      expect(editInput(wrapper).element.value).toBe('One')
+    })
+
+    it('edits a message even where it cannot be measured to ease its change of size', async () => {
+      rhizome.state.chats['spk-alice'] = { revision: 1, messages: said('One') }
+      rhizome.signIn('alice')
+      await useSessionStore().init()
+      const router = memoryRouter([{ path: '/chat', component: ChatPage }])
+      await router.push('/chat')
+      // Not in the document, so no message can be found to measure.
+      const wrapper = mount({ render: () => h(RouterView) }, { global: { plugins: plugins(router) } })
+      await flushPromises()
+      await turn(wrapper, 0).find('[data-test="message-edit-start"]').trigger('click')
+      expect(find(wrapper, 'message-edit').exists()).toBe(true)
+      await find(wrapper, 'message-edit-cancel').trigger('click')
+      expect(find(wrapper, 'message-edit').exists()).toBe(false)
+    })
+
+    it('scrolls the form being edited into view as far as it needs to, also as its thoughts open', async () => {
+      rhizome.state.chats['spk-alice'] = { revision: 1, messages: said('One') }
+      const scrolled = vi.fn()
+      vi.stubGlobal('scrollBy', scrolled)
+      const { wrapper } = await mountChat()
+      const bottom = wrapper.find('.chat-page__bottom').element
+      bottom.getBoundingClientRect = () => ({ top: 700, bottom: 768 })
+      await turn(wrapper, 0).find('[data-test="message-edit-start"]').trigger('click')
+      const form = find(wrapper, 'message-edit').element
+      // In view: left as it is.
+      form.getBoundingClientRect = () => ({ top: 100, bottom: 200 })
+      await new Promise((resolve) => setTimeout(resolve, SETTLE_MS + 50))
+      expect(scrolled).not.toHaveBeenCalled()
+      // Under the composer once its thoughts open: brought up above it.
+      form.getBoundingClientRect = () => ({ top: 600, bottom: 760 })
+      await find(wrapper, 'message-edit-attach').trigger('click')
+      await vi.waitFor(() => expect(scrolled).toHaveBeenCalledWith({ top: 72, behavior: 'smooth' }), { timeout: 1000 })
+    })
+  })
+
+  describe('stopping, further', () => {
+    it('keeps what was typed since sending when the send is stopped', async () => {
+      rhizome.state.chatAnswer = null
+      const { wrapper } = await mountChat()
+      await ask(wrapper, 'Oops')
+      await vi.waitFor(() => expect(Object.keys(rhizome.state.chatRuns)).toHaveLength(1))
+      await wrapper.find('textarea').setValue('Something else')
+      await find(wrapper, 'stop').trigger('click')
+      await vi.waitFor(() => expect(find(wrapper, 'running').exists()).toBe(false))
+      await flushPromises()
+      expect(wrapper.find('textarea').element.value).toBe('Something else')
+      expect(rhizome.state.chats['spk-alice'].messages).toEqual([])
+    })
+
+    it('takes no thread integration back into the box', async () => {
+      rhizome.state.chatAnswer = null
+      const { wrapper } = await mountChat()
+      useChatStore().attach({ id: 2, type: 'reflection', thought: 'It rose.' })
+      await wrapper.find('textarea').setValue('/integrate')
+      await wrapper.find('textarea').trigger('keydown', { key: 'Enter' })
+      await vi.waitFor(() => expect(Object.keys(rhizome.state.chatRuns)).toHaveLength(1))
+      await find(wrapper, 'stop').trigger('click')
+      await vi.waitFor(() => expect(find(wrapper, 'running').exists()).toBe(false))
+      await flushPromises()
+      expect(wrapper.find('textarea').element.value).toBe('')
+      expect(useChatStore().attached).toEqual([])
+    })
+  })
+
+  it('drops the offer to undo only once the toast closes', async () => {
+    rhizome.state.chats['spk-alice'] = { revision: 1, messages: said('One') }
+    const { wrapper } = await mountChat()
+    await find(wrapper, 'message-delete').trigger('click')
+    await vi.waitFor(() => expect(find(wrapper, 'message-deleted').exists()).toBe(true))
+    const toast = wrapper.findComponent(UndoToast)
+    toast.vm.$emit('update:modelValue', true)
+    expect(useChatStore().removed).not.toBeNull()
+    toast.vm.$emit('update:modelValue', false)
+    expect(useChatStore().removed).toBeNull()
+  })
+
+  describe('once the session is known', () => {
+    async function mountUnknown () {
+      rhizome.signIn('alice')
+      const router = memoryRouter([{ path: '/chat', component: ChatPage }])
+      await router.push('/chat')
+      const wrapper = mount({ render: () => h(RouterView) }, { attachTo: document.body, global: { plugins: plugins(router) } })
+      await flushPromises()
+      return wrapper
+    }
+
+    it('loads the conversation once the speaker may chat, and not again', async () => {
+      rhizome.state.chats['spk-alice'] = { revision: 1, messages: said('One') }
+      const reads = []
+      server.events.on('request:start', ({ request }) => { if (new URL(request.url).pathname === '/api/chat/history' && request.method === 'GET') reads.push(1) })
+      const wrapper = await mountUnknown()
+      expect(find(wrapper, 'not-allowed').exists()).toBe(true)
+      const session = useSessionStore()
+      await session.init()
+      await vi.waitFor(() => expect(findAll(wrapper, 'message-assistant')).toHaveLength(1))
+      session.expire()
+      await flushPromises()
+      expect(find(wrapper, 'not-allowed').exists()).toBe(true)
+      await session.login('alice', 'correct horse battery')
+      await flushPromises()
+      expect(findAll(wrapper, 'message-assistant')).toHaveLength(1)
+      expect(reads).toHaveLength(1)
+    })
+
+    it('does not load again a conversation already being loaded', async () => {
+      const gate = {}
+      server.use(...rhizome({
+        'GET /api/chat/history': () => new Promise((resolve) => {
+          gate.release = () => resolve(HttpResponse.json({ speaker_id: 'spk-alice', revision: 1, messages: said('One') }))
+        })
+      }))
+      const wrapper = await mountUnknown()
+      const loading = useChatStore().load()
+      await vi.waitFor(() => expect(gate.release).toBeTypeOf('function'))
+      const first = gate.release
+      await useSessionStore().init()
+      await flushPromises()
+      expect(gate.release).toBe(first)
+      first()
+      await loading
+      await vi.waitFor(() => expect(findAll(wrapper, 'message-assistant')).toHaveLength(1))
+    })
+  })
+
+  describe("the reader's place", () => {
+    const rect = (top, height = 90) => ({ top, bottom: top + height, left: 0, right: 0, width: 0, height, x: 0, y: top })
+    let layout
+    beforeEach(() => {
+      sessionStorage.clear()
+      layout = { header: 50, turn: (i) => i * 100 - 130 }
+      vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(5000)
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function () {
+        if (this.dataset?.messageIndex !== undefined) return rect(layout.turn(Number(this.dataset.messageIndex)))
+        if (this.classList.contains('chat-page__header')) return rect(0, layout.header)
+        return rect(0, 0)
+      })
+      vi.stubGlobal('scrollTo', vi.fn())
+      vi.stubGlobal('scrollBy', vi.fn())
+    })
+    afterEach(() => {
+      sessionStorage.clear()
+      window.scrollY = 0
+    })
+
+    const stored = () => JSON.parse(sessionStorage.getItem('jot:places') ?? 'null')?.chat?.conversation ?? null
+    const scroll = () => window.dispatchEvent(new Event('scroll'))
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 200))
+
+    it('keeps the message at the top of the view, and puts the reader back there on return', async () => {
+      rhizome.state.chats['spk-alice'] = { revision: 1, messages: [...said('One'), ...said('Two')] }
+      const { wrapper } = await mountChat()
+      window.scrollY = 1000
+      scroll()
+      // Its bottom is the first below the header: 100 - 130 + 90 > 50.
+      await vi.waitFor(() => expect(stored()).toEqual({ index: 1, offset: -80, count: 4 }))
+      wrapper.unmount()
+
+      layout.turn = (i) => i * 100 + 60
+      window.scrollBy.mockClear()
+      const back = await mountChat()
+      await vi.waitFor(() => expect(window.scrollBy).toHaveBeenCalledWith({ left: 0, top: 190 }))
+      back.wrapper.unmount()
+    })
+
+    it('keeps the bottom as the place when the reader is there, or above every message', async () => {
+      rhizome.state.chats['spk-alice'] = { revision: 1, messages: said('One') }
+      await mountChat()
+      window.scrollY = 1000
+      scroll()
+      await vi.waitFor(() => expect(stored()).not.toBeNull())
+      window.scrollY = 5000
+      scroll()
+      await vi.waitFor(() => expect(stored()).toBeNull())
+      window.scrollY = 1000
+      scroll()
+      await vi.waitFor(() => expect(stored()).not.toBeNull())
+      layout.turn = () => -500
+      scroll()
+      await vi.waitFor(() => expect(stored()).toBeNull())
+    })
+
+    it('notes no place before the conversation is placed, or where chat is not allowed', async () => {
+      const gate = {}
+      server.use(...rhizome({
+        'GET /api/chat/history': () => new Promise((resolve) => {
+          gate.release = () => resolve(HttpResponse.json({ speaker_id: 'spk-alice', revision: 1, messages: said('One') }))
+        })
+      }))
+      window.scrollY = 1000
+      const { wrapper } = await mountChat()
+      await vi.waitFor(() => expect(gate.release).toBeTypeOf('function'))
+      scroll()
+      await settle()
+      expect(sessionStorage.getItem('jot:places')).toBeNull()
+      gate.release()
+      await flushPromises()
+      wrapper.unmount()
+      useChatStore().reset()
+
+      await mountChat('reader')
+      scroll()
+      await settle()
+      expect(sessionStorage.getItem('jot:places')).toBeNull()
+    })
+
+    it('goes to the bottom of a conversation shorter than the one the place was kept in', async () => {
+      rhizome.state.chats['spk-alice'] = { revision: 1, messages: said('One') }
+      const first = await mountChat()
+      storePlace('chat', 'conversation', { index: 3, offset: 0, count: 4 })
+      first.wrapper.unmount()
+      window.scrollTo.mockClear()
+      await mountChat()
+      await vi.waitFor(() => expect(window.scrollTo).toHaveBeenCalledWith({ left: 0, top: 5000 }))
+      expect(window.scrollBy).not.toHaveBeenCalled()
+    })
+
+    it('measures the page by the document where the browser names no scrolling element', async () => {
+      Object.defineProperty(document, 'scrollingElement', { configurable: true, get: () => null })
+      try {
+        await mountChat()
+        await vi.waitFor(() => expect(window.scrollTo).toHaveBeenCalledWith({ left: 0, top: 5000 }))
+      } finally {
+        delete document.scrollingElement
+      }
+    })
+  })
+
 })
