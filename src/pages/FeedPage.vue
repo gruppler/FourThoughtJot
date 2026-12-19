@@ -51,6 +51,8 @@
       <thought-card-skeleton v-for="(width, n) in SKELETON_WIDTHS" :key="n" :width="width" />
     </template>
 
+    <!-- Thoughts that arrive while the feed is open grow in; a load's appear at once. -->
+    <transition-group :css="false" @enter="arrivals.enter">
     <div
       v-for="entry in feed.entries"
       :key="entry.id"
@@ -79,6 +81,7 @@
         @queued="closeReply"
       />
     </div>
+    </transition-group>
 
     <div v-if="showEmpty" data-test="empty" class="text-center text-grey q-pa-lg">
       {{ filtered ? t("No thoughts match these filters") : t("No thoughts yet") }}
@@ -141,6 +144,7 @@ import { useFeedScroll } from "src/composables/feed-scroll.js";
 import { filtersFromQuery, queryFromFilters, sameFilters } from "src/utils/feed-query.js";
 import { COMPOSE_PATH, useComposeDialog } from "src/composables/compose-dialog.js";
 import ICONS from "src/icons.js";
+import { useArrivals } from "src/composables/arrivals.js";
 
 /**
  * The browse page: filters, the thought list with paging, and the loading,
@@ -161,6 +165,11 @@ export default defineComponent({
     const route = useRoute();
     const router = useRouter();
     const feed = useFeedStore();
+    // A thought new to the list while it sat idle; another filter is another list.
+    const arrivals = useArrivals(
+      () => ({ key: JSON.stringify(feed.filters), ids: [...feed.ids], busy: feed.loading || feed.loadingMore }),
+      "data-entry-id"
+    );
     const repliesSeen = useRepliesSeenStore();
     // The thoughts each card cites, read as cards arrive, as in a thread.
     const feedReferences = useFeedReferencesStore();
@@ -314,6 +323,7 @@ export default defineComponent({
     onBeforeUnmount(() => observer?.disconnect());
 
     return {
+      arrivals,
       feedReferences,
       openReference,
       repliesSeen,

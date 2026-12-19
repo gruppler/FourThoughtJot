@@ -41,7 +41,7 @@ function addRemoteThread () {
   )
 }
 
-async function mountThread (path, { settle = true } = {}) {
+async function mountThread (path, { settle = true, stubs = {} } = {}) {
   rhizome.signIn('alice')
   await useSessionStore().init()
   const router = memoryRouter([
@@ -50,7 +50,7 @@ async function mountThread (path, { settle = true } = {}) {
     { path: '/t/:id', component: ThreadPage }
   ])
   await router.push(path)
-  const wrapper = mount({ render: () => h(RouterView) }, { global: { plugins: plugins(router) } })
+  const wrapper = mount({ render: () => h(RouterView) }, { global: { plugins: plugins(router), stubs } })
   if (settle) await flushPromises()
   return { router, wrapper }
 }
@@ -86,6 +86,27 @@ describe('ThreadPage', () => {
       expect(find(wrapper, 'skeleton').exists()).toBe(false)
       expect(wrapper.find('.thread-tree__node--focus').element).toBe(shown)
     } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('grows in a reply that arrives while it is open, and nothing the first load shows', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const animate = vi.fn(() => ({}))
+    const real = HTMLElement.prototype.animate
+    HTMLElement.prototype.animate = animate
+    try {
+      // Vue Test Utils stubs transition groups unless told not to.
+      await mountThread('/t/2', { stubs: { 'transition-group': false } })
+      // The ids of the thoughts in each element that grew in.
+      const grown = () => animate.mock.instances.map((el) => [el, ...el.querySelectorAll('[data-node-id]')].map((node) => node.getAttribute?.('data-node-id')).filter(Boolean))
+      expect(grown()).toEqual([])
+      rhizome.state.entries.push({ ...rhizome.state.entries[1], id: 9, thought: 'It is still rising.', reply_to: 2 })
+      await vi.advanceTimersByTimeAsync(POLL_MS)
+      await flushPromises()
+      expect(grown()).toEqual([['9']])
+    } finally {
+      HTMLElement.prototype.animate = real
       vi.useRealTimers()
     }
   })

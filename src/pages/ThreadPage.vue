@@ -44,6 +44,7 @@
       :reply-disabled="composer.staking"
       :references-of="referencesOf"
       :active-of="activeOf"
+      :enter="arrivals.enter"
       @reply="reply"
       @vote="vote"
       @open-reference="openReference"
@@ -116,6 +117,7 @@ import ExportButton from "components/ExportButton.vue";
 import { csvName } from "src/utils/export-csv.js";
 import { useInlineActions } from "src/composables/inline-actions.js";
 import ICONS from "src/icons.js";
+import { useArrivals } from "src/composables/arrivals.js";
 import { useChatStore } from "stores/chat";
 import { useSessionStore } from "stores/session";
 import { useRhizome } from "src/services/rhizome/index.js";
@@ -144,6 +146,11 @@ export default defineComponent({
     const route = useRoute();
     const router = useRouter();
     const thread = useThreadStore();
+    // A thought new to the thread while it sat open; another thread is another list.
+    const arrivals = useArrivals(
+      () => ({ key: `${thread.peerId ?? ""}:${thread.rootId}`, ids: Object.values(thread.nodes).map((entry) => entry.id), busy: thread.loading }),
+      "data-node-id"
+    );
     // Replies that arrive while the thread is open join it.
     useFeedListener(() => thread.refresh());
     const composer = useComposerStore();
@@ -309,6 +316,7 @@ export default defineComponent({
     const activeOf = (entry) => (isReplying(entry) ? "reply" : isVoting(entry) ? "vote" : null);
 
     return {
+      arrivals,
       inlineOpen,
       irisName,
       SKELETON_WIDTHS,
