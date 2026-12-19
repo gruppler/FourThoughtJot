@@ -81,6 +81,9 @@ function createState () {
     extension: null,
     // `/api/fourthought/capabilities`' features; null is a node without that endpoint.
     features: null,
+    // The queries `/api/fourthought/search` was asked with; `searchDown` answers 503, as a node whose embedding model is not answering.
+    searches: [],
+    searchDown: false,
     // The queries `/api/fourthought/export.csv` was asked with.
     exports: [],
     // Stakes Iris proposed in chat (`stake_confirmation`), each with its `owner` speaker id.
@@ -371,6 +374,13 @@ const voteRows = (parent) => rhizome.state.votes
   }))
 
 const has = (feature) => Boolean(rhizome.state.features?.includes(feature))
+
+// Word families standing in for meaning in the fake search.
+const MEANINGS = [
+  ['river', 'flood', 'rain', 'rising', 'dam', 'water'],
+  ['budget', 'price', 'cost', 'fund'],
+  ['song', 'choir', 'melody']
+]
 
 /** Each speaker's latest vote on `parent`, newest first, as `include_voters` lists them. */
 function votersOf (parent) {
@@ -789,6 +799,26 @@ const defaults = {
     if (p.get('include_origin') === '1') nodes = nodes.map(withOrigin)
     if (p.get('include_votes') === '1' && has('thread_votes')) nodes = nodes.map((n) => ({ ...n, votes: voteSummary(n) }))
     return HttpResponse.json({ root: nodes.find((n) => n.id === root.id), focus_id: focus.id, nodes })
+  },
+
+  // Like Rhizome's search by meaning (feature `semantic_search`): every visible
+  // thought but votes, nearest first. Meaning here is a few word families.
+  'GET /api/fourthought/search': ({ request }) => {
+    if (!has('semantic_search')) return error(404, 'Not Found')
+    const p = new URL(request.url).searchParams
+    const q = (p.get('q') || '').trim()
+    if (!q) return error(400, 'q required')
+    rhizome.state.searches.push(Object.fromEntries(p))
+    if (rhizome.state.searchDown) return error(503, 'semantic search unavailable: Ollama is not answering')
+    const limit = clamp(parseInt(p.get('limit') || '20', 10) || 20, 1, 100)
+    const vector = (text) => MEANINGS.map((family) => family.filter((word) => text.toLowerCase().includes(word)).length)
+    const target = vector(q)
+    const entries = rhizome.state.entries
+      .filter((e) => e.assessment_of == null && (!p.get('type') || e.type === p.get('type')))
+      .map((e) => ({ ...e, score: vector(e.thought).reduce((sum, value, i) => sum + value * target[i], 0) }))
+      .sort((a, b) => b.score - a.score || b.id - a.id)
+      .slice(0, limit)
+    return HttpResponse.json({ entries, count: entries.length })
   },
 
   'GET /api/fourthought/capabilities': () =>

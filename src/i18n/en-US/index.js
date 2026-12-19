@@ -51,7 +51,7 @@ export default {
   "Confirm before staking or voting": "Confirm before staking or voting",
   "Asks before a thought is staked or a vote is cast. Staking after a review asks in the review.": "Asks before a thought is staked or a vote is cast. Staking after a review asks in the review.",
   "Find a thought": "Find a thought",
-  "Words from a thought, or its id or link": "Words from a thought, or its id or link",
+  "What a thought says, or its id or link": "What a thought says, or its id or link",
   "No thoughts found": "No thoughts found",
   askIrisAbout: "Ask {name} about this",
   "New conversation": "New conversation",

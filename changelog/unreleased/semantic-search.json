@@ -1,0 +1,9 @@
+{
+  "bump": "minor",
+  "changes": [
+    {
+      "type": "added",
+      "description": "Finding a thought to refer to, in the chat or the composer, searches by meaning on nodes that offer it, so a thought turns up even when it uses other words. Elsewhere it still finds the words you type."
+    }
+  ]
+}

@@ -68,6 +68,8 @@ export function createClient ({ transport, getCsrf, getEpoch = () => 0, refreshC
     list: (query = {}) => get('/api/fourthought/list', { ...query, include_reply_counts: 1, include_origin: 1 }),
     // What this node offers beyond the base API (`{ features: [...] }`); 404 on older nodes.
     capabilities: () => get('/api/fourthought/capabilities'),
+    // Thoughts nearest in meaning to `q`, votes left out (feature `semantic_search`); 503 when the node's model is down.
+    search: (q, query = {}) => get('/api/fourthought/search', { ...query, q }),
     // `include_votes` attaches each node's vote summary as `votes` (feature `thread_votes`).
     thread: (id, peer_id, { include_votes } = {}) =>
       get('/api/fourthought/thread', { id, peer_id, include_origin: 1, ...(include_votes ? { include_votes: 1 } : {}) }),
