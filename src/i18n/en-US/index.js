@@ -487,7 +487,7 @@ export default {
   Done: "Done",
   Thought: "Thought",
   irisProposes: "{name} proposes",
-  proposalPrivateContext: "Stays private: {name} read your private thoughts for this",
+  proposalPrivateContext: "Starts private: {name} read your private thoughts for this",
   irisProposesAsYou: "{name} proposes, as you",
   proposalsWaiting: "Waiting for you: {count} stake {name} proposed | Waiting for you: {count} stakes {name} proposed",
   irisStakesUnconfirmed: "This node saves {name}'s stakes without asking you first. Update Rhizome to confirm each one.",

@@ -919,6 +919,8 @@ const defaults = {
       : null
     if (parent) return HttpResponse.json({ error: 'Stake the proposal it replies to first', proposal }, { status: 409 })
     const fields = { ...proposal, ...edits }
+    // Like Rhizome: made after private reads, it stays private unless the Speaker chose its tier.
+    if (proposal.private_context && edits.tier === undefined) fields.tier = 'private'
     if (!String(fields.thought ?? '').trim()) return error(400, 'thought is required')
     const entry = {
       id: rhizome.state.nextId++,
