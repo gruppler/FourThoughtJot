@@ -111,6 +111,40 @@ describe('ThreadPage', () => {
     }
   })
 
+  it('lists the thoughts that refer to the one in focus, leaving out votes, and opens one', async () => {
+    const base = rhizome.state.entries[0]
+    rhizome.state.entries.push(
+      { ...base, id: 20, thought: 'Citing the overnight rise.', reply_to: null, references: [2] },
+      { ...base, id: 21, thought: 'Citing the overnight rise.', reply_to: 20, assessment_of: 20, references: [2] },
+      { ...base, id: 22, thought: 'About something else.', reply_to: null, references: [1] }
+    )
+    const { router, wrapper } = await mountThread('/t/2')
+    await vi.waitFor(() => expect(find(wrapper, 'cited-by').exists()).toBe(true))
+    expect(find(wrapper, 'cited-by').text()).toContain('Referred to by')
+    const strips = find(wrapper, 'cited-by').findAll('[data-test="reference"]')
+    expect(strips.map((strip) => strip.text())).toEqual([expect.stringContaining('Citing the overnight rise.')])
+    await find(wrapper, 'cited-by').find('[data-test="reference-open"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/t/20')
+  })
+
+  it("lists this node's thoughts that refer to a peer's thought", async () => {
+    addRemoteThread()
+    rhizome.state.entries.push({ ...rhizome.state.entries[0], id: 30, thought: 'Here we cite the peer.', reply_to: null, references: [REMOTE] })
+    const { router, wrapper } = await mountThread(`/t/${encodeURIComponent(REMOTE)}?peer=${PEER}`)
+    await vi.waitFor(() => expect(find(wrapper, 'cited-by').exists()).toBe(true))
+    expect(find(wrapper, 'cited-by').text()).toContain('Here we cite the peer.')
+    await find(wrapper, 'cited-by').find('[data-test="reference-open"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/t/30')
+  })
+
+  it('shows no list when nothing refers to the thought', async () => {
+    const { wrapper } = await mountThread('/t/2')
+    await flushPromises()
+    expect(find(wrapper, 'cited-by').exists()).toBe(false)
+  })
+
   it('keeps Back and the actions in a bar that casts a shadow once the thread scrolls under it', async () => {
     const { wrapper } = await mountThread('/t/2')
     const bar = find(wrapper, 'thread-bar')
@@ -484,6 +518,8 @@ describe('ThreadPage', () => {
       rhizome.state.entries[1].references = [1, 3]
       const { wrapper } = await mountThread('/t/1')
       expect(findAll(wrapper, 'reference').map((r) => r.text())).toEqual(['Will it flood the town?'])
+      // Nor the reply among what refers to the thread's thought: it is shown already.
+      expect(find(wrapper, 'cited-by').exists()).toBe(false)
     })
 
     it('holds a reference\'s place with a skeleton until it is read', async () => {

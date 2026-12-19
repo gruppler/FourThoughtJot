@@ -67,6 +67,7 @@ export default {
   unreadNotifications: "{count} unread notification | {count} unread notifications",
   "No notifications yet.": "No notifications yet.",
   "Open thought": "Open thought",
+  "Referred to by": "Referred to by",
   Dismiss: "Dismiss",
   "Sent requests": "Sent requests",
   sentRequestTitle: "Requested {what} from {who}",

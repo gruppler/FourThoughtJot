@@ -76,6 +76,18 @@
       </template>
     </thread-tree>
 
+    <!-- Thoughts elsewhere on this node that refer to the one in focus. -->
+    <section v-if="hasNodes && citedElsewhere.length" data-test="cited-by" class="thread-page__cited-by column no-wrap">
+      <div class="text-caption text-grey-7">{{ t("Referred to by") }}</div>
+      <thought-reference
+        v-for="entry in citedElsewhere"
+        :id="entry.id"
+        :key="String(entry.id)"
+        :entry="entry"
+        @open="openReference(entry.id)"
+      />
+    </section>
+
     <!-- The thought came from the feed; its replies hold their places until the thread arrives. -->
     <div v-if="pendingReplies" data-test="replies-pending" class="thread-page__pending column no-wrap" aria-busy="true">
       <thought-card-skeleton v-for="n in pendingReplies" :key="n" :width="SKELETON_WIDTHS[(n - 1) % SKELETON_WIDTHS.length]" />
@@ -112,6 +124,8 @@ import { useFeedStore } from "stores/feed";
 import { useRepliesSeenStore } from "stores/replies-seen";
 import ThreadTree from "components/ThreadTree.vue";
 import ThoughtCardSkeleton from "components/ThoughtCardSkeleton.vue";
+import ThoughtReference from "components/ThoughtReference.vue";
+import { useCitedBy } from "src/composables/cited-by.js";
 import InlineActions, { revealBy } from "components/InlineActions.vue";
 import ExportButton from "components/ExportButton.vue";
 import { csvName } from "src/utils/export-csv.js";
@@ -138,7 +152,7 @@ const same = (a, b) => a !== null && String(a) === String(b);
  */
 export default defineComponent({
   name: "ThreadPage",
-  components: { ThreadTree, ThoughtCardSkeleton, InlineActions, ExportButton },
+  components: { ThreadTree, ThoughtCardSkeleton, ThoughtReference, InlineActions, ExportButton },
   setup() {
     const SKELETON_WIDTHS = ["60%", "85%", "45%"];
     const { t } = useI18n();
@@ -147,6 +161,23 @@ export default defineComponent({
     const router = useRouter();
     const thread = useThreadStore();
     // A thought new to the thread while it sat open; another thread is another list.
+    // What refers to the thought in focus, asked again as the thread grows.
+    // A peer's thought is named by its portable stake id, as this node's thoughts refer to it.
+    const portableId = (id) => {
+      if (id === null) return null;
+      if (String(id).startsWith(STAKE_PREFIX)) return id;
+      return thread.entryOf(id)?.stake_id ?? null;
+    };
+    const citedBy = useCitedBy(() => ({
+      id: thread.peerId ? portableId(thread.focusId) : thread.focusId,
+      peer: thread.peerId,
+      version: Object.keys(thread.nodes).length,
+    }));
+    // Those shown in the thread already, such as a reply citing its parent, are left out.
+    const citedElsewhere = computed(() => {
+      const shown = new Set(Object.values(thread.nodes).map((entry) => String(entry.id)));
+      return citedBy.entries.value.filter((entry) => !shown.has(String(entry.id)));
+    });
     const arrivals = useArrivals(
       () => ({ key: `${thread.peerId ?? ""}:${thread.rootId}`, ids: Object.values(thread.nodes).map((entry) => entry.id), busy: thread.loading }),
       "data-node-id"
@@ -316,6 +347,7 @@ export default defineComponent({
     const activeOf = (entry) => (isReplying(entry) ? "reply" : isVoting(entry) ? "vote" : null);
 
     return {
+      citedElsewhere,
       arrivals,
       inlineOpen,
       irisName,
@@ -359,6 +391,9 @@ export default defineComponent({
   height: 40px;
 }
 /* Indented one step as replies are, and as close as the tree's own cards. */
+.thread-page__cited-by {
+  gap: 6px;
+}
 .thread-page__pending {
   gap: 8px;
   margin: -8px 0 0 16px;

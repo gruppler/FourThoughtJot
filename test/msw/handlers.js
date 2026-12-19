@@ -759,6 +759,7 @@ const defaults = {
         (!p.get('date_start') || e.timestamp >= p.get('date_start')) &&
         (!p.get('date_end') || e.timestamp <= `${p.get('date_end')}T23:59:59`) &&
         (!speakers || speakers.has(e.speaker_id)) &&
+        (!p.get('reference_id') || (e.references ?? []).map(String).includes(p.get('reference_id'))) &&
         (!q || e.thought.toLowerCase().includes(q)))
       .sort((a, b) => b.id - a.id)
     const cursor = p.get('cursor')
