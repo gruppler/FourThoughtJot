@@ -807,7 +807,8 @@ const defaults = {
   },
 
   // Like Rhizome's search by meaning (feature `semantic_search`): every visible
-  // thought but votes, nearest first. Meaning here is a few word families.
+  // thought but votes, nearest first, narrowed by the listing's filters.
+  // Meaning here is a few word families.
   'GET /api/fourthought/search': ({ request }) => {
     if (!has('semantic_search')) return error(404, 'Not Found')
     const p = new URL(request.url).searchParams
@@ -818,11 +819,24 @@ const defaults = {
     const limit = clamp(parseInt(p.get('limit') || '20', 10) || 20, 1, 100)
     const vector = (text) => MEANINGS.map((family) => family.filter((word) => text.toLowerCase().includes(word)).length)
     const target = vector(q)
-    const entries = rhizome.state.entries
-      .filter((e) => e.assessment_of == null && (!p.get('type') || e.type === p.get('type')))
+    const roots = ['1', 'true', 'yes'].includes((p.get('roots') || '').toLowerCase())
+    let entries = rhizome.state.entries
+      .filter((e) => e.assessment_of == null &&
+        (!p.get('type') || e.type === p.get('type')) &&
+        (!p.get('tier') || e.tier === p.get('tier')) &&
+        (!p.get('speaker_id') || e.speaker_id === p.get('speaker_id')) &&
+        (!roots || e.reply_to === null))
       .map((e) => ({ ...e, score: vector(e.thought).reduce((sum, value, i) => sum + value * target[i], 0) }))
       .sort((a, b) => b.score - a.score || b.id - a.id)
       .slice(0, limit)
+    // A node with `feed_search` adds the listing's extras, as `/list` does.
+    if (has('feed_search')) {
+      if (p.get('include_reply_counts') === '1') {
+        entries = entries.map((e) => ({ ...e, reply_count: rhizome.state.entries.filter((r) => r.reply_to === e.id).length }))
+      }
+      if (p.get('include_votes') === '1') entries = entries.map((e) => ({ ...e, votes: voteSummary(e) }))
+      if (p.get('include_origin') === '1') entries = entries.map(withOrigin)
+    }
     return HttpResponse.json({ entries, count: entries.length })
   },
 

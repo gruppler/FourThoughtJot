@@ -871,3 +871,74 @@ describe('new thoughts', () => {
     expect(asked).toHaveLength(0)
   })
 })
+
+describe('search by meaning', () => {
+  // Three roots: one near in meaning and holding the word, one holding the
+  // word but farther in meaning, one only near in meaning.
+  function seed () {
+    const base = rhizome.state.entries[0]
+    const at = (id, thought) => ({ ...base, id, thought, reply_to: null, references: [], timestamp: `2026-12-1${id - 10}T12:00:00` })
+    rhizome.state.entries = [
+      at(11, 'Rain will flood the valley.'),
+      at(12, 'The flood map is out.'),
+      at(13, 'Heavy rain on the hills.'),
+      { ...at(14, 'Will it hold?'), reply_to: 11 }
+    ]
+  }
+
+  it('shows the nearest thoughts first, then those holding the words', async () => {
+    rhizome.state.features = ['semantic_search', 'feed_search']
+    seed()
+    const feed = await signedIn()
+    await feed.setFilters({ q: 'flood', tier: 'local' })
+    // 11 is nearest; 12 and 13 fall too far behind it, and only 12 holds the word.
+    expect(feed.ids).toEqual([11, 12])
+    expect(rhizome.state.searches[0]).toMatchObject({
+      q: 'flood', tier: 'local', roots: '1', include_reply_counts: '1', include_origin: '1', include_votes: '1'
+    })
+    expect(feed.byId[11]).toMatchObject({ reply_count: 1, stake_id: expect.any(String) })
+  })
+
+  it('goes on with the thoughts holding the words', async () => {
+    rhizome.state.features = ['semantic_search', 'feed_search']
+    seed()
+    const feed = await signedIn()
+    const list = vi.spyOn(useRhizome(), 'list')
+    list.mockResolvedValueOnce({ entries: [rhizome.state.entries[0]], next_cursor: '11' })
+    list.mockResolvedValueOnce({ entries: [rhizome.state.entries[0], rhizome.state.entries[1]], next_cursor: null })
+    await feed.setFilters({ q: 'flood' })
+    expect(feed.ids).toEqual([11])
+    expect(feed.nextCursor).toBe('11')
+    await feed.loadMore()
+    expect(list.mock.calls[1][0]).toMatchObject({ q: 'flood', cursor: '11' })
+    expect(feed.ids).toEqual([11, 12])
+    expect(rhizome.state.searches).toHaveLength(1)
+  })
+
+  it('finds the words alone where the node cannot search a feed by meaning', async () => {
+    rhizome.state.features = ['semantic_search']
+    seed()
+    const feed = await signedIn()
+    await feed.setFilters({ q: 'flood' })
+    expect(rhizome.state.searches).toEqual([])
+    expect(feed.ids).toEqual([12, 11])
+  })
+
+  it('finds the words alone when the model is not answering', async () => {
+    rhizome.state.features = ['semantic_search', 'feed_search']
+    rhizome.state.searchDown = true
+    seed()
+    const feed = await signedIn()
+    await feed.setFilters({ q: 'flood' })
+    expect(rhizome.state.searches).toHaveLength(1)
+    expect(feed.ids).toEqual([12, 11])
+    expect(feed.error).toBeNull()
+  })
+
+  it('asks a peer for the words, as before', async () => {
+    rhizome.state.features = ['semantic_search', 'feed_search']
+    const feed = await signedIn()
+    await feed.setFilters({ source: { peer: 'rhizome:peer' }, q: 'flood' }).catch(() => {})
+    expect(rhizome.state.searches).toEqual([])
+  })
+})
