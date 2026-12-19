@@ -9,6 +9,17 @@ import { FakeBroadcastChannel } from './fakes/broadcast-channel.js'
 import { closeSessionChannel } from 'src/services/session-sync.js'
 import { forgetIrisNames } from 'src/composables/iris-name.js'
 
+// A browser marks an animation's `finished` promise handled when cancel()
+// rejects it; happy-dom does not, so a Quasar slide cut short by an unmount
+// would surface as an unhandled AbortError and fail the run.
+const cancelAnimation = globalThis.Animation?.prototype.cancel
+if (cancelAnimation) {
+  globalThis.Animation.prototype.cancel = function () {
+    this.finished?.catch(() => {})
+    return cancelAnimation.call(this)
+  }
+}
+
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
 
 beforeEach(() => {

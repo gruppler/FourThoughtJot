@@ -7,6 +7,10 @@ import { useSessionStore } from 'src/stores/session.js'
 import { useSettingsStore } from 'src/stores/settings.js'
 import { useChatStore } from 'src/stores/chat.js'
 
+// A polled run's status is read again a second later (POLL_MS in the store),
+// so a run failed after its first read settles past waitFor's default second.
+const afterPoll = { timeout: 3000 }
+
 beforeEach(() => {
   atNodeOrigin()
   vi.stubGlobal('WebSocket', undefined)
@@ -454,7 +458,7 @@ describe('retry, edit and delete', () => {
       await vi.waitFor(() => expect(Object.keys(rhizome.state.chatRuns)).toHaveLength(1))
       expect(waiting(chat)).toEqual(['z'])
       Object.values(rhizome.state.chatRuns)[0].status = 'failed'
-      await vi.waitFor(() => expect(chat.running).toBe(false))
+      await vi.waitFor(() => expect(chat.running).toBe(false), afterPoll)
       await vi.waitFor(() => expect(waiting(chat)).toEqual(['a', 'b', 'z']))
       expect(chat.messages[1]).toMatchObject({ content: 'First.', run_id: 'r-old' })
     })
@@ -521,7 +525,7 @@ describe('retry, edit and delete', () => {
     await chat.regenerate(1)
     await vi.waitFor(() => expect(Object.keys(rhizome.state.chatRuns)).toHaveLength(1))
     Object.values(rhizome.state.chatRuns)[0].status = 'failed'
-    await vi.waitFor(() => expect(chat.running).toBe(false))
+    await vi.waitFor(() => expect(chat.running).toBe(false), afterPoll)
     expect(chat.error).toBeTruthy()
     expect(chat.messages).toEqual(said('One'))
     expect(rhizome.state.chats['spk-alice'].messages).toEqual(said('One'))
