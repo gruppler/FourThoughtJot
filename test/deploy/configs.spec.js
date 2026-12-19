@@ -175,3 +175,26 @@ describe('Dockerfile', () => {
     expect(ignored).toEqual(expect.arrayContaining(['.env', 'deploy/extension.env', 'node_modules', 'dist', '.git']))
   })
 })
+
+describe('jot-node.service', () => {
+  const unit = read('deploy/jot-node.service')
+  const settings = Object.fromEntries([...unit.matchAll(/^Environment=(\w+)=(.*)$/gm)].map(([, name, value]) => [name, value]))
+
+  it('runs serve.mjs from the clone, forwarding to Rhizome on this machine', () => {
+    expect(unit).toMatch(/^WorkingDirectory=%h\/FourThoughtJot$/m)
+    expect(unit).toMatch(/^ExecStart=\/usr\/bin\/env node deploy\/serve\.mjs$/m)
+    expect(settings.JOT_RHIZOME).toBe('http://127.0.0.1:4444')
+  })
+
+  it('leaves the public address and trusted proxies to the admin, which serve.mjs reads as unset', async () => {
+    expect(settings.JOT_PUBLIC_URL).toBe('')
+    expect(settings.JOT_TRUSTED_PROXY_IPS).toBe('')
+    const { config } = await import('../../deploy/serve.mjs')
+    expect(config(settings)).toMatchObject({ host: '127.0.0.1', port: 4450, publicUrl: null, trustedProxies: [] })
+  })
+
+  it('restarts after a failure and starts with the user session', () => {
+    expect(unit).toMatch(/^Restart=on-failure$/m)
+    expect(unit).toMatch(/^WantedBy=default\.target$/m)
+  })
+})

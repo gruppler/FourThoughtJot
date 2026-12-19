@@ -9,6 +9,8 @@ One repository produces two builds:
 
 Jot needs a Rhizome node with accounts enabled (`RHIZOME_ACCOUNTS_ENABLED=true`). It does not modify Rhizome.
 
+**Run a Rhizome node?** [Set up Jot on your Rhizome node](#set-up-jot-on-your-rhizome-node) walks through it step by step. **Just want to use Jot?** Ask your node's admin for its address, or install the extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/cgppdmabjdjdmfjbhkaiocdkagbjbodc) or [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/fourthought-jot/).
+
 ## Requirements
 
 - Node 22 (see `.nvmrc`)
@@ -29,7 +31,7 @@ yarn
 
 ## Releases
 
-Every change people will notice brings a changelog entry in `changelog/unreleased/`, written with the change (format and rules: `changelog/unreleased/README.md`). To release:
+Every change people will notice brings a changelog entry in `changelog/unreleased/`, which you write with the change (format and rules: `changelog/unreleased/README.md`). To release:
 
 ```bash
 yarn changelog:unreleased   # preview, and list commits since the last release
@@ -39,7 +41,135 @@ yarn deploy:pwa
 yarn extension              # publish the extension at the same version
 ```
 
-The PWA and the extension share `package.json`'s version. After an update, the app's What's new dialog lists the releases since the version the person last saw; Settings shows the running version and checks for a new one.
+The PWA and the extension share `package.json`'s version. After an update, the app's What's new dialog lists the releases since the version the person last saw; Settings displays the running version and checks for a new one.
+
+## Set up Jot on your Rhizome node
+
+This guide is for people who already run a Rhizome node and want to offer Jot to the node's members. You copy each command into a terminal on the node's machine, as the same user who runs Rhizome. Setting up takes about 15 minutes. The [deployment reference](#deploying-the-pwa) below covers other setups in more detail.
+
+When you finish, people open one address in a browser, log in with their Rhizome account, and can install Jot as an app on their phone or computer.
+
+### 1. Check what you need
+
+- **A Rhizome node** that opens at `http://127.0.0.1:4444` in a browser on the node's machine.
+- **Node.js 22 or newer.** Run `node --version`. If it prints something older than `v22`, or nothing, install Node 22 from [nodejs.org](https://nodejs.org/en/download) (the "LTS" version).
+- **Yarn**, which comes with Node: run `corepack enable` once.
+- **Git**, to download Jot: run `git --version` to check.
+
+### 2. Turn on accounts in Rhizome
+
+Jot logs people in with Rhizome accounts. If people already log in to your node, skip to step 3.
+
+In your Rhizome folder, stop Rhizome, then create the administrator account. The command asks for a name and a password:
+
+```bash
+uv run python -m rhizome.accounts create-admin
+```
+
+Start Rhizome again with accounts switched on, trusting Jot to pass along each visitor's address:
+
+```bash
+RHIZOME_ACCOUNTS_ENABLED=true RHIZOME_TRUSTED_PROXY_IPS=127.0.0.1 uv run rhizome
+```
+
+If you start Rhizome some other way, such as a service file, add those two settings there. Once Jot runs, add your node's members under **Admin → People** in Jot, or on Rhizome's own admin pages.
+
+### 3. Download and build Jot
+
+In your home folder:
+
+```bash
+git clone https://github.com/gruppler/FourThoughtJot.git
+cd FourThoughtJot
+yarn install
+yarn build:pwa
+```
+
+The build takes a minute or two and ends with a line about `dist/pwa`.
+
+### 4. Start Jot and try it
+
+```bash
+JOT_RHIZOME=http://127.0.0.1:4444 node deploy/serve.mjs
+```
+
+Open `http://127.0.0.1:4450` in a browser on the same machine and log in. If the page loads and you see your node's thoughts, Jot works. Stop it with Ctrl+C; step 6 keeps it running for good.
+
+### 5. Let other people reach it
+
+Jot needs an HTTPS address that other people can open. Pick one:
+
+| Option | Who can open it | What you need |
+| --- | --- | --- |
+| **Tailscale** (easiest) | People you add to your Tailscale network, or anyone with Funnel | A free [Tailscale](https://tailscale.com/download) account, installed on the node |
+| **Cloudflare Tunnel** | Anyone with the address | A domain name managed by Cloudflare |
+| **A reverse proxy you already run** (Caddy, nginx, Traefik, Nginx Proxy Manager) | Anyone with the address | The proxy, and a domain name pointing at it |
+
+**With Tailscale**, on the node:
+
+```bash
+tailscale serve --bg 4450
+tailscale serve status
+```
+
+The second command prints the node's address, like `https://node.your-tailnet.ts.net`. People on your tailnet can open that address. To let anyone open it, run `tailscale funnel --bg 4450` as well.
+
+**With Cloudflare Tunnel** or **your own proxy**, follow [Cloudflare Tunnel](#cloudflare-tunnel) or [A reverse proxy you already run](#a-reverse-proxy-you-already-run) below. Point the tunnel or proxy at `http://127.0.0.1:4450`.
+
+### 6. Keep Jot running
+
+`deploy/jot-node.service` starts Jot whenever the machine starts and restarts it after a failure. Copy it into place, then edit the copy:
+
+```bash
+mkdir -p ~/.config/systemd/user
+cp deploy/jot-node.service ~/.config/systemd/user/jot.service
+nano ~/.config/systemd/user/jot.service
+```
+
+In the copy:
+
+- Set `JOT_PUBLIC_URL=` to the address from step 5, such as `JOT_PUBLIC_URL=https://node.your-tailnet.ts.net`.
+- With Cloudflare Tunnel, set `JOT_TRUSTED_PROXY_IPS=127.0.0.1`.
+- If you cloned Jot somewhere other than your home folder, fix `WorkingDirectory=`.
+
+Save (Ctrl+O, Enter, Ctrl+X in nano) and start the service:
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now jot.service
+sudo loginctl enable-linger "$USER"
+```
+
+The last command keeps Jot running while you are logged out. To see whether Jot runs, use `systemctl --user status jot.service`; for its log, use `journalctl --user -u jot.service`.
+
+### 7. Share it
+
+Send people the address from step 5. On it they can:
+
+- log in with the account you made for them;
+- install Jot as an app: **Install** in Chrome's or Edge's address bar, or **Add to Home Screen** from the Share menu on an iPhone;
+- add the browser extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/cgppdmabjdjdmfjbhkaiocdkagbjbodc) or [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/fourthought-jot/), and enter the same address as its home node.
+
+### Updating Jot
+
+When a new version comes out:
+
+```bash
+cd ~/FourThoughtJot
+git pull
+yarn install
+yarn build:pwa
+systemctl --user restart jot.service
+```
+
+Each open copy of Jot then shows that an update is ready, and **Settings → Check for updates** finds the new version too.
+
+### When something goes wrong
+
+- **The page does not load:** run `systemctl --user status jot.service`. If the status line shows `failed`, the log (`journalctl --user -u jot.service`) names the problem. For a missing build, run `yarn build:pwa` again.
+- **"Bad Gateway: Rhizome is not answering":** Rhizome has stopped. Start it again.
+- **Logging in fails with a 403:** the address in `JOT_PUBLIC_URL` does not match the one people open, or Rhizome was started without `RHIZOME_TRUSTED_PROXY_IPS=127.0.0.1`.
+- **No Install button, or no notifications:** browsers offer these only over HTTPS. Use one of the options in step 5.
 
 ## Deploying the PWA
 
@@ -77,15 +207,14 @@ Browsers install the app, run its offline support, and show notifications only o
 yarn build:pwa
 # in the Rhizome checkout, with the same HOME for both commands
 uv run python -m rhizome.accounts create-admin   # once per node
-RHIZOME_ACCOUNTS_ENABLED=true RHIZOME_TRUSTED_PROXY_IPS=127.0.0.1 \
-  uv run python -m rhizome.cognicist_server
+RHIZOME_ACCOUNTS_ENABLED=true RHIZOME_TRUSTED_PROXY_IPS=127.0.0.1 uv run rhizome
 # back in the Jot checkout
 JOT_RHIZOME=http://127.0.0.1:4444 JOT_PUBLIC_URL=https://jot.example node deploy/serve.mjs
 ```
 
 Behind a tunnel that terminates HTTPS, `serve.mjs` receives plain HTTP. Set `JOT_PUBLIC_URL`, or trust the tunnel with `JOT_TRUSTED_PROXY_IPS`, so Rhizome receives `https` as the scheme and accepts logins. Trust only a proxy that overwrites `X-Forwarded-For` with each visitor's address, or appends it. Without that trust, every visitor shares one login throttle.
 
-To keep it running, copy `deploy/jot.service` and set these variables in its `Environment=` line.
+To keep it running, use `deploy/jot-node.service` as in [step 6](#6-keep-jot-running) of the setup guide. `deploy/jot.service` is the Nginx Proxy Manager example further down.
 
 ### Tailscale
 
@@ -197,8 +326,7 @@ Keep Rhizome itself private. Bind it to loopback (the default `RHIZOME_HOST=127.
 yarn build:pwa
 # in the Rhizome checkout, with the same HOME for both commands
 uv run python -m rhizome.accounts create-admin   # once per node
-RHIZOME_ACCOUNTS_ENABLED=true RHIZOME_TRUSTED_PROXY_IPS=127.0.0.1 \
-  uv run python -m rhizome.cognicist_server
+RHIZOME_ACCOUNTS_ENABLED=true RHIZOME_TRUSTED_PROXY_IPS=127.0.0.1 uv run rhizome
 # back in the Jot checkout
 JOT_SITE=jot.example JOT_ROOT="$PWD/dist/pwa" caddy run --config deploy/Caddyfile
 ```
@@ -232,7 +360,7 @@ location /api/ {
 
 ### Docker Compose
 
-`deploy/docker-compose.yml` runs Caddy and Rhizome. Rhizome has no official image; set `RHIZOME_IMAGE` to your own build. Only Caddy publishes ports. Caddy has a fixed address (`172.28.0.10`) on the compose network, and Rhizome's `RHIZOME_TRUSTED_PROXY_IPS` names that address. Rhizome's data lives in the `rhizome_data` volume.
+`deploy/docker-compose.yml` runs Caddy and Rhizome. Rhizome has no official image; set `RHIZOME_IMAGE` to your own build. Only Caddy publishes ports. Caddy has a fixed address (`172.28.0.10`) on the compose network, and Rhizome's `RHIZOME_TRUSTED_PROXY_IPS` names that address. Rhizome's data is stored in the `rhizome_data` volume.
 
 ```bash
 yarn build:pwa
@@ -256,9 +384,9 @@ Open `http://<the node's address>:4450`. Over plain HTTP, Jot works as an ordina
 
 This setup serves `https://jot.example.com` from Nginx Proxy Manager (NPM) running in Docker, next to a Rhizome node that already runs as `rhizome.service` under gunicorn on `192.168.1.2:4444`. NPM sends `/api/` and `/.well-known/rhizome` straight to gunicorn and everything else to `jot.service`, which serves the PWA on `192.168.1.2:4450`.
 
-`deploy/serve.mjs` is the static server. It needs Node 22 and no packages, and it reads `JOT_HOST` (default `127.0.0.1`), `JOT_PORT` (default `4450`) and `JOT_ROOT` (default `dist/pwa`). It falls back to `index.html` for app routes, answers 404 for a missing file that has an extension, and sends the same `Cache-Control` rules as the other configs. Its other settings are under [One port with `serve.mjs`](#one-port-with-servemjs).
+`deploy/serve.mjs` is the static server. It needs Node 22 and no packages, and it reads `JOT_HOST` (default `127.0.0.1`), `JOT_PORT` (default `4450`), and `JOT_ROOT` (default `dist/pwa`). It falls back to `index.html` for app routes, responds with a 404 for a missing file that has an extension, and sends the same `Cache-Control` rules as the other configs. The server's other settings are under [One port with `serve.mjs`](#one-port-with-servemjs).
 
-Here `serve.mjs` runs without `JOT_RHIZOME`, so it never proxies `/api`. gunicorn's `--forwarded-allow-ips 172.19.0.0/16` trusts `X-Forwarded-Proto` only from NPM's Docker network. A request relayed through `serve.mjs` would come from `192.168.1.2`, so Rhizome would see plain http, reject every write's `Origin`, and set the session cookie without `Secure`. `serve.mjs` answers 404 for `/api/*` and `/.well-known/*`, so a missing NPM location fails loudly.
+Here `serve.mjs` runs without `JOT_RHIZOME`, so it never proxies `/api`. gunicorn's `--forwarded-allow-ips 172.19.0.0/16` trusts `X-Forwarded-Proto` only from NPM's Docker network. A request relayed through `serve.mjs` would come from `192.168.1.2`, so Rhizome would read the scheme as plain http, reject every write's `Origin`, and set the session cookie without `Secure`. `serve.mjs` responds with a 404 for `/api/*` and `/.well-known/*`, so a missing NPM location fails loudly.
 
 #### Install the unit
 
@@ -280,14 +408,14 @@ Add a record for `jot.example.com` pointing at the same public address as `rhizo
 
 Add a proxy host:
 
-- **Details:** domain `jot.example.com`, scheme `http`, forward hostname `192.168.1.2`, forward port `4450`. Turn on Block Common Exploits. Leave Cache Assets off, because `serve.mjs` sets the caching headers. Websockets Support is not needed here, because the `/ws/` location below carries the chat's websocket.
-- **SSL:** request a new Let's Encrypt certificate. Turn on Force SSL, HTTP/2 Support and HSTS.
+- **Details:** domain `jot.example.com`, scheme `http`, forward hostname `192.168.1.2`, forward port `4450`. Turn on Block Common Exploits. Keep Cache Assets switched off, because `serve.mjs` sets the caching headers. Websockets Support is not needed here, because the `/ws/` location below carries the chat's websocket.
+- **SSL:** request a new Let's Encrypt certificate. Turn on Force SSL, HTTP/2 Support, and HSTS.
 - **Custom locations:** add three, each with scheme `http`, forward hostname `192.168.1.2` and forward port `4444`:
   - location `/api/`
   - location `/ws/` (the chat's live run events, a websocket)
   - location `/.well-known/rhizome`
 
-NPM's custom location template already sets the headers Rhizome needs, and overwrites any value the client sent: `Host $host`, `X-Forwarded-Proto $scheme` and `X-Forwarded-For $remote_addr`. In each location's advanced field (the gear icon), add this line as well:
+NPM's custom location template already sets the headers Rhizome needs, and overwrites any value the client sent: `Host $host`, `X-Forwarded-Proto $scheme`, and `X-Forwarded-For $remote_addr`. In each location's advanced field (the gear icon), add this line as well:
 
 ```nginx
 proxy_set_header X-Forwarded-Host $host;
@@ -302,7 +430,7 @@ proxy_set_header Connection "upgrade";
 proxy_read_timeout 300s;
 ```
 
-Without the `/ws/` location chat still works: the page polls the run's status instead, but Iris's steps do not show while it works.
+Without the `/ws/` location chat still works: the page polls the run's status instead, but Iris's steps are not visible while Iris works.
 
 Rhizome ignores this header as long as `RHIZOME_TRUSTED_PROXY_IPS` is unset. The line makes sure that if you ever set it, Rhizome receives NPM's value and never the client's.
 
@@ -337,8 +465,8 @@ The popup stakes to the home node. The popup displays the current page's URL and
 
 ## Releasing the extension
 
-`yarn extension` builds both extensions, packages them and offers them on the
-app's Settings page, which reads `/extension/extension.json`. With store
+`yarn extension` builds both extensions, packages them, and makes them available
+on the app's Settings page, which reads `/extension/extension.json`. With store
 credentials it publishes them too.
 
 ```bash
@@ -394,7 +522,7 @@ Rhizome keeps its data in `$HOME/.rhizome`. For a throwaway node, set `HOME` to 
 
 Other commands: `yarn lint`, `yarn format`.
 
-Before changing the interface, read the [UI style guide](docs/ui-style-guide.md). It lists the rules for surfaces, layout, touch, motion, feedback, navigation, and copy, and why each exists.
+Before changing the interface, read the [UI style guide](docs/ui-style-guide.md). The guide lists the rules for surfaces, layout, touch, motion, feedback, navigation, and copy, and why each exists.
 
 ## Testing
 
