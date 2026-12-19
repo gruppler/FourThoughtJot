@@ -317,7 +317,7 @@
           data-test="confirm-stake-thought"
           :type="item.thought.type"
           :icon="icons[item.thought.type]"
-          one-line
+          full
         >
           {{ plain(item.thought.thought) }}
         </thought-strip>

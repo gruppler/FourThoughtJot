@@ -1,0 +1,9 @@
+{
+  "bump": "patch",
+  "changes": [
+    {
+      "type": "changed",
+      "description": "The review and the confirmation before staking show each thought in full, instead of cutting it off after a line or two."
+    }
+  ]
+}
