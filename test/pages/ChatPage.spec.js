@@ -100,6 +100,28 @@ describe('ChatPage', () => {
       await vi.waitFor(() => expect(rhizome.state.chats['spk-alice'].messages).toEqual([...said('One'), ...said('Three')]))
     })
 
+    it('on a phone, folds the message box away while a message is edited, keeping its draft', async () => {
+      rhizome.state.chats['spk-alice'] = { revision: 1, messages: [...said('One'), ...said('Two')] }
+      const { wrapper } = await mountChat()
+      const screen = wrapper.findComponent(ChatPage).vm.$q.screen
+      const composer = () => find(wrapper, 'composer')
+      await composer().find('textarea').setValue('Half written')
+      // Wide: the box stays.
+      await actionsOf(wrapper, 0).find('[data-test="message-edit-start"]').trigger('click')
+      expect(composer().isVisible()).toBe(true)
+      await find(wrapper, 'message-edit-cancel').trigger('click')
+      screen.lt.sm = true
+      try {
+        await actionsOf(wrapper, 0).find('[data-test="message-edit-start"]').trigger('click')
+        await vi.waitFor(() => expect(composer().isVisible()).toBe(false))
+        await find(wrapper, 'message-edit-cancel').trigger('click')
+        await vi.waitFor(() => expect(composer().isVisible()).toBe(true))
+        expect(composer().find('textarea').element.value).toBe('Half written')
+      } finally {
+        screen.lt.sm = false
+      }
+    })
+
     it('shows the thoughts an edited message refers to, and sends it with those removed or added', async () => {
       const flood = rhizome.state.entries.find((e) => e.thought === 'Will it flood the town?')
       const asked = `One\n\nThoughts I'm referring to:\n- [#7](/fourthought?thought=7) (question): "Why?"`

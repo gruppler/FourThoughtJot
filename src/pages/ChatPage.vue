@@ -355,6 +355,10 @@
         </q-banner>
 
 
+        <!-- On a phone, editing a message folds the box away (its draft kept), so
+             the form being edited has the room above the keyboard. -->
+        <q-slide-transition>
+        <div v-show="!composerFolded" class="chat-page__composer-fold">
         <chat-references v-model:open="finding" class="q-px-md" :class="{ 'q-pt-sm': chat.attached.length || finding }" />
         <!-- On a phone the message gets the full width, and the tools and Send
              share a row beneath it, each still a full-size target. -->
@@ -513,6 +517,8 @@
             <q-tooltip>{{ t("Send") }}</q-tooltip>
           </q-btn>
         </form>
+        </div>
+        </q-slide-transition>
       </div>
     </template>
   </q-page>
@@ -702,6 +708,8 @@ export default defineComponent({
     // Editing one of the speaker's messages in place: its text without the
     // thoughts it refers to, which stay with it.
     const editing = ref(null);
+    // The message box steps aside on a phone while one of the messages above is edited.
+    const composerFolded = computed(() => narrow.value && editing.value !== null);
     const editDraft = ref("");
     const editReferences = ref([]);
     const editFinding = ref(false);
@@ -910,6 +918,7 @@ export default defineComponent({
       scroller,
       headerEl,
       editing,
+      composerFolded,
       cancelEdit,
       editDraft,
       editReferences,

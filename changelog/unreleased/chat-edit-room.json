@@ -1,0 +1,9 @@
+{
+  "bump": "patch",
+  "changes": [
+    {
+      "type": "fixed",
+      "description": "On a phone, editing a chat message moves the message box out of the way, so the whole edit fits above the keyboard. What you had typed in the box is kept."
+    }
+  ]
+}
