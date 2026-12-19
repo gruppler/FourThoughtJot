@@ -139,6 +139,30 @@ describe('ThreadPage', () => {
     expect(router.currentRoute.value.fullPath).toBe('/t/30')
   })
 
+  it("lists a peer's thoughts that refer to this node's thought, and opens one in the peer's thread", async () => {
+    const cited = 'fourthought:stake:node.test:2'
+    const citing = { id: 'fourthought:stake:peer.test:55', stake_id: 'fourthought:stake:peer.test:55', type: 'statement', domain: 'cognicism', tier: 'local',
+      thought: 'A peer answers the overnight rise.', reply_to: null, references: [cited], speaker_id: 'spk-peer', username: 'Peer Speaker', timestamp: '2026-12-09T12:00:00', verity: 0.5, valence: 0 }
+    rhizome.state.peerEntries['peer-1'].push(citing)
+    const { router, wrapper } = await mountThread('/t/2')
+    await vi.waitFor(() => expect(find(wrapper, 'cited-by').text()).toContain('A peer answers the overnight rise.'))
+    // The peer's other thought does not cite it.
+    expect(find(wrapper, 'cited-by').text()).not.toContain('A peer observation.')
+    await find(wrapper, 'cited-by').find('[data-test="reference-open"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe(`/t/${encodeURIComponent(citing.stake_id)}`)
+    expect(router.currentRoute.value.query).toEqual({ peer: 'peer-1' })
+  })
+
+  it('lists nothing from a peer that ignores what was asked', async () => {
+    rhizome.state.oldPeers = ['peer-1']
+    const search = vi.spyOn(useRhizome(), 'peerSearch')
+    const { wrapper } = await mountThread('/t/2')
+    await vi.waitFor(() => expect(search).toHaveBeenCalled())
+    await flushPromises()
+    expect(find(wrapper, 'cited-by').exists()).toBe(false)
+  })
+
   it('shows no list when nothing refers to the thought', async () => {
     const { wrapper } = await mountThread('/t/2')
     await flushPromises()

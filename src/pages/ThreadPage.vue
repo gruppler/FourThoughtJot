@@ -83,8 +83,9 @@
         v-for="entry in citedElsewhere"
         :id="entry.id"
         :key="String(entry.id)"
+        :peer-id="entry.peer_id ?? null"
         :entry="entry"
-        @open="openReference(entry.id)"
+        @open="openCited(entry)"
       />
     </section>
 
@@ -168,16 +169,25 @@ export default defineComponent({
       if (String(id).startsWith(STAKE_PREFIX)) return id;
       return thread.entryOf(id)?.stake_id ?? null;
     };
+    // Each peer is asked too, by the stake id.
+    const peersOf = useFeedStore();
+    if (!peersOf.peers.length) peersOf.loadPeers();
     const citedBy = useCitedBy(() => ({
       id: thread.peerId ? portableId(thread.focusId) : thread.focusId,
-      peer: thread.peerId,
+      stake: portableId(thread.focusId),
+      peers: peersOf.peers.map((peer) => peer.node_id),
       version: Object.keys(thread.nodes).length,
     }));
     // Those shown in the thread already, such as a reply citing its parent, are left out.
     const citedElsewhere = computed(() => {
-      const shown = new Set(Object.values(thread.nodes).map((entry) => String(entry.id)));
-      return citedBy.entries.value.filter((entry) => !shown.has(String(entry.id)));
+      const shown = new Set(Object.values(thread.nodes).flatMap((entry) => [String(entry.id), String(entry.stake_id ?? entry.id)]));
+      return citedBy.entries.value.filter((entry) => !shown.has(String(entry.id)) && !shown.has(String(entry.stake_id ?? entry.id)));
     });
+    // A peer's thought opens in that peer's thread.
+    const openCited = (entry) =>
+      entry.peer_id
+        ? router.push({ path: `/t/${encodeURIComponent(entry.id)}`, query: { peer: entry.peer_id } })
+        : openReference(entry.id);
     const arrivals = useArrivals(
       () => ({ key: `${thread.peerId ?? ""}:${thread.rootId}`, ids: Object.values(thread.nodes).map((entry) => entry.id), busy: thread.loading }),
       "data-node-id"
@@ -348,6 +358,7 @@ export default defineComponent({
 
     return {
       citedElsewhere,
+      openCited,
       arrivals,
       inlineOpen,
       irisName,

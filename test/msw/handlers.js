@@ -187,6 +187,8 @@ function createState () {
     /** This node's advertised browser app, served in its manifest when set. */
     appUrl: null,
     irisName: null,
+    /** Peers whose search ignores `reference_id`, as one from before it does. */
+    oldPeers: [],
     /** Entries served by `/peers/:node_id/search`, keyed by node_id. */
     peerEntries: {
       'peer-1': [entry(101, { stake_id: 'fourthought:stake:peer.test:101', thought: 'A peer observation.', remote: true, peer_id: 'peer-1', speaker_id: 'spk-peer', username: 'Peer Speaker' })]
@@ -1357,8 +1359,12 @@ const defaults = {
 
   'GET /api/rhizome/v1/peers/:node_id/search': ({ request, params }) => {
     if (!rhizome.state.peers.some((peer) => peer.node_id === params.node_id)) return error(404, 'peer is not approved')
-    const q = (new URL(request.url).searchParams.get('q') || '').toLowerCase()
-    const entries = (rhizome.state.peerEntries[params.node_id] || []).filter((e) => !q || e.thought.toLowerCase().includes(q))
+    const p = new URL(request.url).searchParams
+    const q = (p.get('q') || '').toLowerCase()
+    // A peer from before `reference_id` ignores it, as `oldPeers` lists.
+    const cites = rhizome.state.oldPeers.includes(params.node_id) ? null : p.get('reference_id')
+    const entries = (rhizome.state.peerEntries[params.node_id] || []).filter((e) =>
+      (!q || e.thought.toLowerCase().includes(q)) && (!cites || (e.references ?? []).includes(cites)))
     return HttpResponse.json({ entries, count: entries.length, total: entries.length, next_cursor: null })
   },
 
