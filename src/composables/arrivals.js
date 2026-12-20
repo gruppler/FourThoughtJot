@@ -24,12 +24,29 @@ export function arrivalsBetween (before, now) {
  * as a first reply's level, when an element inside it holds one. Anything
  * else appears at once. The watch runs before rendering, so the arrivals are
  * known when the elements enter.
+ *
+ * With `throughLoads`, a load of the list already shown, such as a thread
+ * read again on coming back to it while its cards stay up, also grows in what
+ * it adds: the ids are compared with the list as it last stood idle, from
+ * when this was set up on. Leave it off where a load adds a page, as the feed's
+ * Load more does.
  */
-export function useArrivals (source, attribute) {
+export function useArrivals (source, attribute, { throughLoads = false } = {}) {
   let arrived = new Set()
+  const initial = source()
+  let idle = initial.busy ? undefined : initial
   // The getter returns a new object each time, so any change to what it reads runs this.
   watch(source, (now, before) => {
-    arrived = arrivalsBetween(before, now)
+    if (!throughLoads) {
+      arrived = arrivalsBetween(before, now)
+      return
+    }
+    if (now.busy) {
+      arrived = new Set()
+      return
+    }
+    arrived = arrivalsBetween(idle, now)
+    idle = now
   })
 
   function enter (el, done) {

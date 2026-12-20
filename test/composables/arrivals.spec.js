@@ -51,4 +51,39 @@ describe('useArrivals', () => {
     expect(now).toHaveBeenCalledTimes(2)
     expect(animate).toHaveBeenCalledTimes(1)
   })
+
+  it('with throughLoads, grows in what a load of the list shown adds', async () => {
+    HTMLElement.prototype.animate = vi.fn(() => ({}))
+    const list = reactive(state([1, 2]))
+    const { enter } = useArrivals(() => ({ ...list, ids: [...list.ids] }), 'data-id', { throughLoads: true })
+    const el = (id) => { const d = document.createElement('div'); d.setAttribute('data-id', String(id)); return d }
+    list.busy = true
+    await nextTick()
+    list.ids = [1, 2, 3]
+    await nextTick()
+    const during = vi.fn()
+    enter(el(3), during)
+    expect(during).toHaveBeenCalled()
+    list.busy = false
+    await nextTick()
+    const after = vi.fn()
+    enter(el(3), after)
+    expect(after).not.toHaveBeenCalled()
+    expect(HTMLElement.prototype.animate).toHaveBeenCalledTimes(1)
+  })
+
+  it('with throughLoads, still shows another list at once', async () => {
+    HTMLElement.prototype.animate = vi.fn(() => ({}))
+    const list = reactive(state([1, 2]))
+    const { enter } = useArrivals(() => ({ ...list, ids: [...list.ids] }), 'data-id', { throughLoads: true })
+    list.busy = true
+    await nextTick()
+    Object.assign(list, { key: 'other', ids: [3], busy: false })
+    await nextTick()
+    const shown = vi.fn()
+    const d = document.createElement('div')
+    d.setAttribute('data-id', '3')
+    enter(d, shown)
+    expect(shown).toHaveBeenCalled()
+  })
 })

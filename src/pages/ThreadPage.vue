@@ -190,7 +190,9 @@ export default defineComponent({
         : openReference(entry.id);
     const arrivals = useArrivals(
       () => ({ key: `${thread.peerId ?? ""}:${thread.rootId}`, ids: Object.values(thread.nodes).map((entry) => entry.id), busy: thread.loading }),
-      "data-node-id"
+      "data-node-id",
+      // Coming back reads the thread kept on screen again; what that adds grows in.
+      { throughLoads: true }
     );
     // Replies that arrive while the thread is open join it.
     useFeedListener(() => thread.refresh());

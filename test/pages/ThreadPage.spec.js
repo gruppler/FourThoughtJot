@@ -111,6 +111,24 @@ describe('ThreadPage', () => {
     }
   })
 
+  it('grows in a reply made elsewhere, such as in chat, on coming back to the thread', async () => {
+    const animate = vi.fn(() => ({}))
+    const real = HTMLElement.prototype.animate
+    HTMLElement.prototype.animate = animate
+    try {
+      const { router } = await mountThread('/t/2', { stubs: { 'transition-group': false } })
+      await router.push('/chat')
+      await flushPromises()
+      rhizome.state.entries.push({ ...rhizome.state.entries[1], id: 9, thought: 'Staked from chat.', reply_to: 2 })
+      await router.push('/t/2')
+      await flushPromises()
+      const grown = animate.mock.instances.map((el) => [el, ...el.querySelectorAll('[data-node-id]')].map((node) => node.getAttribute?.('data-node-id')).filter(Boolean))
+      expect(grown).toEqual([['9']])
+    } finally {
+      HTMLElement.prototype.animate = real
+    }
+  })
+
   it('lists the thoughts that refer to the one in focus, leaving out votes, and opens one', async () => {
     const base = rhizome.state.entries[0]
     rhizome.state.entries.push(
