@@ -6,6 +6,7 @@ import { server } from './msw/server.js'
 import { rhizome } from './msw/handlers.js'
 import { uninstallWebExt } from './fakes/webext.js'
 import { FakeBroadcastChannel } from './fakes/broadcast-channel.js'
+import './fakes/animation.js'
 import { closeSessionChannel } from 'src/services/session-sync.js'
 import { forgetIrisNames } from 'src/composables/iris-name.js'
 
