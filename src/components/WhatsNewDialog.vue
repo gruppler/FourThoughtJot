@@ -1,76 +1,117 @@
 <template>
   <q-dialog :model-value="modelValue" @update:model-value="(open) => $emit('update:modelValue', open)" @show="markSeen">
-    <q-card data-test="whats-new" class="whats-new" style="width: min(520px, 94vw)">
-      <q-card-section class="row items-center no-wrap q-pb-sm">
-        <div class="text-h6">{{ t("What's new") }}</div>
-        <q-space />
-        <q-btn v-close-popup flat round dense :icon="icons.close" :aria-label="t('Close')" />
+    <q-card data-test="whats-new" class="whats-new column no-wrap" style="width: min(520px, 94vw)">
+      <q-card-section class="row items-center no-wrap q-gutter-x-md">
+        <q-icon :name="icons.whats_new" size="md" class="text-primary" />
+        <div>
+          <div class="text-h6">{{ t("What's new") }}</div>
+          <div data-test="whats-new-version" class="text-caption text-grey-7">{{ t("Version {version}", { version }) }}</div>
+        </div>
       </q-card-section>
-      <q-card-section class="q-pt-none jot-stack">
-        <div v-if="!shown.length" data-test="whats-new-empty" class="text-body2 text-grey-7">
+      <q-separator />
+
+      <div class="whats-new__body col scroll q-py-sm">
+        <whats-new-release v-if="unreleased" :release="unreleased" highlight />
+
+        <div v-if="!shown.length && !unreleased" data-test="whats-new-empty" class="text-center text-grey-7 q-pa-lg">
           {{ t("No releases yet.") }}
         </div>
-        <section v-for="release in shown" :key="release.version" data-test="whats-new-release" class="whats-new__release">
-          <div class="row items-baseline q-gutter-x-sm">
-            <div class="text-subtitle1">{{ release.version }}</div>
-            <div class="text-caption text-grey-7">{{ release.date }}</div>
-            <q-badge v-if="release.isNew" data-test="whats-new-badge" color="primary" :label="t('New')" />
-          </div>
-          <ul class="whats-new__changes">
-            <li v-for="(change, i) in release.changes" :key="i" data-test="whats-new-change" class="row no-wrap items-start q-gutter-x-sm">
-              <q-icon :name="icons[change.type]" :aria-label="t(typeLabels[change.type])" size="xs" class="q-mt-xs" />
-              <!-- eslint-disable-next-line vue/no-v-html -- sanitised by safeMarkdown -->
-              <div class="whats-new__text col" v-html="safeMarkdown(change.description)" />
-            </li>
-          </ul>
-        </section>
-      </q-card-section>
+
+        <template v-else>
+          <section v-if="fresh.length" data-test="whats-new-fresh">
+            <q-separator v-if="unreleased" class="q-my-sm" />
+            <div class="text-overline text-primary q-mx-md">{{ t("New since your last update") }}</div>
+            <whats-new-release v-for="release in fresh" :key="release.version" :release="release" :latest="release.version === latest" highlight />
+          </section>
+
+          <section v-if="previous.length" data-test="whats-new-previous">
+            <q-separator class="q-mt-sm" />
+            <q-expansion-item v-model="previousOpen" :icon="icons.previous_releases" :label="t('Previous releases')">
+              <whats-new-release v-for="release in previous.slice(0, previousCount)" :key="release.version" :release="release" :latest="release.version === latest" />
+              <div v-if="previousCount < previous.length" class="row justify-center q-my-md">
+                <q-btn data-test="whats-new-more" outline no-caps color="primary" :label="t('Load more')" @click="previousCount += PAGE" />
+              </div>
+            </q-expansion-item>
+          </section>
+        </template>
+      </div>
+
+      <q-separator />
+      <q-card-actions class="no-wrap">
+        <q-checkbox
+          data-test="whats-new-after-update"
+          :model-value="settings.whatsNewAfterUpdate"
+          :label="t('Show after every update')"
+          dense
+          @update:model-value="settings.setWhatsNewAfterUpdate"
+        />
+        <q-space />
+        <q-btn v-close-popup data-test="whats-new-close" flat no-caps color="primary" :label="t('Close')" />
+      </q-card-actions>
     </q-card>
   </q-dialog>
 </template>
 
 <script>
-import { computed, defineComponent } from "vue";
+import { computed, defineComponent, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import ICONS from "src/icons.js";
-import { compareVersions, markSeen, releases, seenAtLoad } from "src/utils/changelog.js";
-import { safeMarkdown } from "src/utils/safe-markdown.js";
+import { useSettingsStore } from "stores/settings";
+import WhatsNewRelease from "components/WhatsNewRelease.vue";
+import { APP_VERSION, compareVersions, markSeen, releases, seenAtLoad, unreleasedRelease } from "src/utils/changelog.js";
 
-const TYPE_LABELS = { added: "Added", changed: "Changed", fixed: "Fixed", removed: "Removed" };
+/** Previous releases listed at first, and added by each Load more. */
+const PAGE = 5;
 
 /**
- * Every release, newest first, with those newer than the version last seen
- * before this page load marked New. Opening it marks the running version seen.
- * `list` replaces src/changelog.json's releases, for tests.
+ * What's new: the entries waiting in changelog/unreleased/ (dev and preview
+ * builds), the releases new since the version last seen before this page
+ * load, then the rest under Previous releases, five at a time and open when
+ * nothing is new. The footer sets whether it opens after an update. Opening
+ * it marks the running version seen. `list` and `entries` replace
+ * src/changelog.json's releases and the waiting entries, for tests.
  */
 export default defineComponent({
   name: "WhatsNewDialog",
+  components: { WhatsNewRelease },
   props: {
     modelValue: { type: Boolean, default: false },
     list: { type: Array, default: undefined },
+    entries: { type: Array, default: undefined },
   },
   emits: ["update:modelValue"],
   setup(props) {
     const { t } = useI18n();
+    const settings = useSettingsStore();
     const shown = computed(() => {
       const since = seenAtLoad();
       return releases(props.list).map((r) => ({ ...r, isNew: Boolean(since) && compareVersions(r.version, since) > 0 }));
     });
-    return { t, icons: ICONS, shown, typeLabels: TYPE_LABELS, safeMarkdown, markSeen };
+    const fresh = computed(() => shown.value.filter((r) => r.isNew));
+    const previous = computed(() => shown.value.filter((r) => !r.isNew));
+    const latest = computed(() => shown.value[0]?.version ?? null);
+    const unreleased = computed(() => unreleasedRelease(props.entries));
+
+    const previousOpen = ref(false);
+    const previousCount = ref(PAGE);
+    // Each opening starts from the first page, folded away when something is new.
+    watch(
+      () => props.modelValue,
+      (open) => {
+        if (!open) return;
+        previousOpen.value = !fresh.value.length;
+        previousCount.value = PAGE;
+      },
+      { immediate: true },
+    );
+
+    return { t, icons: ICONS, version: APP_VERSION, settings, shown, fresh, previous, latest, unreleased, previousOpen, previousCount, PAGE, markSeen };
   },
 });
 </script>
 
 <style scoped>
-.whats-new__changes {
-  list-style: none;
-  margin: 4px 0 0;
-  padding: 0;
-}
-.whats-new__changes li + li {
-  margin-top: 4px;
-}
-.whats-new__text :deep(p) {
-  margin: 0;
+.whats-new {
+  max-height: 90vh;
 }
 </style>

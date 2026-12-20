@@ -1,4 +1,6 @@
+import { ref } from 'vue'
 import changelog from 'src/changelog.json'
+import { buildUnreleasedRelease } from 'src/utils/unreleased-changelog.js'
 
 /** The running version, from package.json at build time (quasar.config.js). */
 export const APP_VERSION = process.env.APP_VERSION || '0.0.0'
@@ -76,4 +78,26 @@ export function shouldShowAfterUpdate (enabled, list) {
     return false
   }
   return Boolean(enabled) && releasesSince(seen, list).length > 0
+}
+
+// The entries waiting in changelog/unreleased/, shown as one release at the
+// top of What's new. Loaded only when SHOW_UNRELEASED is set at build time
+// (always on the dev server, opt-in for a preview build): the build swaps it
+// for a literal, so a release build sees `if (false)` and leaves the files out.
+const waiting = ref([])
+
+if (process.env.SHOW_UNRELEASED) {
+  const files = import.meta.glob('../../changelog/unreleased/*.json', { import: 'default' })
+  Promise.all(Object.keys(files).sort().map((name) => files[name]()))
+    .then((entries) => { waiting.value = entries })
+    .catch(() => {})
+}
+
+/**
+ * The waiting entries as the release the next collect would make, or null.
+ * `entries` replaces those files, for tests. Kept apart from `releases()`, so
+ * the after-update check only ever counts real releases.
+ */
+export function unreleasedRelease (entries = waiting.value) {
+  return buildUnreleasedRelease(entries, APP_VERSION)
 }

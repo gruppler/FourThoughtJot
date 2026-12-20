@@ -50,8 +50,10 @@ export default configure(function (ctx) {
         node: 'node20'
       },
       vueRouterMode: ctx.modeName === 'bex' ? 'hash' : 'history',
-      // APP_VERSION feeds Settings' version and the What's new dialog.
-      env: { ...envParsed, APP_VERSION: pkg.version },
+      // APP_VERSION feeds Settings' version and the What's new dialog, which
+      // also lists changelog/unreleased/ on the dev server, or in a build
+      // made with SHOW_UNRELEASED=1.
+      env: { ...envParsed, APP_VERSION: pkg.version, SHOW_UNRELEASED: ctx.dev || Boolean(process.env.SHOW_UNRELEASED) },
 
       vitePlugins: [
         [
