@@ -48,7 +48,7 @@
 </template>
 
 <script>
-import { computed, defineComponent, ref, watch } from "vue";
+import { computed, defineComponent, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useSessionStore } from "stores/session";
 import { useThreadStore } from "stores/thread";
@@ -57,6 +57,7 @@ import VoteBreakdown from "components/VoteBreakdown.vue";
 import ConfirmStake from "components/ConfirmStake.vue";
 import { useSettingsStore } from "stores/settings";
 import { useRouteDialog } from "src/composables/route-dialog.js";
+import { holdUpdate } from "src/services/app-update.js";
 import { typeColor } from "src/utils/type-color.js";
 
 const DEFAULT = Object.freeze({ verity: 0.5, valence: 0 });
@@ -101,6 +102,13 @@ export default defineComponent({
     watch(id, () => {
       edited.value = null;
     });
+
+    // Scores set but not cast would be lost to a reload for a new version.
+    // Once cast, they are the scores it starts from.
+    const hold = Symbol("vote");
+    const unsaved = computed(() => values.value.verity !== start.value.verity || values.value.valence !== start.value.valence);
+    watch(unsaved, (on) => holdUpdate(hold, on));
+    onBeforeUnmount(() => holdUpdate(hold, false));
 
     const set = (patch) => {
       edited.value = { ...values.value, ...patch };

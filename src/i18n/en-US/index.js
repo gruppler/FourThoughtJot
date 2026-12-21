@@ -579,6 +579,9 @@ export default {
   "You have the latest version.": "You have the latest version.",
   "Could not check for updates. Try again when you're online.": "Could not check for updates. Try again when you're online.",
   "Show what's new after an update": "Show what's new after an update",
+  "Update automatically": "Update automatically",
+  "Reloads into a new version while Jot is out of view or idle. Off, Jot only offers to reload.":
+    "Reloads into a new version while Jot is out of view or idle. Off, Jot only offers to reload.",
   "No releases yet.": "No releases yet.",
   Unreleased: "Unreleased",
   Latest: "Latest",

@@ -20,6 +20,7 @@ import ThoughtCard from 'src/components/ThoughtCard.vue'
 import ComposeDialog from 'src/components/ComposeDialog.vue'
 import ThoughtComposer from 'src/components/ThoughtComposer.vue'
 import { useSettingsStore } from 'src/stores/settings.js'
+import * as places from 'src/utils/places.js'
 
 installQuasarPlugin()
 
@@ -576,5 +577,19 @@ describe('FeedPage', () => {
     release()
     await flushPromises()
     stop()
+  })
+
+  it('keeps its place through a reload, and stops once left', async () => {
+    const store = vi.spyOn(places, 'storePlace')
+    const { wrapper } = await mountFeed()
+    store.mockClear()
+    window.dispatchEvent(new Event('pagehide'))
+    // Pages other tests left mounted save theirs too.
+    const saves = store.mock.calls.length
+    expect(store.mock.calls.at(-1)[0]).toBe('feed')
+    wrapper.unmount()
+    store.mockClear()
+    window.dispatchEvent(new Event('pagehide'))
+    expect(store).toHaveBeenCalledTimes(saves - 1)
   })
 })

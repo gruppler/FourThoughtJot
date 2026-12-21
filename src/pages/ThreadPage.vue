@@ -307,6 +307,10 @@ export default defineComponent({
     });
     // Its place, by thought, for coming back with Back.
     onBeforeRouteLeave((to, from) => saveThreadPlace(from));
+    // And for a reload, such as into a new version.
+    const onPageHide = () => saveThreadPlace(route);
+    window.addEventListener("pagehide", onPageHide);
+    onBeforeUnmount(() => window.removeEventListener("pagehide", onPageHide));
     onBeforeRouteUpdate((to, from) => {
       if (to.path !== from.path || to.query.peer !== from.query.peer) saveThreadPlace(from);
       if (to.params.id !== from.params.id || to.query.peer !== from.query.peer) load(to, { within: true });

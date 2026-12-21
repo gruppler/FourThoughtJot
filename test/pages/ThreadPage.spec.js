@@ -20,6 +20,7 @@ import VotePanel from 'src/components/VotePanel.vue'
 import { useSettingsStore } from 'src/stores/settings.js'
 import { iconPath } from '../helpers/icon.js'
 import ICONS from 'src/icons.js'
+import * as places from 'src/utils/places.js'
 
 installQuasarPlugin()
 
@@ -703,5 +704,19 @@ describe('ThreadPage export', () => {
       URL.createObjectURL = saved.create
       URL.revokeObjectURL = saved.revoke
     }
+  })
+
+  it('keeps its place through a reload, and stops once left', async () => {
+    const store = vi.spyOn(places, 'storePlace')
+    const { wrapper } = await mountThread('/t/2')
+    store.mockClear()
+    window.dispatchEvent(new Event('pagehide'))
+    // Pages other tests left mounted save theirs too.
+    const saves = store.mock.calls.length
+    expect(store.mock.calls.at(-1)[0]).toBe('thread')
+    wrapper.unmount()
+    store.mockClear()
+    window.dispatchEvent(new Event('pagehide'))
+    expect(store).toHaveBeenCalledTimes(saves - 1)
   })
 })

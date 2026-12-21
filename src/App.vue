@@ -6,7 +6,7 @@
 </template>
 
 <script>
-import { defineComponent, onBeforeUnmount, watch } from "vue";
+import { defineComponent, onBeforeUnmount, ref, watch } from "vue";
 import { useQuasar } from "quasar";
 import { useRouter } from "vue-router";
 import { useSessionStore } from "stores/session";
@@ -16,6 +16,7 @@ import { useComposerStore } from "stores/composer";
 import { watchSessionExpiry } from "src/router/session-redirect.js";
 import { resetOnSessionChange } from "src/stores/reset-on-session.js";
 import { revalidateOnSessionChange } from "src/services/session-sync.js";
+import { setAutoUpdate } from "src/services/app-update.js";
 import { useTypeTheme } from "src/composables/type-theme.js";
 import ICONS from "./icons";
 
@@ -41,7 +42,13 @@ export default defineComponent({
     // may have signed in as someone else.
     onBeforeUnmount(revalidateOnSessionChange(session));
     session.init().catch(() => {});
-    settings.load();
+    // Updates wait for the stored setting, so one turned off is never taken by the default.
+    const settingsRead = ref(false);
+    settings.load().then(() => (settingsRead.value = true));
+    watch(
+      () => (settingsRead.value ? settings.autoUpdate : null),
+      (on) => setAutoUpdate(on)
+    );
 
     // Covers the session found at start, any later login, and a switch to
     // another speaker or node without passing through anonymous. The stored
