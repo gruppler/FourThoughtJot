@@ -1,9 +1,0 @@
-{
-  "bump": "patch",
-  "changes": [
-    {
-      "type": "changed",
-      "description": "In the chat with Iris, opening the commands closes the thought search, and the other way around."
-    }
-  ]
-}

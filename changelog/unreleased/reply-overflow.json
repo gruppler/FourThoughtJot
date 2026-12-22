@@ -1,9 +1,0 @@
-{
-  "bump": "patch",
-  "changes": [
-    {
-      "type": "fixed",
-      "description": "On narrow screens, the reply composer's buttons fit, so the thread no longer scrolls sideways."
-    }
-  ]
-}

@@ -1,6 +1,24 @@
 {
   "releases": [
     {
+      "version": "1.1.1",
+      "date": "2026-12-22",
+      "changes": [
+        {
+          "type": "changed",
+          "description": "On the admin Usage page, recent calls sort by any column, keep their headers in view and fit without scrolling sideways."
+        },
+        {
+          "type": "changed",
+          "description": "In the chat with Iris, opening the commands closes the thought search, and the other way around."
+        },
+        {
+          "type": "fixed",
+          "description": "On narrow screens, the reply composer's buttons fit, so the thread no longer scrolls sideways."
+        }
+      ]
+    },
+    {
       "version": "1.1.0",
       "date": "2026-12-22",
       "changes": [
