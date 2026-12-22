@@ -89,7 +89,7 @@ export default defineComponent({
     });
     const fresh = computed(() => shown.value.filter((r) => r.isNew));
     const previous = computed(() => shown.value.filter((r) => !r.isNew));
-    const latest = computed(() => shown.value[0]?.version ?? null);
+    const latest = computed(() => shown.value[0]?.version);
     const unreleased = computed(() => unreleasedRelease(props.entries));
 
     const previousOpen = ref(false);

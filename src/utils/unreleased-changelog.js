@@ -44,3 +44,6 @@ export function buildUnreleasedRelease (entries, currentVersion) {
       .sort((a, b) => rank(a) - rank(b))
   }
 }
+
+/** The entries in `files`, `{ [file name]: loader }` as `import.meta.glob` gives them, by file name. */
+export const loadEntries = (files) => Promise.all(Object.keys(files).sort().map((name) => files[name]()))

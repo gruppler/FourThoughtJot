@@ -56,4 +56,28 @@ describe('speaker mentions', () => {
     ])
     expect(mentionLabel(parts[2].mention)).toBe('@Alice')
   })
+
+  it('reads a missing text or list of speakers as empty', () => {
+    expect(hasMention(null, 'Alice')).toBe(false)
+    expect(mentionsIn('@Alice', 'not a list')).toEqual([])
+    expect(mentionParts(undefined)).toEqual([])
+  })
+
+  it('starts with the speaker when the text opens with their name', () => {
+    expect(mentionParts('@Alice first', undefined, [alice])).toEqual([
+      { mention: { kind: 'speaker', name: 'Alice', node_id: 'rhizome:home', speaker_id: 'spk-alice' } },
+      { text: ' first' }
+    ])
+  })
+
+  it('leaves a Discord user unnamed when no names are known', () => {
+    expect(mentionParts('<@123456>')).toEqual([{ mention: { id: '123456', kind: 'user', name: null } }])
+  })
+
+  it('labels channels, roles and users that have no name', () => {
+    expect(mentionLabel({ kind: 'channel', name: null })).toBe('#channel')
+    expect(mentionLabel({ kind: 'role', name: null })).toBe('@role')
+    expect(mentionLabel({ kind: 'role', name: 'Mods' })).toBe('@Mods')
+    expect(mentionLabel({ kind: 'user', name: null })).toBe('@user')
+  })
 })

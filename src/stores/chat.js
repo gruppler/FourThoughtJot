@@ -171,7 +171,7 @@ export const useChatStore = defineStore('chat', () => {
 
   /** Asks the node to stop run `id`, where it can. Best effort: never rejects. */
   async function cancel (id) {
-    if (runId === id) runId = null
+    runId = null
     try {
       if ((await chatFeatures()).has('run_cancel')) await useRhizome().cancelChat(id)
     } catch {}

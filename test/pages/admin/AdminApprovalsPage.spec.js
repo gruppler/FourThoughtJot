@@ -9,6 +9,7 @@ import { server } from '../../msw/server.js'
 import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { useAdminStore } from 'src/stores/admin.js'
+import { useRhizome } from 'src/services/rhizome/index.js'
 import AdminApprovalsPage from 'src/pages/admin/AdminApprovalsPage.vue'
 
 installQuasarPlugin()
@@ -219,5 +220,102 @@ describe('AdminApprovalsPage', () => {
     const again = await mountAdmin()
     expect(find(again.wrapper, 'approvals-empty').text()).toBe('Nothing waits for you')
     expect(find(again.wrapper, 'admin-error').exists()).toBe(false)
+  })
+
+  it('names a node and a speaker it has no name for in general terms', async () => {
+    queue().exchanges = [held('x-far', {
+      action: 'claim',
+      peer_id: 'peer-9',
+      actor: { source_id: 'fourthought:speaker:hal' },
+      sources: [
+        { key: 'k1', node_id: 'peer-9', source_id: 'fourthought:speaker:hal', name: 'Hal', local_speaker_id: null },
+        { key: 'k2', node_id: 'peer-8', source_id: 'fourthought:speaker:ivy', name: 'Ivy', local_speaker_id: null },
+        { key: 'k3', ...grace, local_speaker_id: null }
+      ]
+    })]
+    queue().source_requests = [{ key: 'k4', source: { ...grace, node_id: 'peer-7' } }]
+    const { wrapper } = await mountAdmin()
+    expect(find(wrapper, 'approvals-request').text()).toContain('Grace · another node')
+    const item = find(wrapper, 'approvals-decide')
+    expect(item.text()).toContain('Historical claim · another node')
+    expect(item.text()).toContain('another speaker is claiming past stakes.')
+    expect(item.findAllComponents({ name: 'QSelect' }).map((select) => select.props('label'))).toEqual([
+      'Hal · another node', 'Ivy · source node', 'Grace · Peer One'
+    ])
+  })
+
+  it("says why this node's approvals could not be read", async () => {
+    server.use(...rhizome({ 'GET /api/fourthought/exchanges': () => HttpResponse.json({ error: 'database is locked' }, { status: 500 }) }))
+    const { wrapper } = await mountAdmin()
+    expect(find(wrapper, 'admin-error').text()).toBe('database is locked')
+    expect(find(wrapper, 'approvals-empty').exists()).toBe(false)
+    expect(wrapper.find('.q-skeleton').exists()).toBe(false)
+  })
+
+  it('says the approvals could not be read when the failure gives no reason', async () => {
+    vi.spyOn(useRhizome(), 'exchanges').mockRejectedValue(new Error(''))
+    const { wrapper } = await mountAdmin()
+    expect(find(wrapper, 'admin-error').text()).toBe("This node's approvals could not be read.")
+  })
+
+  it('still lists what waits when the connected nodes cannot be read, naming their node in general terms', async () => {
+    queue().exchanges = [claim()]
+    server.use(...rhizome({ 'GET /api/rhizome/v1/peers': () => HttpResponse.json({ error: 'peers are unavailable' }, { status: 502 }) }))
+    const { wrapper } = await mountAdmin()
+    expect(find(wrapper, 'approvals-decide').text()).toContain('Historical claim · another node')
+    expect(find(wrapper, 'admin-error').exists()).toBe(false)
+  })
+
+  it('names nodes in general terms when the node lists no connected nodes', async () => {
+    queue().exchanges = [claim()]
+    server.use(...rhizome({ 'GET /api/rhizome/v1/peers': () => HttpResponse.json({}) }))
+    const { wrapper } = await mountAdmin()
+    expect(find(wrapper, 'approvals-decide').text()).toContain('Historical claim · another node')
+  })
+
+  it("says this node's speakers could not be read when the failure gives no reason", async () => {
+    queue().exchanges = [claim()]
+    vi.spyOn(useRhizome(), 'recognitionCandidates').mockRejectedValue(new Error(''))
+    const { wrapper } = await mountAdmin()
+    expect(find(wrapper, 'approvals-candidates-error').text()).toBe("This node's speakers could not be read.")
+  })
+
+  it("offers this node's accounts when the node lists no speakers, and only a new source when it lists neither", async () => {
+    queue().exchanges = [claim()]
+    vi.spyOn(useRhizome(), 'recognitionCandidates')
+      .mockResolvedValueOnce({ accounts: [{ speaker_id: 'spk-alice', name: 'Alice' }] })
+      .mockResolvedValueOnce({})
+    const { wrapper } = await mountAdmin()
+    const options = () => find(wrapper, 'approvals-decide').findComponent({ name: 'QSelect' }).props('options').map((o) => o.label)
+    expect(options()).toEqual(['New source', 'Alice'])
+    wrapper.unmount()
+    const again = await mountAdmin()
+    expect(find(again.wrapper, 'approvals-decide').findComponent({ name: 'QSelect' }).props('options').map((o) => o.label)).toEqual(['New source'])
+  })
+
+  it('approves a claim that lists no sources with nothing to choose', async () => {
+    queue().exchanges = [held('x-bare', { action: 'claim', sources: undefined })]
+    const decide = vi.spyOn(useRhizome(), 'decideExchange').mockImplementation(async () => {
+      queue().exchanges[0].approved = true
+      return queue().exchanges[0]
+    })
+    const { wrapper } = await mountAdmin()
+    const item = find(wrapper, 'approvals-decide')
+    expect(item.findAllComponents({ name: 'QSelect' })).toHaveLength(0)
+    await item.find('[data-test="approvals-approve"]').trigger('click')
+    await vi.waitFor(() => expect(find(wrapper, 'approvals-waiting').exists()).toBe(true))
+    expect(decide).toHaveBeenCalledWith('x-bare', true, {})
+  })
+
+  it('decides once when pressed twice before the page updates', async () => {
+    queue().source_requests = [{ key: 'k2', source: grace }]
+    const decide = vi.spyOn(useRhizome(), 'decideSource')
+    const { wrapper } = await mountAdmin()
+    const approve = find(wrapper, 'approvals-request').find('[data-test="approvals-approve"]')
+    approve.trigger('click')
+    await approve.trigger('click')
+    await vi.waitFor(() => expect(find(wrapper, 'approvals-request').exists()).toBe(false))
+    expect(decide).toHaveBeenCalledTimes(1)
+    expect(rhizome.state.recognitionDecisions).toEqual([{ key: 'k2', approve: true }])
   })
 })

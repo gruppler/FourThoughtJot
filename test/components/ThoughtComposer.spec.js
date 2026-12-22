@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
-import { QBtn, QBtnToggle, QDialog, QMenu, QSelect, QSlider } from 'quasar'
+import { QBtn, QBtnToggle, QDialog, QMenu, QSelect, QSlider, QTooltip } from 'quasar'
 import { HttpResponse } from 'msw'
 import { NODE, server } from '../msw/server.js'
 import { rhizome } from '../msw/handlers.js'
-import { atNodeOrigin, plugins, resetApp } from '../helpers/app.js'
+import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { useComposerStore } from 'src/stores/composer.js'
 import { useOutboxStore } from 'src/stores/outbox.js'
@@ -838,5 +838,292 @@ describe('ThoughtComposer mentions', () => {
     const wrapper = await mountComposer()
     await typeAt(wrapper, 'Hi @')
     expect(menuOpen(wrapper)).toBe(false)
+  })
+})
+
+/** The text of the tooltip inside `el`, once shown. */
+async function tooltip (el) {
+  el.findComponent(QTooltip).vm.show()
+  await vi.waitFor(() => expect(document.body.querySelector('.q-tooltip')).not.toBeNull())
+  const text = document.body.querySelector('.q-tooltip').textContent.trim()
+  el.findComponent(QTooltip).vm.hide()
+  await vi.waitFor(() => expect(document.body.querySelector('.q-tooltip')).toBeNull())
+  return text
+}
+
+describe('ThoughtComposer tooltips and keys', () => {
+  const others = (wrapper) => wrapper.findAll('[data-test="other-thought"]')
+
+  it('explains Stake, or Review where Iris reviews first, in a tooltip', async () => {
+    const wrapper = await mountComposer()
+    await type(wrapper, 'The dam held.')
+    expect(await tooltip(find(wrapper, 'stake'))).toBe('Post this thought immediately')
+    useComposerStore().setIrisReview(true)
+    await flushPromises()
+    expect(find(wrapper, 'stake').text()).toBe('Review')
+    expect(await tooltip(find(wrapper, 'stake'))).toBe('Ask Iris to suggest labels, then confirm before posting')
+    wrapper.unmount()
+  })
+
+  it('explains Distill and the drag handle in tooltips', async () => {
+    const wrapper = await mountComposer()
+    await type(wrapper, 'The river rose. Will it flood?')
+    expect(await tooltip(find(wrapper, 'distill'))).toBe('Ask Iris to rewrite this as separate, self-contained thoughts')
+    await find(wrapper, 'split').trigger('click')
+    await flushPromises()
+    const handle = find(wrapper, 'drag-thought')
+    expect(handle.attributes('aria-label')).toBe('Drag to reorder')
+    expect(await tooltip(handle)).toBe('Drag to reorder')
+    wrapper.unmount()
+  })
+
+  it.each(['Enter', ' '])('opens another thought on %j', async (key) => {
+    const wrapper = await mountComposer()
+    writeThoughts('One. Two.')
+    await flushPromises()
+    expect(find(wrapper, 'thought').element.value).toBe('One.')
+    const event = new KeyboardEvent('keydown', { key, cancelable: true, bubbles: true })
+    others(wrapper)[0].element.dispatchEvent(event)
+    await flushPromises()
+    expect(event.defaultPrevented).toBe(true)
+    expect(find(wrapper, 'thought').element.value).toBe('Two.')
+    wrapper.unmount()
+  })
+
+  it('leaves a key pressed on a thought\'s Remove button to that button', async () => {
+    const wrapper = await mountComposer()
+    writeThoughts('One. Two.')
+    await flushPromises()
+    await others(wrapper)[0].find('[data-test="remove-thought"]').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(find(wrapper, 'thought').element.value).toBe('One.')
+    wrapper.unmount()
+  })
+
+  it('does not stake all on Ctrl+Enter while a thought is empty', async () => {
+    const wrapper = await mountComposer()
+    await type(wrapper, 'One.')
+    await find(wrapper, 'add-thought').trigger('click')
+    await flushPromises()
+    await find(wrapper, 'thought').trigger('keydown', { key: 'Enter', ctrlKey: true })
+    await flushPromises()
+    expect(wrapper.emitted('staked')).toBeUndefined()
+    expect(document.body.querySelector('[data-test="confirm-stake"]')).toBeNull()
+    wrapper.unmount()
+  })
+})
+
+describe('ThoughtComposer reordering', () => {
+  const sortableOf = (el) => el[Object.keys(el).find((k) => k.startsWith('Sortable'))]
+  const order = (wrapper) => wrapper.findAll('[data-test="composer-thought"]').map((el) => el.attributes('data-active') ? find(wrapper, 'thought').element.value : el.text().match(/(One|Two|Three)\./)?.[0])
+
+  /** Does what Sortable does on a drop: moves the element, then reports the move. */
+  function drop (wrapper, oldIndex, newIndex) {
+    const from = wrapper.find('.thought-composer__thoughts').element
+    const item = from.children[oldIndex]
+    from.insertBefore(item, from.children[newIndex + (newIndex > oldIndex ? 1 : 0)] ?? null)
+    sortableOf(from).options.onUpdate({ from, to: from, item, oldIndex, newIndex, oldDraggableIndex: oldIndex, newDraggableIndex: newIndex })
+  }
+
+  it('moves a thought dropped further down, and Vue redraws the list', async () => {
+    const wrapper = await mountComposer()
+    writeThoughts('One. Two. Three.')
+    await flushPromises()
+    expect(order(wrapper)).toEqual(['One.', 'Two.', 'Three.'])
+    drop(wrapper, 0, 2)
+    await flushPromises()
+    expect(order(wrapper)).toEqual(['Two.', 'Three.', 'One.'])
+    expect(find(wrapper, 'thought').element.value).toBe('One.')
+    wrapper.unmount()
+  })
+
+  it('moves the last thought up to the top', async () => {
+    const wrapper = await mountComposer()
+    writeThoughts('One. Two. Three.')
+    await flushPromises()
+    drop(wrapper, 2, 0)
+    await flushPromises()
+    expect(order(wrapper)).toEqual(['Three.', 'One.', 'Two.'])
+    wrapper.unmount()
+  })
+})
+
+describe('ThoughtComposer review offer', () => {
+  const alice = () => rhizome.state.accounts.find((a) => a.account.login_name === 'alice')
+
+  it('offers review of a private thought where local models may read it', async () => {
+    const wrapper = await mountComposer()
+    useComposerStore().update({ tier: 'private' })
+    await flushPromises()
+    expect(find(wrapper, 'stake-mode').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('offers review of a private thought where outside models may read it', async () => {
+    alice().access.use_local_models = false
+    alice().allowExternal = true
+    const wrapper = await mountComposer()
+    useComposerStore().update({ tier: 'private' })
+    await flushPromises()
+    expect(find(wrapper, 'stake-mode').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('offers no review before the account is known', async () => {
+    await useSessionStore().init()
+    const wrapper = mount(ThoughtComposer, { global: { plugins: plugins() } })
+    await flushPromises()
+    expect(find(wrapper, 'stake-mode').exists()).toBe(false)
+    expect(find(wrapper, 'stake').text()).toBe('Stake')
+    wrapper.unmount()
+  })
+})
+
+describe('ThoughtComposer Iris review, further', () => {
+  const stakes = []
+  beforeEach(() => {
+    localStorage.setItem('fourthought-iris-review', '1')
+    stakes.length = 0
+    server.events.on('request:start', async ({ request }) => {
+      if (request.method === 'POST' && new URL(request.url).pathname === '/api/fourthought/stake') stakes.push(await request.clone().json())
+    })
+  })
+  const inBody = (name) => document.body.querySelector(`[data-test="${name}"]`)
+
+  it('stakes without a receipt where Iris gave none', async () => {
+    delete rhizome.state.suggestion.iris_assessment_receipt
+    const wrapper = await mountComposer()
+    await type(wrapper, 'The river is rising.')
+    await find(wrapper, 'stake').trigger('click')
+    await vi.waitFor(() => expect(inBody('review')).not.toBeNull())
+    inBody('review-commit').click()
+    await vi.waitFor(() => expect(stakes).toHaveLength(1))
+    expect(stakes[0].iris_assessment_receipt ?? null).toBeNull()
+    expect(useComposerStore().draft.iris_assessment_receipt ?? null).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('drops a review of a thought changed while Iris read it', async () => {
+    let answer
+    server.use(...rhizome({ 'POST /api/fourthought/suggest': () => new Promise((resolve) => { answer = resolve }) }))
+    const wrapper = await mountComposer()
+    await type(wrapper, 'The river is rising.')
+    await find(wrapper, 'stake').trigger('click')
+    await vi.waitFor(() => expect(answer).toBeTypeOf('function'))
+    await type(wrapper, 'The river is rising fast.')
+    answer(HttpResponse.json({ ...rhizome.state.suggestion }))
+    await vi.waitFor(() => expect(useComposerStore().reviewing).toBe(false))
+    await flushPromises()
+    expect(inBody('review')).toBeNull()
+    expect(stakes).toEqual([])
+    wrapper.unmount()
+  })
+
+  it('closes a review left open by a reload, having nothing to show', async () => {
+    const router = memoryRouter([{ path: '/', component: { render: () => null } }])
+    await router.push('/#review')
+    rhizome.signIn('alice')
+    await useSessionStore().init()
+    const wrapper = mount(ThoughtComposer, { global: { plugins: plugins(router) } })
+    await vi.waitFor(() => expect(router.currentRoute.value.hash).toBe(''))
+    expect(inBody('review')).toBeNull()
+    wrapper.unmount()
+  })
+})
+
+describe('ThoughtComposer asking before staking, after the session ends', () => {
+  beforeEach(() => { useSettingsStore().confirmStakes = true })
+  const dialog = () => document.body.querySelector('[data-test="confirm-stake"]')
+
+  it('stakes nothing confirmed once the account may no longer stake', async () => {
+    const wrapper = await mountComposer()
+    await type(wrapper, 'The dam held.')
+    await find(wrapper, 'stake').trigger('click')
+    await vi.waitFor(() => expect(dialog()).not.toBeNull())
+    useSessionStore().expire()
+    await flushPromises()
+    wrapper.findComponent({ name: 'ConfirmStake' }).vm.$emit('confirm')
+    await flushPromises()
+    expect(wrapper.emitted('staked')).toBeUndefined()
+    expect(rhizome.state.entries.some((e) => e.thought === 'The dam held.')).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('stakes none of several confirmed once the account may no longer stake', async () => {
+    const wrapper = await mountComposer()
+    writeThoughts('One. Two.')
+    await flushPromises()
+    await find(wrapper, 'stake-all').trigger('click')
+    await vi.waitFor(() => expect(dialog()).not.toBeNull())
+    useSessionStore().expire()
+    await flushPromises()
+    wrapper.findComponent({ name: 'ConfirmStake' }).vm.$emit('confirm')
+    await flushPromises()
+    expect(wrapper.emitted('staked')).toBeUndefined()
+    expect(rhizome.state.entries.some((e) => e.thought === 'One.')).toBe(false)
+    wrapper.unmount()
+  })
+})
+
+describe('ThoughtComposer mention menu', () => {
+  beforeEach(() => {
+    rhizome.state.features = ['mentions']
+  })
+
+  const field = (wrapper) => find(wrapper, 'thought').element
+  async function typeAt (wrapper, text) {
+    await type(wrapper, text)
+    field(wrapper).setSelectionRange(text.length, text.length)
+    await find(wrapper, 'thought').trigger('keyup', { key: 'a' })
+    await flushPromises()
+  }
+  const menu = (wrapper) => wrapper.findAllComponents(QMenu).find((m) => m.find('[data-test="mention-options"]').exists() || m.props('modelValue'))
+  const menuOpen = (wrapper) => wrapper.findAllComponents(QMenu).some((m) => m.props('modelValue'))
+
+  it('says when the speakers could not be loaded', async () => {
+    server.use(...rhizome({ 'GET /api/fourthought/accessible-speakers': () => HttpResponse.json({ error: 'down' }, { status: 503 }) }))
+    const wrapper = await mountComposer()
+    await typeAt(wrapper, 'Hi @')
+    await vi.waitFor(() => expect(document.querySelector('[data-test="mention-failed"]')?.textContent.trim()).toBe("Couldn't load speakers"))
+    wrapper.unmount()
+  })
+
+  it('keeps the caret in the field when an option is pressed', async () => {
+    const wrapper = await mountComposer()
+    await typeAt(wrapper, 'Hi @c')
+    await vi.waitFor(() => expect(document.querySelector('[data-test="mention-option"]')).not.toBeNull())
+    const press = new MouseEvent('mousedown', { cancelable: true, bubbles: true })
+    document.querySelector('[data-test="mention-option"]').dispatchEvent(press)
+    expect(press.defaultPrevented).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('closes when its menu hides itself, and stays open while it shows', async () => {
+    const wrapper = await mountComposer()
+    await typeAt(wrapper, 'Hi @')
+    expect(menuOpen(wrapper)).toBe(true)
+    menu(wrapper).vm.$emit('update:modelValue', true)
+    await flushPromises()
+    expect(menuOpen(wrapper)).toBe(true)
+    menu(wrapper).vm.$emit('update:modelValue', false)
+    await flushPromises()
+    expect(menuOpen(wrapper)).toBe(false)
+    expect(useComposerStore().draft.thought).toBe('Hi @')
+    wrapper.unmount()
+  })
+
+  it.each(['Escape', 'ArrowDown', 'ArrowUp', 'Enter', 'Tab'])('does not reopen when %s, a key of the menu, comes up', async (key) => {
+    const wrapper = await mountComposer()
+    await typeAt(wrapper, 'Hi @')
+    await find(wrapper, 'thought').trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    expect(menuOpen(wrapper)).toBe(false)
+    await find(wrapper, 'thought').trigger('keyup', { key })
+    await flushPromises()
+    expect(menuOpen(wrapper)).toBe(false)
+    await find(wrapper, 'thought').trigger('keyup', { key: 'End' })
+    await flushPromises()
+    expect(menuOpen(wrapper)).toBe(true)
+    wrapper.unmount()
   })
 })

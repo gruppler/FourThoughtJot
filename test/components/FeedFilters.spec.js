@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
+import { QTooltip } from 'quasar'
 import { atNodeOrigin, plugins, resetApp } from '../helpers/app.js'
 import { DEFAULT_FILTERS, useFeedStore } from 'src/stores/feed.js'
 import FeedFilters from 'src/components/FeedFilters.vue'
@@ -25,6 +26,12 @@ async function menu (wrapper, name) {
   await wrapper.find(`[data-test="${name}"]`).trigger('click')
   await vi.waitFor(() => expect(document.body.querySelector(`[data-test="${name}-options"]`)).not.toBeNull())
   return [...document.body.querySelectorAll(`[data-test="${name}-options"] [data-test="${name}-option"]`)]
+}
+/** The text of the tooltip inside `el`, once shown. */
+async function tooltip (el) {
+  el.findComponent(QTooltip).vm.show()
+  await vi.waitFor(() => expect(document.body.querySelector('.q-tooltip')).not.toBeNull())
+  return document.body.querySelector('.q-tooltip').textContent.trim()
 }
 const labels = (items) => items.map((item) => item.textContent.trim())
 const selected = (items) => labels(items.filter((item) => item.classList.contains('q-item--active')))
@@ -135,6 +142,49 @@ describe('FeedFilters', () => {
     items[3].click()
     expect(wrapper.emitted('change')).toEqual([[{ source: { peer: 'peer-2' }, group: '' }]])
   })
+
+  it('names a filter and its value in its tooltip', async () => {
+    const wrapper = mountFilters({ ...DEFAULT_FILTERS, tier: 'global' })
+    expect(await tooltip(wrapper.find('[data-test="tier"]'))).toBe('Tier: Global')
+  })
+
+  it.each([
+    [{}, 'Timeline: all time', false],
+    [{ dateStart: '2026-01-01', dateEnd: '2026-06-30' }, 'Timeline: 2026-01-01 to 2026-06-30', true],
+    [{ dateStart: '2026-01-01' }, 'Timeline: 2026-01-01 to today', true],
+    [{ dateEnd: '2026-06-30' }, 'Timeline: the start to 2026-06-30', true]
+  ])('names the timeline\'s range %o for assistive technology and in its tooltip', async (filters, text, active) => {
+    const wrapper = mountFilters({ ...DEFAULT_FILTERS, ...filters })
+    const button = wrapper.find('[data-test="timeline"]')
+    expect(button.attributes('aria-label')).toBe(text)
+    expect(button.classes('feed-filters__select--active')).toBe(active)
+    expect(await tooltip(button)).toBe(text)
+  })
+
+  it('reads the source\'s range when the timeline opens, and passes its choice on', async () => {
+    const feed = useFeedStore()
+    const loadRange = vi.spyOn(feed, 'loadRange').mockResolvedValue()
+    feed.range = { min: '2026-01-01T00:00:00Z', max: '2026-12-01T00:00:00Z' }
+    const wrapper = mountFilters({ ...DEFAULT_FILTERS, dateStart: '2026-02-01' })
+    await wrapper.find('[data-test="timeline"]').trigger('click')
+    expect(loadRange).toHaveBeenCalledTimes(1)
+    const range = wrapper.findComponent({ name: 'TimelineRange' })
+    await vi.waitFor(() => expect(range.exists()).toBe(true))
+    expect(range.props()).toMatchObject({ min: '2026-01-01T00:00:00Z', max: '2026-12-01T00:00:00Z', dateStart: '2026-02-01', dateEnd: '' })
+    range.vm.$emit('change', { dateStart: '2026-03-01', dateEnd: '' })
+    expect(wrapper.emitted('change')).toEqual([[{ dateStart: '2026-03-01', dateEnd: '' }]])
+  })
+
+  it('shows the speaker filtered by, by name or id, and shows everyone again when removed', async () => {
+    const named = mountFilters({ ...DEFAULT_FILTERS, speaker: 'spk-reader', speakerName: 'Reader' })
+    expect(named.find('[data-test="speaker-filter"]').text()).toContain('By Reader')
+    const bare = mountFilters({ ...DEFAULT_FILTERS, speaker: 'spk-reader', speakerName: '' })
+    const chip = bare.find('[data-test="speaker-filter"]')
+    expect(chip.text()).toContain('By spk-reader')
+    await chip.find('[aria-label="Show everyone"]').trigger('click')
+    expect(bare.emitted('change')).toEqual([[{ speaker: '', speakerName: '' }]])
+    expect(mountFilters().find('[data-test="speaker-filter"]').exists()).toBe(false)
+  })
 })
 
 describe('FeedFilters speaker groups', () => {
@@ -171,5 +221,50 @@ describe('FeedFilters speaker groups', () => {
     items[0].click()
     expect(wrapper.emitted('change')).toEqual([[{ source: 'all', group: '' }]])
   })
-})
 
+  const dialog = (wrapper) => wrapper.findComponent({ name: 'SpeakerGroupDialog' })
+  const action = (name) => document.body.querySelector(`[data-test="source-options"] [data-test="${name}"]`)
+
+  it('opens a new group from Custom…, and shows it once saved', async () => {
+    const wrapper = await signedIn()
+    expect(dialog(wrapper).props()).toMatchObject({ modelValue: false, group: null })
+    await menu(wrapper, 'source')
+    action('group-custom').click()
+    await vi.waitFor(() => expect(dialog(wrapper).props('modelValue')).toBe(true))
+    expect(dialog(wrapper).props('group')).toBeNull()
+    dialog(wrapper).vm.$emit('saved', { id: 'group:new', name: 'New', speakers: [] })
+    await vi.waitFor(() => expect(wrapper.emitted('change')).toEqual([[{ source: 'all', group: 'group:new', speaker: '', speakerName: '' }]]))
+    expect(dialog(wrapper).props('modelValue')).toBe(false)
+  })
+
+  it('closes the dialog and leaves the filter when the node gave no saved group back', async () => {
+    const wrapper = await signedIn()
+    await menu(wrapper, 'source')
+    action('group-custom').click()
+    await vi.waitFor(() => expect(dialog(wrapper).props('modelValue')).toBe(true))
+    dialog(wrapper).vm.$emit('saved', null)
+    await vi.waitFor(() => expect(dialog(wrapper).props('modelValue')).toBe(false))
+    expect(wrapper.emitted('change')).toBeUndefined()
+  })
+
+  it('edits the chosen group, and shows everyone\'s again once it is deleted', async () => {
+    const wrapper = await signedIn({ ...DEFAULT_FILTERS, group: 'group:r' })
+    await menu(wrapper, 'source')
+    action('group-edit').click()
+    await vi.waitFor(() => expect(dialog(wrapper).props('modelValue')).toBe(true))
+    expect(dialog(wrapper).props('group')).toEqual(group)
+    dialog(wrapper).vm.$emit('deleted', 'group:r')
+    await vi.waitFor(() => expect(wrapper.emitted('change')).toEqual([[{ group: '' }]]))
+    expect(dialog(wrapper).props('modelValue')).toBe(false)
+  })
+
+  it('keeps the filter when another group is deleted', async () => {
+    const wrapper = await signedIn({ ...DEFAULT_FILTERS, group: 'group:r' })
+    await menu(wrapper, 'source')
+    action('group-custom').click()
+    await vi.waitFor(() => expect(dialog(wrapper).props('modelValue')).toBe(true))
+    dialog(wrapper).vm.$emit('deleted', 'group:other')
+    await vi.waitFor(() => expect(dialog(wrapper).props('modelValue')).toBe(false))
+    expect(wrapper.emitted('change')).toBeUndefined()
+  })
+})

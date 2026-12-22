@@ -64,6 +64,25 @@ describe('thread places', () => {
     expect(await waiting).toEqual({ left: 0, top: 330 })
   })
 
+  it('goes where the browser kept it when none of the kept thoughts is shown any more', async () => {
+    vi.stubGlobal('scrollY', 330)
+    layout(['1', '2', '3', '4'], 100)
+    saveThreadPlace(at(1))
+    const thread = useThreadStore()
+    thread.askedId = '1'
+    thread.focusId = 1
+    layout(['1', '2'], 100)
+    expect(await threadReturn(at(1), { left: 0, top: 777 })).toEqual({ left: 0, top: 777 })
+  })
+
+  it('settles at once on a thread that failed to load', async () => {
+    vi.stubGlobal('scrollY', 330)
+    layout(['1', '2', '3', '4'], 100)
+    saveThreadPlace(at(1))
+    useThreadStore().error = 'Not found'
+    expect(await threadReturn(at(1), { left: 0, top: 5 })).toEqual({ left: 0, top: 330 })
+  })
+
   it('keeps no place at the very top, or after the session resets', async () => {
     vi.stubGlobal('scrollY', 0)
     layout(['1', '2'], 100)

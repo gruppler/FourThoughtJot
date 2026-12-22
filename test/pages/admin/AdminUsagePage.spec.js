@@ -1,13 +1,15 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h } from 'vue'
 import { RouterView } from 'vue-router'
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
+import { QTooltip } from 'quasar'
 import { http, HttpResponse } from 'msw'
 import { daysAgo, rhizome } from '../../msw/handlers.js'
 import { server } from '../../msw/server.js'
 import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
+import { useRhizome } from 'src/services/rhizome/index.js'
 import AdminUsagePage from 'src/pages/admin/AdminUsagePage.vue'
 
 installQuasarPlugin()
@@ -177,5 +179,79 @@ describe('AdminUsagePage', () => {
     await flushPromises()
     expect(reads).toBe(2)
     expect(find(wrapper, 'admin-usage-today').text()).toContain('$5.00 of $10.00')
+  })
+
+  it('names each day in a tooltip', async () => {
+    const { wrapper } = await mountAdmin()
+    const day = wrapper.findAll('[data-test="admin-usage-day"]')[1]
+    day.findComponent(QTooltip).vm.show()
+    await vi.waitFor(() => expect(document.body.querySelector('.q-tooltip')?.textContent).toBe(day.attributes('aria-label')))
+    expect(day.attributes('aria-label')).toMatch(/\$4\.00.*50 calls/)
+  })
+
+  it('keeps a sliver for each day when no day cost anything', async () => {
+    rhizome.state.cost.daily_totals = [{ date: daysAgo(1), cost: 0, calls: 3 }, { date: daysAgo(0), cost: 0, calls: 1 }]
+    const { wrapper } = await mountAdmin()
+    const days = wrapper.findAll('[data-test="admin-usage-day"]')
+    expect(days.map((d) => d.attributes('style'))).toEqual(['height: 2%;', 'height: 2%;'])
+    expect(days[0].attributes('aria-label')).toMatch(/\$0\.00.*3 calls/)
+  })
+
+  it('reads a node that leaves out its lists and counts as having none', async () => {
+    rhizome.state.cost = { today: 1, budget: 10, total: 1 }
+    const { wrapper } = await mountAdmin()
+    expect(find(wrapper, 'admin-usage-today').text()).toBe('$1.00 of $10.00')
+    expect(find(wrapper, 'admin-usage-empty').text()).toBe('No model calls yet')
+    expect(wrapper.find('table').exists()).toBe(false)
+  })
+
+  it('charts the days of a node that lists no modules or calls', async () => {
+    rhizome.state.cost = { today: 1, budget: 10, total: 1, total_calls: 2, daily_totals: [{ date: daysAgo(0), cost: 1, calls: 2 }] }
+    const { wrapper } = await mountAdmin()
+    expect(wrapper.findAll('[data-test="admin-usage-day"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-test="admin-usage-module"]')).toHaveLength(0)
+    expect(wrapper.find('[data-test="admin-usage-calls"]').exists()).toBe(false)
+  })
+
+  it('counts what a node leaves out as zero or none, and shows a call with no time blank', async () => {
+    rhizome.state.cost.recent = [{ module: 'chat', model: 'm', cost: 0 }]
+    rhizome.state.cost.by_module = [{ module: 'chat', cost: 1 }]
+    delete rhizome.state.cost.by_model
+    const { wrapper } = await mountAdmin()
+    expect(wrapper.find('[data-test="admin-usage-call"]').findAll('td').map((c) => c.text())).toEqual(['', 'chat', 'm', '0', '0', '$0.00'])
+    expect(wrapper.find('[data-test="admin-usage-module"]').findAll('td').map((c) => c.text())).toEqual(['chat', '0', '$1.00'])
+    expect(find(wrapper, 'admin-usage-total').text()).toContain('120 calls')
+    expect(wrapper.find('[data-test="admin-usage-model"]').exists()).toBe(false)
+  })
+
+  it('says usage could not be read when the failure gives no reason', async () => {
+    vi.spyOn(useRhizome(), 'costs').mockRejectedValue(new Error(''))
+    const { wrapper } = await mountAdmin()
+    expect(find(wrapper, 'admin-error').text()).toBe('Usage could not be read.')
+  })
+
+  it('does not let an older read put back its figures over a newer one', async () => {
+    let finish
+    vi.spyOn(useRhizome(), 'costs').mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+    const { wrapper } = await mountAdmin()
+    expect(find(wrapper, 'admin-usage-today').exists()).toBe(false)
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    expect(find(wrapper, 'admin-usage-today').text()).toBe('$2.50 of $10.00')
+    finish({ ...rhizome.state.cost, today: 7 })
+    await flushPromises()
+    expect(find(wrapper, 'admin-usage-today').text()).toBe('$2.50 of $10.00')
+  })
+
+  it('does not show the failure of a read a newer one replaced', async () => {
+    let fail
+    vi.spyOn(useRhizome(), 'costs').mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject }))
+    const { wrapper } = await mountAdmin()
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    fail(new Error('database is locked'))
+    await flushPromises()
+    expect(find(wrapper, 'admin-error').exists()).toBe(false)
+    expect(find(wrapper, 'admin-usage-today').text()).toBe('$2.50 of $10.00')
   })
 })

@@ -70,8 +70,7 @@ export function useFeedScroll({ bar, route, feedPaths }) {
       ? new Promise((resolve) => {
           const stop = watch(
             () => feed.loading,
-            (loading) => {
-              if (loading) return;
+            () => {
               stop();
               resolve();
             }

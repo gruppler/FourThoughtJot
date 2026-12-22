@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { h } from 'vue'
+import { h, KeepAlive } from 'vue'
 import { RouterView } from 'vue-router'
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
@@ -577,6 +577,147 @@ describe('FeedPage', () => {
     release()
     await flushPromises()
     stop()
+  })
+
+  it("opens a remote card's cited thought through its peer, and another node's id as it is", async () => {
+    const { router, wrapper } = await mountFeed()
+    await useFeedStore().setFilters({ source: { peer: 'peer-1' } })
+    await flushPromises()
+    cards(wrapper)[0].vm.$emit('open-reference', 'fourthought:stake:abc')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/t/fourthought%3Astake%3Aabc')
+    expect(router.currentRoute.value.query).toEqual({ peer: 'peer-1' })
+    await router.push('/?peer=peer-1')
+    await flushPromises()
+    cards(wrapper)[0].vm.$emit('open-reference', 'rhizome:thought:9')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/t/rhizome%3Athought%3A9')
+    expect(router.currentRoute.value.query).toEqual({})
+  })
+
+  it('folds a reply staked to a thought not in the list, changing no card', async () => {
+    const { wrapper } = await mountFeed()
+    const entry = cards(wrapper)[1].props('entry')
+    cards(wrapper)[1].vm.$emit('reply', entry)
+    await flushPromises()
+    const before = cards(wrapper).map((c) => c.props('entry').reply_count)
+    wrapper.findComponent(ThoughtComposer).vm.$emit('staked', { id: 99, reply_to: 12345 })
+    await flushPromises()
+    expect(wrapper.find('[data-test="inline-reply"]').exists()).toBe(false)
+    expect(cards(wrapper).map((c) => c.props('entry').reply_count)).toEqual(before)
+  })
+
+  it('moves the latest reply time of a thought sorted by activity, counting from none', async () => {
+    const { wrapper } = await mountFeed()
+    const feed = useFeedStore()
+    const entry = cards(wrapper)[1].props('entry')
+    feed.upsert({ ...entry, reply_count: undefined, last_reply_at: '2026-12-01T00:00:00Z' })
+    await flushPromises()
+    cards(wrapper)[1].vm.$emit('reply', cards(wrapper)[1].props('entry'))
+    await flushPromises()
+    wrapper.findComponent(ThoughtComposer).vm.$emit('staked', { id: 99, reply_to: entry.id, timestamp: '2026-12-18T10:00:00Z' })
+    await flushPromises()
+    expect(feed.byId[entry.id]).toMatchObject({ reply_count: 1, last_reply_at: '2026-12-18T10:00:00Z', last_activity: '2026-12-18T10:00:00Z' })
+  })
+
+  it("keeps the days and the speaker when everyone's thoughts are chosen with days of their own", async () => {
+    const { router, wrapper } = await mountFeed({ path: '/?speaker=spk-alice&name=Alice&from=2026-12-01' })
+    wrapper.findComponent(FeedFilters).vm.$emit('change', { source: 'all', dateStart: '2026-12-02', dateEnd: '' })
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ speaker: 'spk-alice', name: 'Alice', from: '2026-12-02' })
+  })
+
+  it('leaves its filters alone when kept alive behind another page', async () => {
+    rhizome.signIn('alice')
+    await useSessionStore().init()
+    const router = memoryRouter([
+      { path: '/', component: FeedPage },
+      { path: '/t/:id', component: Stub }
+    ])
+    await router.push('/?type=question')
+    const wrapper = mount({
+      render: () => h(RouterView, null, { default: ({ Component }) => h(KeepAlive, null, [Component]) })
+    }, { global: { plugins: plugins(router) } })
+    await flushPromises()
+    const setFilters = vi.spyOn(useFeedStore(), 'setFilters')
+    const load = vi.spyOn(useFeedStore(), 'load')
+    await router.push('/t/3?peer=peer-1')
+    await flushPromises()
+    expect(useFeedStore().filters.type).toBe('question')
+    expect(setFilters).not.toHaveBeenCalled()
+    expect(load).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('reads the list again once the compose dialog has staked', async () => {
+    const { wrapper } = await mountFeed()
+    const load = vi.spyOn(useFeedStore(), 'load')
+    wrapper.findComponent(ComposeDialog).vm.$emit('done')
+    expect(load).toHaveBeenCalledTimes(1)
+    await flushPromises()
+  })
+
+  it('says there is new activity when a waiting thought is already listed', async () => {
+    const { wrapper } = await mountFeed()
+    const feed = useFeedStore()
+    feed.waiting = [{ ...feed.entries[1], last_activity: '2026-12-18T10:00:00Z' }]
+    await flushPromises()
+    expect(find(wrapper, 'show-new').text()).toBe('New activity')
+  })
+
+  it('says there may be more new thoughts than it counted', async () => {
+    const { wrapper } = await mountFeed()
+    const feed = useFeedStore()
+    feed.waiting = [{ ...feed.entries[0], id: 501 }, { ...feed.entries[0], id: 502 }]
+    feed.waitingMore = true
+    await flushPromises()
+    expect(find(wrapper, 'show-new').text()).toBe('2+ new thoughts')
+  })
+
+  it('downloads every thought these filters match as CSV', async () => {
+    const blobs = []
+    const saved = { create: URL.createObjectURL, revoke: URL.revokeObjectURL }
+    URL.createObjectURL = (blob) => { blobs.push(blob); return 'blob:x' }
+    URL.revokeObjectURL = () => {}
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    try {
+      const { wrapper } = await mountFeed()
+      const collect = vi.spyOn(useFeedStore(), 'collect')
+      await find(wrapper, 'export').trigger('click')
+      await vi.waitFor(() => expect(blobs).toHaveLength(1))
+      expect(collect).toHaveBeenCalledTimes(1)
+      const lines = (await blobs[0].text()).trim().split('\r\n')
+      expect(lines[0].startsWith('id,timestamp,thought,')).toBe(true)
+      expect(lines.length).toBeGreaterThan(1)
+    } finally {
+      click.mockRestore()
+      URL.createObjectURL = saved.create
+      URL.revokeObjectURL = saved.revoke
+    }
+  })
+
+  it('loads the next page as Load more comes near the view, unless the last page failed', async () => {
+    const observers = []
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor (callback) { this.callback = callback; this.targets = []; observers.push(this) }
+      observe (el) { this.targets.push(el) }
+      disconnect () {}
+    })
+    try {
+      const { wrapper } = await mountFeed()
+      const feed = useFeedStore()
+      const loadMore = vi.spyOn(feed, 'loadMore').mockResolvedValue()
+      const more = observers.find((o) => o.targets.includes(find(wrapper, 'load-more').element.parentElement))
+      more.callback([{ isIntersecting: false }])
+      expect(loadMore).not.toHaveBeenCalled()
+      more.callback([{ isIntersecting: true }])
+      expect(loadMore).toHaveBeenCalledTimes(1)
+      feed.error = new Error('node is down')
+      more.callback([{ isIntersecting: true }])
+      expect(loadMore).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('keeps its place through a reload, and stops once left', async () => {

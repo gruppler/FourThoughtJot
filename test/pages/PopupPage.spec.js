@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h } from 'vue'
 import { RouterView, createMemoryHistory, createRouter } from 'vue-router'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
 import { QBtn, QTooltip } from 'quasar'
 import { installWebExt } from '../fakes/webext.js'
@@ -38,6 +38,8 @@ beforeEach(() => {
 })
 
 afterEach(resetApp)
+// A popup left mounted keeps its real 1.5 s close timer, which would close a later test's.
+enableAutoUnmount(afterEach)
 
 async function mountPopup ({ login = 'alice' } = {}) {
   if (login) rhizome.signIn(login)

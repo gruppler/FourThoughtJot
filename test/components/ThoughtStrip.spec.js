@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
+import { defineComponent, h, ref, Suspense } from 'vue'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
 import ThoughtStrip from 'src/components/ThoughtStrip.vue'
 
@@ -20,5 +21,40 @@ describe('ThoughtStrip', () => {
     expect(animate.mock.calls[0][0]).toEqual([{ height: '28px' }, { height: '64px' }])
     // Only the strip moves: its text is the same text, shown longer.
     expect(animate.mock.instances.every((el) => el === wrapper.element)).toBe(true)
+  })
+
+  it('shows its icon and caption above the text, the caption slot over the prop', () => {
+    const plain = mount(ThoughtStrip, { props: { type: 'question' }, slots: { default: 'Will it flood?' } })
+    expect(plain.find('.thought-strip__icon').exists()).toBe(false)
+    expect(plain.find('.text-caption').exists()).toBe(false)
+    const captioned = mount(ThoughtStrip, { props: { icon: 'mdi-help', caption: 'Alice asked', full: true }, slots: { default: 'Will it flood?' } })
+    expect(captioned.find('.thought-strip__icon').classes()).toContain('thought-strip__icon--top')
+    expect(captioned.find('.text-caption').text()).toBe('Alice asked')
+    const slotted = mount(ThoughtStrip, { props: { caption: 'Unused' }, slots: { default: 'Will it flood?', caption: '<b>Reply to Alice</b>' } })
+    expect(slotted.find('.text-caption').text()).toBe('Reply to Alice')
+  })
+
+  it('does not ease while it is not yet on the page', async () => {
+    const animate = vi.fn(() => ({}))
+    HTMLElement.prototype.animate = animate
+    // An async sibling holds the strip back, unplaced, until it resolves.
+    let ready
+    const Later = defineComponent({
+      async setup () {
+        await new Promise((resolve) => { ready = resolve })
+        return () => h('p', 'Later')
+      }
+    })
+    const full = ref(false)
+    const wrapper = mount({
+      render: () => h(Suspense, null, { default: () => h('div', [h(ThoughtStrip, { full: full.value }, () => 'A long thought.'), h(Later)]) })
+    })
+    full.value = true
+    await flushPromises()
+    expect(animate).not.toHaveBeenCalled()
+    ready()
+    await flushPromises()
+    expect(wrapper.find('.thought-strip__text--full').text()).toBe('A long thought.')
+    expect(animate).not.toHaveBeenCalled()
   })
 })

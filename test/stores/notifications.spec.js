@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { HttpResponse, http } from 'msw'
+import { NODE, server } from '../msw/server.js'
 import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, resetApp } from '../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
@@ -22,6 +24,22 @@ const record = (id, fields = {}) => ({
   target: { node_id: 'rhizome:home', thought: 'fourthought:stake:abc:1' },
   ...fields
 })
+
+// Holds every answer on `path` until `release()`.
+function hold (method, path, answer) {
+  const held = []
+  server.use(http[method](`${NODE}${path}`, () => new Promise((resolve) => held.push(() => resolve(answer())))))
+  return { held, release: () => held.splice(0).forEach((go) => go()) }
+}
+
+const requestsTo = (path) => {
+  const seen = []
+  server.events.on('request:start', ({ request }) => {
+    const url = new URL(request.url)
+    if (url.pathname === path) seen.push(Object.fromEntries(url.searchParams))
+  })
+  return seen
+}
 
 async function signedIn (box) {
   rhizome.signIn('alice')
@@ -106,5 +124,137 @@ describe('useNotificationsStore', () => {
     expect(store.incoming).toEqual([])
     expect(store.unread).toBe(0)
     expect(store.loaded).toBe(false)
+  })
+  it('keys a notification by the thought it is about, and has no key without one', () => {
+    expect(previewKey(record('a'))).toBe('rhizome:home|fourthought:stake:abc:1')
+    expect(previewKey(record('a', { target: { thought: '7' } }))).toBe('|7')
+    expect(previewKey(record('a', { target: null }))).toBeNull()
+    expect(previewKey(null)).toBeNull()
+  })
+
+  it('reads lists the node leaves out as empty, and an unread count it leaves out as none', async () => {
+    server.use(http.get(`${NODE}/api/feedback`, () => HttpResponse.json({ incoming: 'none' })))
+    const store = await signedIn({ incoming: [], outgoing: [] })
+    await store.refresh()
+    expect(store.loaded).toBe(true)
+    expect(store.incoming).toEqual([])
+    expect(store.outgoing).toEqual([])
+    expect(store.unread).toBe(0)
+  })
+
+  it('keeps a failed read, and clears it once a read succeeds', async () => {
+    server.use(http.get(`${NODE}/api/feedback`, () => HttpResponse.json({ error: 'boom' }, { status: 500 }), { once: true }))
+    const store = await signedIn({ incoming: [record('a')], outgoing: [] })
+    await store.refresh()
+    expect(store.error).toMatchObject({ kind: 'server' })
+    expect(store.loaded).toBe(false)
+    await store.refresh()
+    expect(store.error).toBeNull()
+    expect(store.unread).toBe(1)
+  })
+
+  it('ignores a failed read that ends after a reset', async () => {
+    const store = await signedIn({ incoming: [], outgoing: [] })
+    const answer = hold('get', '/api/feedback', () => HttpResponse.json({ error: 'boom' }, { status: 500 }))
+    const read = store.refresh()
+    await vi.waitFor(() => expect(answer.held).toHaveLength(1))
+    store.reset()
+    answer.release()
+    await read
+    expect(store.error).toBeNull()
+  })
+
+  it('marks one item, leaving the others as they are, also when the node answers without the item', async () => {
+    const store = await signedIn({ incoming: [record('a'), record('b')], outgoing: [] })
+    await store.refresh()
+    server.use(http.post(`${NODE}/api/feedback/:id`, () => {
+      rhizome.state.feedback['spk-alice'].incoming[0].status = 'read'
+      return HttpResponse.json({ ok: true })
+    }, { once: true }))
+    await store.setStatus(store.incoming[0], 'read')
+    expect(store.incoming.map((i) => [i.id, i.status])).toEqual([['a', 'read'], ['b', 'unread']])
+    expect(store.unread).toBe(1)
+  })
+
+  it('reads the inbox again after a failed mark, which puts the item back', async () => {
+    const store = await signedIn({ incoming: [record('a')], outgoing: [] })
+    await store.refresh()
+    server.use(http.post(`${NODE}/api/feedback/:id`, () => HttpResponse.json({ error: 'boom' }, { status: 500 }), { once: true }))
+    await store.setStatus(store.incoming[0], 'read')
+    expect(store.incoming[0].status).toBe('unread')
+    expect(store.unread).toBe(1)
+  })
+
+  it('applies nothing from a mark that ends after a reset, and does not read the inbox again', async () => {
+    const store = await signedIn({ incoming: [record('a')], outgoing: [] })
+    await store.refresh()
+    const reads = requestsTo('/api/feedback')
+    const marks = hold('post', '/api/feedback/:id', () => HttpResponse.json(record('a', { status: 'read' })))
+    const marking = store.setStatus(store.incoming[0], 'read')
+    await vi.waitFor(() => expect(marks.held).toHaveLength(1))
+    store.reset()
+    marks.release()
+    await marking
+    expect(store.incoming).toEqual([])
+    expect(reads).toEqual([])
+  })
+
+  it('ignores a failed mark that ends after a reset', async () => {
+    const store = await signedIn({ incoming: [record('a')], outgoing: [] })
+    await store.refresh()
+    const marks = hold('post', '/api/feedback/:id', () => HttpResponse.json({ error: 'boom' }, { status: 500 }))
+    const marking = store.setStatus(store.incoming[0], 'read')
+    await vi.waitFor(() => expect(marks.held).toHaveLength(1))
+    store.reset()
+    marks.release()
+    await marking
+    expect(store.error).toBeNull()
+  })
+
+  it('reads a thought on a peer through that peer', async () => {
+    const store = useNotificationsStore()
+    const threads = requestsTo('/api/fourthought/thread')
+    const item = record('a', { target: { node_id: 'peer-1', thought: '2' } })
+    await store.loadPreview(item, ['peer-1'])
+    expect(threads[0]).toMatchObject({ id: '2', peer_id: 'peer-1' })
+  })
+
+  it('notes a thought the thread does not hold as unreadable', async () => {
+    server.use(http.get(`${NODE}/api/fourthought/thread`, () => HttpResponse.json({ focus_id: 9, nodes: [{ id: 1 }] })))
+    const store = useNotificationsStore()
+    const item = record('a', { target: { node_id: 'rhizome:home', thought: '9' } })
+    await store.loadPreview(item)
+    expect(store.previews[previewKey(item)]).toBe(false)
+  })
+
+  it('keeps nothing from a preview that ends after a reset', async () => {
+    const store = useNotificationsStore()
+    const answer = hold('get', '/api/fourthought/thread', () => HttpResponse.json({ focus_id: 2, nodes: [{ id: 2 }] }))
+    const item = record('a', { target: { node_id: 'rhizome:home', thought: '2' } })
+    const loading = store.loadPreview(item)
+    await vi.waitFor(() => expect(answer.held).toHaveLength(1))
+    store.reset()
+    answer.release()
+    await loading
+    expect(store.previews).toEqual({})
+  })
+
+  it('keeps nothing from a failed preview that ends after a reset', async () => {
+    const store = useNotificationsStore()
+    const answer = hold('get', '/api/fourthought/thread', () => HttpResponse.json({ error: 'boom' }, { status: 500 }))
+    const item = record('a', { target: { node_id: 'rhizome:home', thought: '2' } })
+    const loading = store.loadPreview(item)
+    await vi.waitFor(() => expect(answer.held).toHaveLength(1))
+    store.reset()
+    answer.release()
+    await loading
+    expect(store.previews).toEqual({})
+  })
+  it('shares one read between refreshes made while it is out', async () => {
+    const store = await signedIn({ incoming: [record('a')], outgoing: [] })
+    const reads = requestsTo('/api/feedback')
+    await Promise.all([store.refresh(), store.refresh()])
+    expect(reads).toHaveLength(1)
+    expect(store.unread).toBe(1)
   })
 })

@@ -4,7 +4,7 @@ import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-v
 import { HttpResponse } from 'msw'
 import { server } from '../msw/server.js'
 import { rhizome } from '../msw/handlers.js'
-import { atNodeOrigin, plugins, resetApp } from '../helpers/app.js'
+import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { useThreadStore } from 'src/stores/thread.js'
 import { useComposerStore } from 'src/stores/composer.js'
@@ -23,13 +23,13 @@ afterEach(resetApp)
 
 const SUMMARY = { original: { verity: 0.4, valence: -0.2 }, aggregate: { verity: 0.75, valence: 0.5, count: 3 }, iris: null }
 
-async function mountPanel (id = '1', { login = 'alice', open = '1', votes } = {}) {
+async function mountPanel (id = '1', { login = 'alice', open = '1', votes, router } = {}) {
   rhizome.signIn(login)
   await useSessionStore().init()
   const thread = useThreadStore()
   if (open) await thread.open(open)
   if (votes !== undefined) thread.votes[String(id)] = votes
-  const wrapper = mount(VotePanel, { props: { entryId: id }, global: { plugins: plugins() } })
+  const wrapper = mount(VotePanel, { props: { entryId: id }, global: { plugins: router ? plugins(router) : plugins() } })
   await flushPromises()
   return { wrapper, thread }
 }
@@ -146,6 +146,30 @@ describe('VotePanel', () => {
     expect(cast).not.toHaveBeenCalled()
     document.body.querySelector('[data-test="confirm-stake-ok"]').click()
     await vi.waitFor(() => expect(cast).toHaveBeenCalledWith('1', 0.8, -0.25))
+    wrapper.unmount()
+  })
+
+  it('signs a positive valence in the confirmation', async () => {
+    useSettingsStore().confirmStakes = true
+    const { wrapper } = await mountPanel('1')
+    sliders(wrapper).vm.$emit('update:verity', 0.6)
+    sliders(wrapper).vm.$emit('update:valence', 0.4)
+    await find(wrapper, 'cast').trigger('click')
+    await vi.waitFor(() => expect(document.body.querySelector('[data-test="confirm-vote-values"]')).not.toBeNull())
+    expect(document.body.querySelector('[data-test="confirm-vote-values"]').textContent.replace(/\s+/g, ' ').trim()).toBe('Verity 60% · Valence +0.40')
+    wrapper.unmount()
+  })
+
+  it('opens the confirmation in the page\'s address, one per thought', async () => {
+    useSettingsStore().confirmStakes = true
+    const router = memoryRouter([{ path: '/t/:id', component: { render: () => null } }])
+    await router.push('/t/1')
+    const { wrapper } = await mountPanel('1', { router })
+    await find(wrapper, 'cast').trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.hash).toBe('#confirm-vote-1'))
+    await vi.waitFor(() => expect(document.body.querySelector('[data-test="confirm-stake"]')).not.toBeNull())
+    document.body.querySelector('[data-test="confirm-stake-cancel"]').click()
+    await vi.waitFor(() => expect(router.currentRoute.value.hash).toBe(''))
     wrapper.unmount()
   })
 

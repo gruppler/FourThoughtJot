@@ -50,7 +50,7 @@ export function useArrivals (source, attribute, { throughLoads = false } = {}) {
   })
 
   function enter (el, done) {
-    const ids = [el.getAttribute?.(attribute), ...[...(el.querySelectorAll?.(`[${attribute}]`) ?? [])].map((node) => node.getAttribute(attribute))]
+    const ids = [el.getAttribute(attribute), ...[...el.querySelectorAll(`[${attribute}]`)].map((node) => node.getAttribute(attribute))]
     if (ids.some((id) => id != null && arrived.has(id))) return growIn(el, done)
     done()
   }

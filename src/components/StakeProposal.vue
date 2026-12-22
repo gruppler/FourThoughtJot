@@ -180,7 +180,6 @@ export default defineComponent({
     // swap renders, then animated from there once it has.
     watch(editing, () => {
       const el = root.value;
-      if (!el) return;
       const from = el.offsetHeight;
       nextTick(() => resizeFrom(el, from));
     }, { flush: "pre" });
@@ -189,7 +188,6 @@ export default defineComponent({
     watch([edits, editing], ([now, open]) => keepEdits(props.proposal.id, now, open));
     // Iris revised it: an edit to a field she changed to something else gives way to hers.
     watch(() => props.proposal, (now, was) => {
-      if (!was || now === was) return;
       const left = Object.fromEntries(Object.entries(edits.value).filter(([field, value]) =>
         now[field] === was[field] || now[field] === value || (now.speaker_edits ?? {})[field] === value));
       if (Object.keys(left).length !== Object.keys(edits.value).length) edits.value = left;

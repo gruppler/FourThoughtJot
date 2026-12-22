@@ -119,4 +119,15 @@ describe('useInlineActions', () => {
     expect(isReplying(A)).toBe(true)
     expect(isVoting(B)).toBe(false)
   })
+
+  it('opens no vote by id beside a reply whose stake is running', async () => {
+    const { reply, openVote, isReplying, isVoting } = mountHost()
+    const composer = useComposerStore()
+    await composer.load()
+    reply(A)
+    composer.staking = true
+    openVote(B.id)
+    expect(isReplying(A)).toBe(true)
+    expect(isVoting(B)).toBe(false)
+  })
 })

@@ -325,7 +325,6 @@ export default defineComponent({
     });
 
     const unchanged = computed(() => {
-      if (!settings.value) return true;
       const form = savedForm(settings.value);
       return form.mode === mode.value && form.model === model.value && form.helper === helper.value &&
         (mode.value !== "subscription" || form.connection === connection.value);

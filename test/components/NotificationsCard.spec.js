@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
 import { QToggle } from 'quasar'
+import { HttpResponse } from 'msw'
+import { server } from '../msw/server.js'
 import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, plugins, resetApp } from '../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
@@ -140,5 +142,40 @@ describe('NotificationsCard', () => {
     stubPush()
     const wrapper = await mountCard()
     expect(toggle(wrapper, 'notify-push')).toBeUndefined()
+  })
+
+  it("tells an iPhone to add Jot to the Home Screen for alerts", async () => {
+    const ua = Object.getOwnPropertyDescriptor(navigator, 'userAgent')
+    Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)' })
+    vi.stubGlobal('matchMedia', () => ({ matches: false }))
+    try {
+      const wrapper = await mountCard()
+      expect(wrapper.find('[data-test="push-help"]').text()).toBe('On iPhone and iPad, add Jot to your Home Screen to get alerts.')
+      wrapper.unmount()
+      // Added to the Home Screen and still without push, it is this browser that cannot.
+      vi.stubGlobal('matchMedia', () => ({ matches: true }))
+      const added = mount(NotificationsCard, { global: { plugins: plugins() } })
+      await flushPromises()
+      expect(added.find('[data-test="push-help"]').text()).toBe("This browser can't show alerts from Jot.")
+      added.unmount()
+      // A browser that does not say what it is is not taken for an iPhone.
+      Object.defineProperty(navigator, 'userAgent', { configurable: true, value: undefined })
+      const unnamed = mount(NotificationsCard, { global: { plugins: plugins() } })
+      await flushPromises()
+      expect(unnamed.find('[data-test="push-help"]').text()).toBe("This browser can't show alerts from Jot.")
+    } finally {
+      if (ua) Object.defineProperty(navigator, 'userAgent', ua)
+      else delete navigator.userAgent
+    }
+  })
+
+  it("says why the node did not save this browser's subscription", async () => {
+    stubPush()
+    server.use(...rhizome({ 'POST /api/account/push-subscriptions': () => HttpResponse.json({ error: 'push storage full' }, { status: 507 }) }))
+    const wrapper = await mountCard()
+    toggle(wrapper, 'notify-push').vm.$emit('update:modelValue', true)
+    await flushPromises()
+    expect(wrapper.find('[data-test="notifications-message"]').text()).toBe("Couldn't save: push storage full")
+    expect(rhizome.state.pushSubscriptions[speakerId()]).toBeUndefined()
   })
 })

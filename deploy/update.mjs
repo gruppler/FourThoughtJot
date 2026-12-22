@@ -31,7 +31,7 @@ const RELEASE_FILES = ['deploy', 'dist/pwa']
 /** Where a copy without a checkout finds releases. */
 const REPOSITORY = 'https://github.com/gruppler/FourThoughtJot.git'
 
-const tail = (text, lines = 5) => String(text ?? '').trim().split('\n').slice(-lines).join('\n')
+const tail = (text, lines = 5) => String(text).trim().split('\n').slice(-lines).join('\n')
 
 const parse = (version) => String(version).replace(/^v/, '').split('.').map((n) => parseInt(n, 10) || 0)
 export function compareVersions (a, b) {
@@ -343,7 +343,7 @@ export function createUpdater ({ repo, root, data = null, env = process.env, res
       result.error = error.message
       log.error(`jot: could not update to ${tag}: ${error.message}`)
     } finally {
-      await discard().catch(() => {})
+      await discard().catch((error) => log.error(`jot: ${error.message}`))
       result.finished_at = new Date().toISOString()
       await resultFile().then((file) => writeFile(file, JSON.stringify(result, null, 2) + '\n')).catch((error) => log.error(`jot: ${error.message}`))
       // This server goes on serving the old release from `data` until it is

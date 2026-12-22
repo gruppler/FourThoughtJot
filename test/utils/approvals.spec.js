@@ -44,4 +44,9 @@ describe('approvals', () => {
     expect(approvalGroups(data)).toEqual({ requests: [], decide: [], waiting: [], retention: [] })
     expect(pendingCount(data)).toBe(0)
   })
+
+  it('is empty for an admin with nothing waiting', () => {
+    expect(approvalGroups({ admin: true })).toEqual({ requests: [], decide: [], waiting: [], retention: [] })
+    expect(pendingCount({ admin: true })).toBe(0)
+  })
 })

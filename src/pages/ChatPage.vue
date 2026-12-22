@@ -399,7 +399,7 @@
               @keydown.esc="closeCommands"
             >
               <q-item
-                v-for="(command, index) in commandList || []"
+                v-for="(command, index) in commandList"
                 :key="command.name"
                 data-test="chat-command"
                 :dense="!narrow"
@@ -769,7 +769,7 @@ export default defineComponent({
     const page = () => document.scrollingElement ?? document.documentElement;
     const nearBottom = (px) => page().scrollHeight - window.scrollY - window.innerHeight < px;
     // The top of what can be read: just under the sticky header.
-    const viewTop = () => headerEl.value?.getBoundingClientRect().bottom ?? 0;
+    const viewTop = () => headerEl.value.getBoundingClientRect().bottom;
 
     async function scrollDown() {
       await nextTick();

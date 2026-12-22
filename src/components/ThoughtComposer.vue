@@ -461,7 +461,7 @@ export default defineComponent({
     // stays in charge of the DOM.
     // (With a list, the library calls customUpdate; without one, it would not.)
     useDraggable(
-      computed(() => thoughtList.value?.$el ?? null),
+      computed(() => thoughtList.value?.$el),
       items,
       computed(() => ({
         disabled: !several.value || composer.staking,
@@ -548,7 +548,7 @@ export default defineComponent({
       if (el) thoughtInput.value = el;
     };
     const mention = useMentionPicker({
-      field: () => thoughtInput.value?.getNativeElement?.() ?? null,
+      field: () => thoughtInput.value?.getNativeElement?.(),
       text: () => draft.value.thought,
       pick: (speaker, text) => composer.addMention(speaker, text),
       enabled: () => capabilities.has("mentions") && !composer.staking,

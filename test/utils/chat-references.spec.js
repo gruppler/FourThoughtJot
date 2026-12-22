@@ -19,6 +19,12 @@ describe('chat references', () => {
     expect(withReferences('x', [{ id: 1, thought: 'y'.repeat(600) }])).toMatch(/"y{499}…"$/)
   })
 
+  it('treats missing text as empty', () => {
+    expect(withReferences(undefined)).toBe('')
+    expect(withReferences(null, [{ id: 3 }])).toBe(`\n\n${REFERENCES_HEADING}\n- [#3](/fourthought?thought=3): ""`)
+    expect(splitReferences(undefined)).toEqual({ text: '', references: [] })
+  })
+
   it('reads them back with their node and Jot route', () => {
     const { text, references } = splitReferences(withReferences('What do these share?', refs))
     expect(text).toBe('What do these share?')

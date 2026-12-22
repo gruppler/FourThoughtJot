@@ -86,4 +86,17 @@ describe('places', () => {
     useThreadStore().focusId = 1
     expect(await threadReturn(at, { left: 0, top: 0 })).toEqual({ left: 0, top: 330 })
   })
+
+  it('read nothing back from a damaged saved value', () => {
+    sessionStorage.setItem('jot:places', '{not json')
+    expect(storedPlace('feed', 'k')).toBeNull()
+  })
+
+  it('belong to the speaker even when the node is not known', () => {
+    as('spk-alice', null)
+    storePlace('feed', 'k', PLACE)
+    expect(storedPlace('feed', 'k')).toEqual(PLACE)
+    as('spk-alice')
+    expect(storedPlace('feed', 'k')).toBeNull()
+  })
 })

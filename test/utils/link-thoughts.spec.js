@@ -15,6 +15,11 @@ describe('linkThoughts', () => {
       .toBe(`The thread rooted in thought ${link(227)} builds.`)
     expect(linkThoughts('Thoughts 12, 14 and #20 agree; stake 9 does not.'))
       .toBe(`Thoughts ${link(12)}, ${link(14)} and ${link(20)} agree; stake ${link(9)} does not.`)
+    expect(linkThoughts('After #3 came thought 4.')).toBe(`After ${link(3)} came thought ${link(4)}.`)
+  })
+
+  it('reads missing text as empty', () => {
+    expect(linkThoughts(undefined)).toBe('')
   })
 
   it('leaves code, existing links, headings, entities and other numbers alone', () => {

@@ -41,7 +41,7 @@ export function useThoughtSearch ({ taken = () => false, extra = () => 0 } = {})
   async function search (text) {
     const started = ++asked
     failed.value = ''
-    const value = String(text ?? '').trim()
+    const value = String(text).trim()
     if (!value) {
       results.value = []
       searching.value = false

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, enableAutoUnmount } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
+import { QTooltip } from 'quasar'
 import { plugins, resetApp } from '../helpers/app.js'
 import { APP_VERSION, LAST_SEEN_KEY, forgetSeenAtLoad } from 'src/utils/changelog.js'
 import WhatsNewDialog from 'src/components/WhatsNewDialog.vue'
@@ -80,6 +81,36 @@ describe('WhatsNewDialog', () => {
     await vi.waitFor(() => expect(inBody('whats-new-change')).toHaveLength(3))
     expect(inBody('whats-new-change')[0].querySelector('strong').textContent).toBe('their words')
     expect(inBody('whats-new-date')[0].textContent).toBe('December 18, 2026')
+  })
+
+  it('sets waiting entries apart from the releases new since the last update', async () => {
+    localStorage.setItem(LAST_SEEN_KEY, '0.9.0')
+    mount(WhatsNewDialog, {
+      props: { modelValue: true, list: LIST, entries: [{ changes: [{ type: 'fixed', description: 'A fix.' }] }] },
+      attachTo: document.body,
+      global: { plugins: plugins() }
+    })
+    await vi.waitFor(() => expect(section('fresh')).not.toBeNull())
+    expect(section('fresh').querySelector('.q-separator')).not.toBeNull()
+  })
+
+  it('opens the previous releases when asked', async () => {
+    localStorage.setItem(LAST_SEEN_KEY, '0.9.0')
+    mountDialog()
+    await vi.waitFor(() => expect(section('previous')).not.toBeNull())
+    const toggle = section('previous').querySelector('[aria-expanded]')
+    toggle.click()
+    await vi.waitFor(() => expect(toggle.getAttribute('aria-expanded')).toBe('true'))
+  })
+
+  it('shows a change of a type it does not know as changed, and a date it cannot read as written', async () => {
+    const wrapper = mountDialog([{ version: '1.0.0', date: 'soon', changes: [{ type: 'other', description: 'Odd.' }] }])
+    await vi.waitFor(() => expect(inBody('whats-new-change')).toHaveLength(1))
+    expect(inBody('whats-new-date')[0].textContent).toBe('soon')
+    const icon = inBody('whats-new-change')[0].querySelector('.q-icon')
+    expect(icon.getAttribute('aria-label')).toBe('Changed')
+    wrapper.findComponent(QTooltip).vm.show()
+    await vi.waitFor(() => expect(document.body.querySelector('.q-tooltip')?.textContent).toBe('Changed'))
   })
 
   it('says when there are no releases yet', async () => {

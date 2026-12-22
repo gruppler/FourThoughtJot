@@ -42,9 +42,7 @@ export const useRepliesSeenStore = defineStore('repliesSeen', () => {
   }
 
   function write () {
-    const k = key()
-    if (!k || !state.value) return
-    try { globalThis.localStorage?.setItem(k, JSON.stringify(state.value)) } catch {}
+    try { globalThis.localStorage?.setItem(key(), JSON.stringify(state.value)) } catch {}
   }
 
   /** Whether `entry`'s latest reply (`last_reply_at`) came after the reader last saw it. */

@@ -772,3 +772,315 @@ describe('latestVoters', () => {
     expect(voters).toEqual([expect.objectContaining({ speakerId: 'i', name: 'i', iris: true })])
   })
 })
+
+describe('the thread store, further', () => {
+  describe('remembered thoughts', () => {
+    it('keeps a feed card\'s thought for its votes, and ignores one without an id', async () => {
+      const thread = await signedIn()
+      thread.remember(null)
+      thread.remember({ thought: 'No id.' })
+      thread.remember({ id: 'fourthought:stake:peer.test:7', remote: true, peer_id: PEER, type: 'question' })
+      expect(Object.keys(thread.known)).toEqual(['fourthought:stake:peer.test:7'])
+      const votes = requestsTo('/api/fourthought/vote')
+      server.use(...rhizome({ 'POST /api/fourthought/vote': () => HttpResponse.json({ ok: true }), 'GET /api/fourthought/votes': () => HttpResponse.json({ original: {}, aggregate: null, iris: null }) }))
+      await thread.castVote('fourthought:stake:peer.test:7', 0.9, 0.2)
+      expect(votes[0].body).toEqual({ id: 'fourthought:stake:peer.test:7', verity: 0.5, valence: 0.2, peer_id: PEER })
+    })
+  })
+
+  describe('voters', () => {
+    it('names a voter by speaker id where the node gives no name', async () => {
+      rhizome.state.features = ['vote_voters']
+      server.use(...rhizome({
+        'GET /api/fourthought/votes': () => HttpResponse.json({ original: {}, voters: [{ speaker_id: 42, verity: '0.7', valence: 0 }] })
+      }))
+      const thread = await signedIn()
+      await thread.open('1')
+      expect(thread.voters['1']).toEqual([{ speakerId: '42', name: '42', verity: 0.7, valence: 0, timestamp: null, iris: false }])
+    })
+
+    it('lists no voters when the replies come without entries', async () => {
+      server.use(...rhizome({ 'GET /api/fourthought/list': () => HttpResponse.json({}) }))
+      const thread = await signedIn()
+      await thread.open('1')
+      expect(thread.voters['1']).toEqual([])
+    })
+
+    it('keeps no voters, and leaves the session, when their read fails', async () => {
+      fail('GET /api/fourthought/list', 500, 'boom')
+      const thread = await signedIn()
+      await thread.open('1')
+      expect(thread.voters).toEqual({})
+      expect(thread.error).toBeNull()
+      expect(useSessionStore().status).toBe('authenticated')
+    })
+
+    it('expires the session when reading the voters needs a login', async () => {
+      fail('GET /api/fourthought/list', 401, 'log in')
+      const thread = await signedIn()
+      await thread.open('1')
+      expect(useSessionStore().status).toBe('anonymous')
+    })
+
+    it('drops voters, and a login failure, answered after a reset', async () => {
+      const thread = await signedIn()
+      await thread.open('1')
+      const gate = held('GET /api/fourthought/list', () => HttpResponse.json({ entries: [] }))
+      const loading = thread.loadVotes(1)
+      await vi.waitFor(() => expect(gate.release).toBeTypeOf('function'))
+      thread.reset()
+      gate.release()
+      await loading
+      expect(thread.voters).toEqual({})
+      server.resetHandlers()
+      await thread.open('1')
+      const login = held('GET /api/fourthought/list', () => HttpResponse.json({ error: 'log in' }, { status: 401 }))
+      const again = thread.loadVotes(1)
+      await vi.waitFor(() => expect(login.release).toBeTypeOf('function'))
+      thread.reset()
+      login.release()
+      await again
+      expect(useSessionStore().status).toBe('authenticated')
+    })
+  })
+
+  describe('vote summaries', () => {
+    it("lets the thought's card ask again after the thread's read of its summary failed", async () => {
+      const thread = await signedIn()
+      await thread.open('1')
+      const votes = requestsTo('/api/fourthought/votes')
+      server.use(...rhizome({ 'GET /api/fourthought/votes': () => HttpResponse.json({ error: 'boom' }, { status: 500 }) }))
+      useVoteSummariesStore().reset()
+      await thread.loadVotes(1)
+      expect(thread.error).toEqual({ kind: 'server', message: 'boom' })
+      server.resetHandlers()
+      useVoteSummariesStore().request(thread.nodes['1'])
+      await vi.waitFor(() => expect(useVoteSummariesStore().get(thread.nodes['1'])).not.toBeNull())
+      expect(votes).toHaveLength(2)
+    })
+
+    it('asks for no summary when moving the focus to a thought whose votes it has', async () => {
+      const thread = await signedIn()
+      await thread.open('1')
+      await thread.open('2', null, { within: true })
+      const votes = requestsTo('/api/fourthought/votes')
+      await thread.open('1', null, { within: true })
+      expect(thread.focusId).toBe(1)
+      expect(votes).toEqual([])
+    })
+  })
+
+  describe('references', () => {
+    it('takes a referenced thought listed under its stake id instead of asking', async () => {
+      rhizome.state.entries[2].references = ['fourthought:stake:home:1']
+      const thread = await signedIn()
+      useFeedStore().upsert({ id: 1, stake_id: 'fourthought:stake:home:1', thought: 'From the feed.' })
+      const refs = requestsTo('/api/fourthought/reference')
+      await thread.open('3')
+      expect(refs).toEqual([])
+      expect(thread.references['fourthought:stake:home:1'].entry.thought).toBe('From the feed.')
+    })
+
+    it("takes a thought a peer's feed cites, marked as that peer's", async () => {
+      addRemoteThread()
+      rhizome.state.entries[3].references = ['fourthought:stake:peer.test:3']
+      const thread = await signedIn()
+      const feedRefs = useFeedReferencesStore()
+      feedRefs.read([], PEER)
+      feedRefs.references['fourthought:stake:peer.test:3'] = { entry: { id: 'fourthought:stake:peer.test:3', thought: 'Cited on the peer.' } }
+      const refs = requestsTo('/api/fourthought/reference')
+      await thread.open(REMOTE, PEER)
+      expect(refs).toEqual([])
+      expect(thread.references['fourthought:stake:peer.test:3'].entry).toEqual({ id: 'fourthought:stake:peer.test:3', thought: 'Cited on the peer.', remote: true, peer_id: PEER })
+    })
+
+    it('reports a thought that failed to load without a message as unavailable without a reason', async () => {
+      rhizome.state.entries[0].references = [3]
+      const thread = await signedIn()
+      vi.spyOn(useRhizome(), 'reference').mockRejectedValue(Object.assign(new Error(''), { kind: 'server' }))
+      await thread.open('1')
+      expect(thread.references['3']).toEqual({ unavailable: true, reason: '' })
+    })
+
+    it('expires the session when a reference of an inserted reply needs a login', async () => {
+      const thread = await signedIn()
+      await thread.open('1')
+      fail('GET /api/fourthought/reference', 401, 'log in')
+      await thread.insert({ id: 50, reply_to: 1, timestamp: 'z', references: [3] })
+      expect(useSessionStore().status).toBe('anonymous')
+    })
+
+    describe('in one request', () => {
+      beforeEach(() => { rhizome.state.features = ['references_batch'] })
+
+      it('takes the thoughts found, and reports one missing without a reason', async () => {
+        rhizome.state.entries[0].references = [3, 404]
+        server.use(...rhizome({ 'GET /api/fourthought/references': () => HttpResponse.json({ entries: { 3: { id: 3, thought: 'Found.' } } }) }))
+        const thread = await signedIn()
+        await thread.open('1')
+        expect(thread.references['3']).toEqual({ entry: { id: 3, thought: 'Found.' } })
+        expect(thread.references['404']).toEqual({ unavailable: true, reason: '' })
+      })
+
+      it('asks again for a batch that failed', async () => {
+        rhizome.state.entries[0].references = [3]
+        server.use(...rhizome({ 'GET /api/fourthought/references': () => HttpResponse.json({ error: 'boom' }, { status: 500 }) }))
+        const thread = await signedIn()
+        const batches = requestsTo('/api/fourthought/references')
+        await thread.open('1')
+        expect(thread.references).toEqual({})
+        expect(useSessionStore().status).toBe('authenticated')
+        server.resetHandlers()
+        await thread.insert({ id: 50, reply_to: 1, timestamp: 'z', references: [3] })
+        expect(batches).toHaveLength(2)
+        expect(thread.references['3'].entry).toMatchObject({ id: 3 })
+      })
+
+      it('expires the session when the batch needs a login', async () => {
+        rhizome.state.entries[0].references = [3]
+        fail('GET /api/fourthought/references', 401, 'log in')
+        const thread = await signedIn()
+        await thread.open('1')
+        expect(useSessionStore().status).toBe('anonymous')
+      })
+
+      it('drops a batch, and a login failure, answered after the thread changed node', async () => {
+        rhizome.state.entries[0].references = [3]
+        addRemoteThread()
+        const thread = await signedIn()
+        const gate = held('GET /api/fourthought/references', () => HttpResponse.json({ entries: { 3: { id: 3 } } }))
+        const opening = thread.open('1')
+        await vi.waitFor(() => expect(gate.release).toBeTypeOf('function'))
+        await thread.open(REMOTE, PEER)
+        gate.release()
+        await opening
+        expect(thread.references).toEqual({})
+        thread.reset()
+        const login = held('GET /api/fourthought/references', () => HttpResponse.json({ error: 'log in' }, { status: 401 }))
+        const again = thread.open('1')
+        await vi.waitFor(() => expect(login.release).toBeTypeOf('function'))
+        thread.reset()
+        login.release()
+        await again
+        expect(useSessionStore().status).toBe('authenticated')
+      })
+    })
+  })
+
+  describe('a vote asked for', () => {
+    it('focuses the thought a reply repeating it votes on', async () => {
+      const parent = rhizome.state.entries[1]
+      rhizome.state.entries.push({ ...parent, id: 10, reply_to: 2, speaker_id: 'spk-reader', timestamp: '2026-12-03T10:00:00Z' })
+      const thread = await signedIn()
+      await thread.open('10')
+      expect(thread.focusId).toBe(2)
+    })
+
+    it('focuses the vote itself when what it is on is not shown, or cannot be read', async () => {
+      const parent = rhizome.state.entries[1]
+      rhizome.state.entries.push({ ...parent, id: 10, reply_to: 2, speaker_id: 'spk-reader', timestamp: '2026-12-03T10:00:00Z' })
+      server.use(...rhizome({ 'GET /api/fourthought/reference': () => HttpResponse.json({ entry: { id: 10, reply_to: 77 } }) }))
+      const thread = await signedIn()
+      await thread.open('10')
+      expect(thread.focusId).toBe(10)
+      server.use(...rhizome({ 'GET /api/fourthought/reference': () => HttpResponse.json({ entry: null }) }))
+      await thread.open('10')
+      expect(thread.focusId).toBe(10)
+      fail('GET /api/fourthought/reference', 500, 'boom')
+      await thread.open('10')
+      expect(thread.focusId).toBe(10)
+      expect(thread.error).toBeNull()
+    })
+
+    it('drops a vote answered after another thread opened', async () => {
+      const parent = rhizome.state.entries[1]
+      rhizome.state.entries.push({ ...parent, id: 10, reply_to: 2, speaker_id: 'spk-reader', timestamp: '2026-12-03T10:00:00Z' })
+      const thread = await signedIn()
+      const gate = held('GET /api/fourthought/reference', () => HttpResponse.json({ entry: { id: 10, reply_to: 2 } }))
+      const opening = thread.open('10')
+      await vi.waitFor(() => expect(gate.release).toBeTypeOf('function'))
+      server.resetHandlers()
+      const other = thread.open('3')
+      gate.release()
+      await Promise.all([opening, other])
+      expect(thread.focusId).toBe(3)
+      expect(thread.rootId).toBe(3)
+    })
+  })
+
+  describe('refresh', () => {
+    it('asks nothing before a thread is shown, while it loads, after it failed, or without the thought asked for', async () => {
+      const thread = await signedIn()
+      const threads = requestsTo('/api/fourthought/thread')
+      await thread.refresh()
+      const opening = thread.open('1')
+      await thread.refresh()
+      await opening
+      expect(threads).toHaveLength(1)
+      thread.error = { kind: 'server', message: 'x' }
+      await thread.refresh()
+      thread.error = null
+      thread.askedId = null
+      await thread.refresh()
+      expect(threads).toHaveLength(1)
+    })
+
+    it('joins replies that arrived since to the cards shown, reading only their references', async () => {
+      rhizome.state.features = ['thread_votes']
+      rhizome.state.entries[0].references = [3]
+      const thread = await signedIn()
+      await thread.open('1')
+      const shown = thread.nodes['2']
+      const refs = requestsTo('/api/fourthought/reference')
+      rhizome.state.entries.push({ ...rhizome.state.entries[1], id: 11, thought: 'It is still rising.', reply_to: 1, references: [404], timestamp: '2026-12-04T10:00:00Z' })
+      await thread.refresh()
+      expect(Object.keys(thread.nodes)).toEqual(['1', '2', '11'])
+      expect(thread.nodes['2']).toEqual(shown)
+      expect(thread.loading).toBe(false)
+      expect(refs.map((r) => r.params.id)).toEqual(['404'])
+      expect(useVoteSummariesStore().get(thread.nodes['11'])).toMatchObject({ original: { verity: 0.5, valence: 0 } })
+    })
+
+    it("reads a peer's thread again from the peer, marking its cards remote", async () => {
+      addRemoteThread()
+      const thread = await signedIn()
+      await thread.open(REMOTE, PEER)
+      const threads = requestsTo('/api/fourthought/thread')
+      await thread.refresh()
+      expect(threads[0].params).toMatchObject({ id: REMOTE, peer_id: PEER })
+      expect(Object.values(thread.nodes).every((n) => n.remote && n.peer_id === PEER)).toBe(true)
+    })
+
+    it('keeps the thread shown when reading it again fails', async () => {
+      const thread = await signedIn()
+      await thread.open('1')
+      const shown = { ...thread.nodes }
+      fail('GET /api/fourthought/thread', 500, 'boom')
+      await thread.refresh()
+      expect(thread.nodes).toEqual(shown)
+      expect(thread.error).toBeNull()
+    })
+
+    it('drops an answer once another thread opened', async () => {
+      const thread = await signedIn()
+      await thread.open('1')
+      const gate = held('GET /api/fourthought/thread', () => HttpResponse.json({ root: { id: 100 }, focus_id: 100, nodes: [{ id: 100, reply_to: null, timestamp: 'a' }] }))
+      const refreshing = thread.refresh()
+      await vi.waitFor(() => expect(gate.release).toBeTypeOf('function'))
+      server.resetHandlers()
+      await thread.open('3')
+      gate.release()
+      await refreshing
+      expect(Object.keys(thread.nodes)).toEqual(['3'])
+    })
+  })
+})
+
+describe('latestVoters, further', () => {
+  it('gives a vote without a time a null timestamp', () => {
+    const parent = { id: 1, thought: 'P.', type: 'statement' }
+    expect(latestVoters(parent, [{ id: 5, assessment_of: 1, speaker_id: 's', verity: 1, valence: 0 }])).toEqual([
+      { speakerId: 's', name: 's', verity: 1, valence: 0, timestamp: null, iris: false }
+    ])
+  })
+})

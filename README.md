@@ -494,10 +494,10 @@ on the app's Settings page, which reads `/extension/extension.json`. With store
 credentials it publishes them too.
 
 ```bash
-yarn extension --bump patch
+yarn extension
 ```
 
-- `--bump patch|minor|major|X.Y.Z` raises the version in `package.json`. Both stores refuse a version they already have, so bump for every published update.
+- It publishes the version in `package.json`, which [a release](#releases) sets. Both stores refuse a version they already have; `--bump patch|minor|major|X.Y.Z` raises it for an update of the extension alone.
 - `--dry-run` prints each step and changes nothing.
 - `--no-build` packages the current `dist/bex-*` builds.
 - `--skip-chrome` and `--skip-firefox` publish to one store only.
