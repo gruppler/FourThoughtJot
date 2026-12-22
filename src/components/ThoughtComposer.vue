@@ -216,7 +216,7 @@
       />
     </div>
 
-    <div class="thought-composer__actions row items-center no-wrap">
+    <div class="thought-composer__actions row items-center justify-end">
       <composer-reset />
       <q-space />
       <q-btn
@@ -642,8 +642,33 @@ export default defineComponent({
   gap: 12px;
   min-width: 0;
 }
+/* Sized by its own width, not the screen's: a reply's composer is inset. */
 .thought-composer__actions {
   gap: 8px;
+  container-type: inline-size;
+}
+/* Where the row is narrow, Reset is an icon and the buttons are slimmer. Its
+   label stays for screen readers. What still doesn't fit wraps. */
+@container (max-width: 400px) {
+  .thought-composer__actions :deep(.jot-action) {
+    padding: 0 12px;
+  }
+  .thought-composer__actions :deep(.composer-reset) {
+    padding: 0 8px;
+  }
+  .thought-composer__actions :deep(.composer-reset .q-icon) {
+    margin: 0;
+  }
+  .thought-composer__actions :deep(.composer-reset .block) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .thought-composer__caret {
+    padding: 0 8px;
+  }
 }
 /* Each thought carries its own space below, so a folding one takes it along;
    the list gives back the last one's, which the column's gap provides. */

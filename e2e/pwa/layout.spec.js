@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { login, node, stakeViaApi, unique } from '../helpers.js'
+import { byTest, login, node, stakeViaApi, unique } from '../helpers.js'
 
 /** The distances from the viewport's left and right edges to `locator`'s box. */
 async function insets (page, locator) {
@@ -44,3 +44,35 @@ test.describe('on a 390px phone', () => {
     }
   })
 })
+
+// The reply composer is inset within the thread, so it is the narrowest place
+// the composer's buttons have to fit, and Review with its caret is the widest set.
+for (const width of [320, 360, 390, 440]) {
+  test.describe(`on a ${width}px screen`, () => {
+    test.use({ viewport: { width, height: 844 } })
+
+    test('the reply composer fits, with nothing to scroll sideways', async ({ page }) => {
+      await login(page, 'admin', { irisReview: true })
+      const root = await stakeViaApi(page, { thought: unique('E2E reply width root') })
+      await page.goto(`${node().appUrl}/t/${root.id}`)
+      await byTest(page.locator('[data-test="node"][data-depth="0"]'), 'reply').first().click()
+      const composer = byTest(page, 'reply-composer')
+      await byTest(composer, 'thought').fill('A reply')
+      await expect(byTest(composer, 'stake-mode')).toBeVisible()
+      await expect(composer.getByRole('button', { name: 'Reset' })).toBeVisible()
+
+      const row = await composer.locator('.thought-composer__actions').evaluate((el) => ({
+        right: el.getBoundingClientRect().right,
+        width: el.clientWidth,
+        buttons: [...el.querySelectorAll('.q-btn')].map((b) => {
+          const r = b.getBoundingClientRect()
+          return { name: b.dataset.test, right: r.right, width: r.width, top: Math.round(r.top) }
+        })
+      }))
+      for (const button of row.buttons) expect(button.right, button.name).toBeLessThanOrEqual(row.right + 0.5)
+      // On the narrowest phones Review may wrap to a second row.
+      if (width >= 360) expect(new Set(row.buttons.map((button) => button.top)).size, 'one row').toBe(1)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    })
+  })
+}

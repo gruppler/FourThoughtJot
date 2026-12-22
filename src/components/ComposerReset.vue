@@ -1,7 +1,7 @@
 <template>
   <q-btn
     data-test="reset"
-    class="jot-action"
+    class="composer-reset jot-action"
     flat
     no-caps
     no-wrap
