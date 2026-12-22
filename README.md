@@ -5,7 +5,7 @@ Jot is a client for one [Rhizome](https://github.com/speakerjohnash/rhizome) nod
 One repository produces two builds:
 
 - **PWA:** the full client. Browse and search the feed, read threads, reply, vote, attach references, and stake thoughts one at a time or several at once, with Iris suggestions and AI distillation. Drafts and an outbox of stakes and votes survive going offline.
-- **Browser extension** (Chrome and Firefox, Manifest V3): a popup for staking a thought quickly from any page, pre-filled with the selected text. Open Jot in the popup links to the PWA for everything else.
+- **Browser extension** (Chrome and Firefox, Manifest V3): a popup for staking a thought quickly from any page, pre-filled with the selected text. **Open Jot** in the popup opens the full app, in the browser's side panel or a tab, for everything else.
 
 Jot needs a Rhizome node with accounts enabled (`RHIZOME_ACCOUNTS_ENABLED=true`). It does not modify Rhizome.
 
@@ -485,7 +485,9 @@ systemctl --user restart jot.service
 3. Choose **Save**, then approve the browser's request for access to that node. If you decline, the **Grant access** button requests access again.
 4. Log in on the Options page with your Rhizome account.
 
-The popup stakes to the home node. The popup displays the current page's URL and title as context but does not send them, because Rhizome has no field for a source URL. When the current page is a Jot thread on the home node, its thought is added to the stake's references. The **Stake selection in Jot** context menu item opens the popup with the selected text.
+The popup stakes to the home node. It fills in the text selected on the page, unless a draft already has text. **Stake selection in Jot** in the page's context menu opens the popup the same way.
+
+Nothing else about the page is staked unless you add it. **Add page link** puts the page's URL at the end of the thought, where you can still edit it; Rhizome has no separate field for a source. On a Jot thread at the home node's address, the popup adds that thought to the stake's references instead of offering the link.
 
 ## Releasing the extension
 
