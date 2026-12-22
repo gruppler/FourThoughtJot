@@ -25,6 +25,15 @@ describe('admin store', () => {
     expect(admin.updateReady).toBe(false)
   })
 
+  it('counts an update of Jot itself as ready', async () => {
+    rhizome.signIn('ada')
+    await useSessionStore().init()
+    rhizome.state.jotUpdate = { version: '1.0.0', update_available: true }
+    const admin = useAdminStore()
+    await admin.refresh()
+    expect(admin.updateReady).toBe(true)
+  })
+
   it('counts held approvals and a ready update, and forgets them on reset', async () => {
     rhizome.signIn('ada')
     await useSessionStore().init()

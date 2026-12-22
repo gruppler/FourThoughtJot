@@ -16,7 +16,7 @@ RUN yarn build:pwa
 FROM node:22-alpine
 WORKDIR /jot
 COPY --from=build /jot/dist/pwa ./dist/pwa
-COPY deploy/serve.mjs ./deploy/serve.mjs
+COPY deploy/serve.mjs deploy/update.mjs ./deploy/
 ENV NODE_ENV=production JOT_HOST=0.0.0.0 JOT_PORT=4450
 USER node
 EXPOSE 4450

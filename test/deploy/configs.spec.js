@@ -171,6 +171,12 @@ describe('Dockerfile', () => {
     expect(dockerfile).toMatch(/CMD \["node", "deploy\/serve\.mjs"\]/)
   })
 
+  it('copies every file serve.mjs runs from', () => {
+    const files = [...read('deploy/serve.mjs').matchAll(/from '\.\/([\w.-]+)'/g)].map(([, name]) => name)
+    expect(files).toEqual(['update.mjs'])
+    for (const name of files) expect(dockerfile).toContain(`deploy/${name}`)
+  })
+
   it('keeps local secrets and build output out of the image', () => {
     expect(ignored).toEqual(expect.arrayContaining(['.env', 'deploy/extension.env', 'node_modules', 'dist', '.git']))
   })

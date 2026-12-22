@@ -181,6 +181,11 @@ function createState () {
     /** What `/api/admin/update/apply` answers: `{ status, body }`; the requests it took are kept in `updateApplied`. */
     updateApply: { status: 202, body: { status: 'restarting', target: 'v1.1.0' } },
     updateApplied: [],
+    /** `/jot/update/status` of the server that serves Jot; null where another one does. */
+    jotUpdate: null,
+    /** What `/jot/update/apply` answers, and the targets it was asked for. */
+    jotUpdateApply: { status: 202, body: { status: 'updating' } },
+    jotUpdateApplied: [],
     /** What `DELETE /api/admin/speakers/<id>` says it released; Rhizome's stores release none today. */
     releasedStakes: 0,
     nextAccount: 1,
@@ -1258,6 +1263,24 @@ const defaults = {
     if (!csrfOk(request)) return error(403, 'invalid CSRF token')
     rhizome.state.updateApplied.push(await body(request))
     const { status, body: answer } = rhizome.state.updateApply
+    return HttpResponse.json(answer, { status })
+  },
+
+  'GET /jot/update/status': () => {
+    if (!rhizome.state.jotUpdate) return new HttpResponse('<!DOCTYPE html>', { headers: { 'content-type': 'text/html' } })
+    if (currentAccount()?.authority !== 'admin') return error(403, 'administrator access required')
+    return HttpResponse.json(rhizome.state.jotUpdate)
+  },
+
+  'POST /jot/update/check': ({ request }) => {
+    if (!csrfOk(request)) return error(403, 'invalid CSRF token')
+    return HttpResponse.json(rhizome.state.jotUpdate)
+  },
+
+  'POST /jot/update/apply': async ({ request }) => {
+    if (!csrfOk(request)) return error(403, 'invalid CSRF token')
+    rhizome.state.jotUpdateApplied.push((await body(request)).target)
+    const { status, body: answer } = rhizome.state.jotUpdateApply
     return HttpResponse.json(answer, { status })
   },
 

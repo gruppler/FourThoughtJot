@@ -23,6 +23,8 @@ WorkingDirectory=/home/gruppler/Projects/FourThoughtJot
 # rhizome.service). If the address changes, the bind fails and the unit
 # restarts until this line is fixed.
 Environment=JOT_HOST=192.168.1.2 JOT_PORT=4450 JOT_ROOT=%h/.local/share/jot/current
+# Asked only who is an administrator, for Admin -> Node's update of Jot.
+Environment=JOT_NODE=http://192.168.1.2:4444
 # serve.mjs needs Node 22; the system node is older. This is nvm's install
 # path on this machine: on another machine use the output of
 # `nvm which 22`.

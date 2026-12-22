@@ -53,6 +53,13 @@ export function createClient ({ transport, getCsrf, getEpoch = () => 0, refreshC
     return send(req, token)
   }
 
+  // Jot's own server answers these beside the node. Where another server
+  // serves the app, they get its page instead of an answer.
+  const jotUpdate = (data) => {
+    if (typeof data?.version !== 'string') throw new RhizomeError('notFound', { status: 404, data: null })
+    return data
+  }
+
   return {
     account: () => get('/api/account'),
     login: (login_name, password) => post('/api/account/login', { login_name, password }),
@@ -141,6 +148,11 @@ export function createClient ({ transport, getCsrf, getEpoch = () => 0, refreshC
     // `speaker_name` is both the login name and the display name; 201 with the new account.
     createSpeaker: ({ speaker_name, password, access }) => post('/api/admin/speakers', { speaker_name, password, access }),
     // `status` 'active' or 'suspended'; `access` names only the grants that change.
+    // The copy of Jot served with this node: `{ version, latest, update_available, releases, blockers, can_apply, step, checked_at, check_error, last_result }`.
+    jotUpdateStatus: () => get('/jot/update/status').then(jotUpdate),
+    checkJotUpdate: () => post('/jot/update/check', {}).then(jotUpdate),
+    // 202 once it has started, 409 `{ error, status }` when it cannot.
+    applyJotUpdate: (target) => post('/jot/update/apply', { target }),
     updateSpeaker: (accountId, changes) => put(`/api/admin/speakers/${encodeURIComponent(accountId)}`, changes),
     // Ends the account's sessions; the node answers `{ ok }`, never the password.
     resetSpeakerPassword: (accountId, new_password) =>

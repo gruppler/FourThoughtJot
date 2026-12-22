@@ -1,7 +1,7 @@
 /* eslint-env node */
 import { configure } from 'quasar/wrappers'
 import { config as configDotenv } from 'dotenv'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import VueI18nPlugin from '@intlify/unplugin-vue-i18n/vite'
 
@@ -54,6 +54,12 @@ export default configure(function (ctx) {
       // also lists changelog/unreleased/ on the dev server, or in a build
       // made with SHOW_UNRELEASED=1.
       env: { ...envParsed, APP_VERSION: pkg.version, SHOW_UNRELEASED: ctx.dev || Boolean(process.env.SHOW_UNRELEASED) },
+
+      // deploy/update.mjs reads which version is being served. Written after
+      // the service worker's file list, so it is not precached.
+      afterBuild ({ quasarConf }) {
+        if (ctx.modeName === 'pwa') writeFileSync(resolve(quasarConf.build.distDir, 'version.json'), JSON.stringify({ version: pkg.version }) + '\n')
+      },
 
       vitePlugins: [
         [

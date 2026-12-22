@@ -33,6 +33,7 @@ Environment=JOT_TRUSTED_PROXY_IPS=
 # Node 22 or newer. If `which node` prints another path (nvm installs Node
 # under your home folder), put that path here instead.
 ExecStart=/usr/bin/env node deploy/serve.mjs
+# Also starts the new version after an update from Admin -> Node.
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true

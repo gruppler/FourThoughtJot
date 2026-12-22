@@ -37,6 +37,7 @@ Every change people will notice brings a changelog entry in `changelog/unrelease
 yarn changelog:unreleased   # preview, and list commits since the last release
 yarn changelog:collect      # entries -> src/changelog.json and the version
 yarn changelog:release      # commit, tag vX.Y.Z, fast-forward main
+git push origin main vX.Y.Z # other nodes are offered the release once its tag is pushed
 yarn deploy:pwa
 yarn extension              # publish the extension at the same version
 ```
@@ -152,7 +153,9 @@ Send people the address from step 5. On it they can:
 
 ### Updating Jot
 
-When a new version comes out:
+When a new version comes out, an administrator sees a badge on **Admin → Node**. Under **Jot**, choose **Update**: the page lists what is new, then Jot downloads the release, builds it and tries it out while the running copy keeps working. This takes a few minutes. If anything fails, Jot stays as it was and the page says why. Nothing installs by itself.
+
+The first version with this button has to be installed by hand, and so does any update the page says it cannot make:
 
 ```bash
 cd ~/FourThoughtJot
@@ -161,6 +164,8 @@ yarn install
 yarn build:pwa
 systemctl --user restart jot.service
 ```
+
+Update from the page needs Jot installed with Git as in step 3, on the `main` branch with no local changes, and run by `serve.mjs`. Under systemd, as in step 6, Jot restarts itself when its server changed; run any other way, the page says when to restart it. A copy in Docker is updated by pulling the repository and building the image again.
 
 Each open copy of Jot then shows that an update is ready, and **Settings → Check for updates** finds the new version too.
 
@@ -199,6 +204,8 @@ Browsers install the app, run its offline support, and show notifications only o
 | `JOT_ROOT` | `dist/pwa` | The `yarn build:pwa` output |
 | `JOT_RHIZOME` | unset | Rhizome's URL, for example `http://127.0.0.1:4444`. Unset, requests for the node's paths get a 404. |
 | `JOT_PUBLIC_URL` | unset | The address people open, for example `https://node.tailnet.ts.net`. Rhizome is told this scheme and host. |
+| `JOT_NODE` | unset | Rhizome's URL, where a proxy sends Rhizome its paths and `JOT_RHIZOME` is unset. Used only to check who is an administrator, for updates. |
+| `JOT_UPDATES` | `notify` | `off` stops the check for new releases every 6 hours. An administrator can still check. |
 | `JOT_TRUSTED_PROXY_IPS` | unset | Comma-separated addresses of a proxy or tunnel in front of `serve.mjs`. From these, `serve.mjs` accepts the rightmost `X-Forwarded-Proto`, `X-Forwarded-Host`, and `X-Forwarded-For` values. |
 
 `serve.mjs` replaces every forwarded header a client sends with its own. Start Rhizome trusting `serve.mjs`:
