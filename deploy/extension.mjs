@@ -195,7 +195,9 @@ export async function main (argv = process.argv.slice(2), processEnv = process.e
     const source = sourceArchive(work, { dryRun })
     // The keys go in web-ext's environment, never on the command line, which is printed and visible to other processes.
     run('npx', ['web-ext', 'sign', '--source-dir', firefoxDir, '--artifacts-dir', work, '--channel', steps.channel,
-      '--upload-source-code', source],
+      '--upload-source-code', source,
+      // A listed add-on waits for Mozilla's review, which can take days: submitting it is enough.
+      ...(steps.channel === 'listed' ? ['--approval-timeout', '0'] : [])],
     { dryRun, env: { WEB_EXT_API_KEY: env.AMO_JWT_ISSUER, WEB_EXT_API_SECRET: env.AMO_JWT_SECRET } })
     if (steps.channel === 'unlisted' && !dryRun) {
       const xpi = readdirSync(work).find((name) => name.endsWith('.xpi'))

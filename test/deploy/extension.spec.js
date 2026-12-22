@@ -250,7 +250,8 @@ describe('yarn extension, run', () => {
   it('leaves a listed add-on with Mozilla, keeping no signed copy', async () => {
     const release = await main(['--no-build'], { ...FIREFOX, AMO_CHANNEL: 'listed', FIREFOX_LISTING_URL: 'https://amo/listed', JOT_RELEASES: releases })
     expect(release.firefox).toEqual({ store_url: 'https://amo/listed', xpi: null, zip: 'jot-firefox-1.0.0.zip' })
-    expect(commands().find((line) => line.startsWith('npx'))).toContain('--channel listed')
+    // Mozilla's review can take days, so it is not waited for.
+    expect(commands().find((line) => line.startsWith('npx'))).toMatch(/--channel listed .*--approval-timeout 0$/)
     expect(existsSync(path.join(out, 'updates.json'))).toBe(false)
     expect(readdirSync(os.tmpdir())).toEqual([])
   })
