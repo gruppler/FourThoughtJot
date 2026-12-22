@@ -1,9 +1,0 @@
-{
-  "bump": "patch",
-  "changes": [
-    {
-      "type": "changed",
-      "description": "A thought Iris proposes after reading your private thoughts starts private, and you can now choose to share it more widely."
-    }
-  ]
-}

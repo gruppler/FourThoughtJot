@@ -1,9 +1,0 @@
-{
-  "bump": "patch",
-  "changes": [
-    {
-      "type": "changed",
-      "description": "A new thought or reply that appears in the feed or a thread while you are looking, or in a thread you come back to, grows into place instead of pushing everything down."
-    }
-  ]
-}

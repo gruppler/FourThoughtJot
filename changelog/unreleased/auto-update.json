@@ -1,9 +1,0 @@
-{
-  "bump": "minor",
-  "changes": [
-    {
-      "type": "added",
-      "description": "'Update automatically' in Settings: Jot moves to a new version while out of view or idle, or only offers it when turned off."
-    }
-  ]
-}

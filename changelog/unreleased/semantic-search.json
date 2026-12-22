@@ -1,9 +1,0 @@
-{
-  "bump": "minor",
-  "changes": [
-    {
-      "type": "added",
-      "description": "Searching the feed, and finding a thought to refer to in the chat or the composer, searches by meaning on nodes that offer it, so a thought turns up even when it uses other words. The feed shows the closest thoughts first, then those holding the words you typed. Elsewhere it still finds the words you type."
-    }
-  ]
-}

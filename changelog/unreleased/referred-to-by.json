@@ -1,9 +1,0 @@
-{
-  "bump": "minor",
-  "changes": [
-    {
-      "type": "added",
-      "description": "A thread lists the thoughts that refer to the one you opened, under \"Referred to by\": those on your node, and those on the nodes it is connected to."
-    }
-  ]
-}
