@@ -481,6 +481,37 @@ describe('ChatPage', () => {
       await gone()
     })
 
+    it('shares the space with the thought search: opening either closes the other', async () => {
+      const { wrapper } = await mountChat()
+      const commands = find(wrapper, 'chat-commands-open')
+      const references = find(wrapper, 'chat-reference-open')
+      const showing = (list, search) => vi.waitFor(() => {
+        expect(find(wrapper, 'chat-commands').exists()).toBe(list)
+        expect(find(wrapper, 'chat-reference-picker').exists()).toBe(search)
+        expect(commands.attributes('aria-expanded')).toBe(String(list))
+        expect(references.attributes('aria-expanded')).toBe(String(search))
+      })
+      await references.trigger('click')
+      await showing(false, true)
+      await commands.trigger('click')
+      await showing(true, false)
+      await references.trigger('click')
+      await showing(false, true)
+      // Typing a slash opens the list as its button does.
+      const input = wrapper.find('textarea')
+      await input.setValue('/s')
+      await showing(true, false)
+      await references.trigger('click')
+      await showing(false, true)
+      expect(input.element.value).toBe('')
+      // A message being written is no command, and stays.
+      await input.setValue('Is this true?')
+      await commands.trigger('click')
+      await references.trigger('click')
+      await showing(false, true)
+      expect(input.element.value).toBe('Is this true?')
+    })
+
     it('words prompts for the attached thoughts, and integrates the referred thread', async () => {
       const { wrapper } = await mountChat()
       useChatStore().attach({ id: 2, type: 'reflection', thought: 'It rose.' })

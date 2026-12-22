@@ -669,6 +669,11 @@ export default defineComponent({
     }
     // Whether the search for a thought to refer to is open.
     const finding = ref(false);
+    // The search and the command list open over the same spot, so one at a time.
+    watch(finding, (open) => open && closeCommands());
+    watch(() => Boolean(commandList.value), (open) => {
+      if (open) finding.value = false;
+    });
     const referencesOf = (content) => splitReferences(content);
     const scroller = ref(null);
 

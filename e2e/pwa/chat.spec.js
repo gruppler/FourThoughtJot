@@ -26,3 +26,21 @@ test('a chat message is kept on the node, and the run reports its steps live', a
   await expect(byTest(page, 'message-user')).toContainText('Hello from the e2e test')
   await expect(byTest(page, 'unanswered')).toBeVisible()
 })
+
+for (const width of [390, 1280]) {
+  test(`the thought search and the commands never show together at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await login(page, 'admin')
+    await page.goto(`${node().appUrl}/chat`)
+    const commands = byTest(page, 'chat-commands')
+    const search = byTest(page, 'chat-reference-search')
+    await byTest(page, 'chat-reference-open').click()
+    await expect(search).toBeFocused()
+    await byTest(page, 'chat-commands-open').click()
+    await expect(commands).toBeVisible()
+    await expect(search).toBeHidden()
+    await byTest(page, 'chat-reference-open').click()
+    await expect(commands).toBeHidden()
+    await expect(search).toBeFocused()
+  })
+}
