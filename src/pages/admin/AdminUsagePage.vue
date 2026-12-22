@@ -250,7 +250,7 @@ export default defineComponent({
         { name: "model", label: t("Model"), field: "model", align: "left", sortable: true, classes: "admin-usage__model" },
         { name: "in", label: t("Tokens in"), field: "input_tokens", ...figure },
         { name: "out", label: t("Tokens out"), field: "output_tokens", ...figure },
-        { name: "cost", label: t("Cost"), field: "cost", ...figure, classes: "admin-usage__whole" },
+        { name: "cost", label: t("Cost"), field: "cost", ...figure, classes: "admin-usage__cost" },
       ];
     });
 
@@ -319,10 +319,12 @@ export default defineComponent({
 .admin-usage__calls :deep(.admin-usage__model) {
   overflow-wrap: anywhere;
 }
-.admin-usage__calls :deep(.admin-usage__time) {
+/* A cost never breaks: "<" on a line of its own reads as something else. */
+.admin-usage__calls :deep(.admin-usage__time),
+.admin-usage__calls :deep(.admin-usage__cost) {
   white-space: nowrap;
 }
-/* Dates, times and costs stay whole, except in the narrowest table. */
+/* Dates and times stay whole too, except in the narrowest table. */
 @container (min-width: 300px) {
   .admin-usage__calls :deep(.admin-usage__whole) {
     white-space: nowrap;

@@ -115,6 +115,12 @@ test.describe('with model calls on the node', () => {
       await expect(scroller).toBeVisible()
       const size = await scroller.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }))
       expect(size.scroll, `at ${width}px`).toBeLessThanOrEqual(size.client)
+      const costLines = await scroller.locator('tbody td:last-child').evaluateAll((cells) => cells.map((cell) => {
+        const text = document.createRange()
+        text.selectNodeContents(cell)
+        return new Set([...text.getClientRects()].map((r) => Math.round(r.top))).size
+      }))
+      expect(Math.max(...costLines), `lines in a cost at ${width}px`).toBe(1)
     }
     await scroller.evaluate((el) => { el.scrollTop = 300 })
     const top = (locator) => locator.evaluate((el) => el.getBoundingClientRect().top)
