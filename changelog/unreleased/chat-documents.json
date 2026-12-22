@@ -1,0 +1,14 @@
+{
+  "bump": "minor",
+  "changes": [
+    {
+      "type": "added",
+      "description": "Give Iris documents to read in chat: PDFs, Word files, or text, on nodes running Rhizome 0.1.8."
+    },
+    {
+      "type": "added",
+      "description": "Record what you say in chat: it becomes text on your device, and Iris proposes thoughts from it for you to stake."
+    }
+  ],
+  "deploy": "Where nginx sends /api/ to Rhizome, set client_max_body_size 21m there, as in deploy/nginx.conf, or documents over 1 MB are refused."
+}

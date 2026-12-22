@@ -473,9 +473,10 @@ export const useChatStore = defineStore('chat', () => {
    * Runs `prompt` after `history`, saving the answer after them. With
    * `ask`, the model is asked that instead of `prompt` (which is still what
    * is saved); `versions` are the earlier answers to keep with the new one
-   * (see `regenerate`); `restore`, an answer to put back if none comes.
+   * (see `regenerate`); `restore`, an answer to put back if none comes;
+   * `recordingId`, the document the node is to review as a recording.
    */
-  async function run (prompt, history, preparationToken, { ask, versions, restore } = {}) {
+  async function run (prompt, history, preparationToken, { ask, versions, restore, recordingId } = {}) {
     const started = epoch
     const valid = () => started === epoch
     running.value = true
@@ -493,6 +494,7 @@ export const useChatStore = defineStore('chat', () => {
         // The model reads what was said, not how it was thought.
         history: history.map(({ role, content }) => ({ role, content })),
         preparation_token: preparationToken,
+        recording_id: recordingId,
         ...(thinks.value ? { enable_thinking: useSettingsStore().thinkFirst } : {})
       })
       runId = id
@@ -546,9 +548,10 @@ export const useChatStore = defineStore('chat', () => {
     }))
   }
 
-  async function send (text) {
+  async function send (text, { recordingId } = {}) {
     if (!String(text ?? '').trim() || running.value) return false
-    const prompt = withReferences(text, attached.value)
+    // Asked in Rhizome's own words, a recording's review takes no attachments.
+    const prompt = recordingId ? text : withReferences(text, attached.value)
     const history = messages.value
     removed.value = null
     running.value = true
@@ -557,11 +560,19 @@ export const useChatStore = defineStore('chat', () => {
       running.value = false
       return false
     }
-    attached.value = []
+    if (!recordingId) attached.value = []
     await shareEdits()
-    await run(prompt, history)
+    await run(prompt, history, undefined, { recordingId })
     return true
   }
+
+  /**
+   * Asks Iris to propose stakes from recording `doc` (its transcript among the
+   * documents), in Rhizome's own words, by which it knows the request when it
+   * is asked again. Resolves whether it was sent.
+   */
+  const reviewRecording = (doc) =>
+    send(`Review my completed recording, "${doc.name}", and propose relevant FourThought stakes.`, { recordingId: doc.id })
 
   /** Points the next message at a thought (`{ id, peer_id?, type, thought }`), once. */
   function attach (entry) {
@@ -833,7 +844,7 @@ export const useChatStore = defineStore('chat', () => {
   return {
     messages, revision, loaded, loading, running, steps, streaming, thinking, thinks, keepsChats, error, attached, attach, detach,
     proposals, proposalTree, confirmsStakes, registerStaker, stakeAll, stakingAll, deciding, proposalErrors,
-    load, send, discuss, retry, stop, clear, reset, loadProposals, stakeProposal, discardProposal, discardAll, review, askFirst,
+    load, send, reviewRecording, discuss, retry, stop, clear, reset, loadProposals, stakeProposal, discardProposal, discardAll, review, askFirst,
     removed, regenerate, showVersion, edit, remove, undoRemove
   }
 })

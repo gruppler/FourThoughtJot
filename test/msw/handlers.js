@@ -95,6 +95,10 @@ function createState () {
      * each entry `{ id, status, payload }`; null is a node without it.
      */
     stakeQueue: null,
+    /** What `/api/chat/documents` lists; null is a node without it. */
+    documents: null,
+    // The `recording_id` of each run that had one.
+    recordings: [],
     // Each run's `agent_kwargs`, in order.
     runKwargs: [],
     accounts,
@@ -530,6 +534,7 @@ const defaults = {
     const data = await body(request)
     if (!data.prompt) return error(400, 'prompt is required')
     rhizome.state.runKwargs.push(data.agent_kwargs ?? {})
+    if (data.recording_id) rhizome.state.recordings.push(data.recording_id)
     if (data.preparation_token) {
       const prep = rhizome.state.preparations[data.preparation_token]
       const chat = rhizome.state.chats[acct.speaker.speaker_id] ?? { revision: 0, messages: [] }
@@ -910,6 +915,39 @@ const defaults = {
       .filter((p) => p.owner === acct.speaker.speaker_id && p.status === 'pending')
       .map(({ owner, ...p }) => p)
     return HttpResponse.json({ proposals })
+  },
+
+  'GET /api/chat/documents': () => {
+    if (!rhizome.state.documents) return error(404, 'Not Found')
+    if (!currentAccount()?.access.use_agents) return error(403, 'Agent access is required')
+    return HttpResponse.json({ documents: rhizome.state.documents })
+  },
+
+  'POST /api/chat/documents': async ({ request }) => {
+    if (!csrfOk(request)) return error(403, 'Invalid CSRF token')
+    const file = (await request.formData()).get('file')
+    // An empty file reads as none in the test's DOM.
+    const text = file && await file.text()
+    if (!text) return error(400, 'Choose a nonempty document no larger than 20 MB')
+    const { documents } = rhizome.state
+    const document = documents.find((d) => d.text === text) ??
+      { id: `doc${rhizome.state.nextId++}`, name: file.name, text, bytes: file.size, parts: 1, characters: text.length, created_at: '2026-12-22T12:00:00', warnings: text.includes('scan') ? ['Some pages have no text'] : [] }
+    if (!documents.includes(document)) documents.push(document)
+    return HttpResponse.json({ document }, { status: 201 })
+  },
+
+  'DELETE /api/chat/documents': ({ request }) => {
+    if (!csrfOk(request)) return error(403, 'Invalid CSRF token')
+    rhizome.state.documents = []
+    return HttpResponse.json({ ok: true })
+  },
+
+  'DELETE /api/chat/documents/:id': ({ request, params }) => {
+    if (!csrfOk(request)) return error(403, 'Invalid CSRF token')
+    const { documents } = rhizome.state
+    if (!documents.some((d) => d.id === params.id)) return error(400, 'Document not found')
+    rhizome.state.documents = documents.filter((d) => d.id !== params.id)
+    return HttpResponse.json({ ok: true })
   },
 
   'GET /api/chat/stakes': () => {

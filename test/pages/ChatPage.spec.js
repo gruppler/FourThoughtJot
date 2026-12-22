@@ -18,6 +18,7 @@ import { SETTLE_MS } from 'src/utils/height-transition.js'
 import { storePlace } from 'src/utils/places.js'
 import UndoToast from 'src/components/UndoToast.vue'
 import ICONS from 'src/icons.js'
+import { fakeSpeech } from '../fakes/speech.js'
 
 installQuasarPlugin()
 
@@ -59,6 +60,17 @@ const MENU = new Set(['chat-commands', 'chat-command', 'chat-command-none'])
 const scope = (wrapper, name) => (MENU.has(name) ? new DOMWrapper(document.body) : wrapper)
 const find = (wrapper, name) => scope(wrapper, name).find(`[data-test="${name}"]`)
 const findAll = (wrapper, name) => scope(wrapper, name).findAll(`[data-test="${name}"]`)
+
+/** The text of the tooltip of `el`, once shown. */
+async function tooltip (el) {
+  const tip = el.findComponent(QTooltip)
+  tip.vm.show()
+  await vi.waitFor(() => expect(document.body.querySelector('.q-tooltip')).not.toBeNull())
+  const text = [...document.body.querySelectorAll('.q-tooltip')].at(-1).textContent.trim()
+  tip.vm.hide()
+  await vi.waitFor(() => expect(document.body.querySelector('.q-tooltip')).toBeNull())
+  return text
+}
 
 describe('ChatPage', () => {
   it('explains when chat is not enabled for the account', async () => {
@@ -974,17 +986,6 @@ describe('ChatPage details', () => {
   const said = (text) => [{ role: 'user', content: text }, { role: 'assistant', content: `You said: ${text}` }]
   const page = (wrapper) => wrapper.findComponent(ChatPage)
 
-  /** The text of the tooltip of `el`, once shown. */
-  async function tooltip (el) {
-    const tip = el.findComponent(QTooltip)
-    tip.vm.show()
-    await vi.waitFor(() => expect(document.body.querySelector('.q-tooltip')).not.toBeNull())
-    const text = [...document.body.querySelectorAll('.q-tooltip')].at(-1).textContent.trim()
-    tip.vm.hide()
-    await vi.waitFor(() => expect(document.body.querySelector('.q-tooltip')).toBeNull())
-    return text
-  }
-
   function fakeSockets () {
     const sockets = []
     vi.stubGlobal('WebSocket', class {
@@ -1646,5 +1647,181 @@ describe("ChatPage with the node's review queue", () => {
     await find(wrapper, 'ask-first').trigger('click')
     await vi.waitFor(() => expect(find(wrapper, 'unconfirmed').exists()).toBe(false))
     expect(rhizome.state.stakeQueue.review).toBe(true)
+  })
+})
+
+describe('ChatPage with documents', () => {
+  const file = (name, words = name) => new File([words], name, { type: 'text/plain' })
+  const doc = (id, name) => ({ id, name, bytes: 2048, warnings: [] })
+  const body = (name) => document.querySelector(`[data-test="${name}"]`)
+  const pickFiles = async (wrapper, ...files) => {
+    const picker = find(wrapper, 'chat-document-picker')
+    Object.defineProperty(picker.element, 'files', { value: files, configurable: true })
+    await picker.trigger('change')
+  }
+  beforeEach(() => { rhizome.state.documents = [doc('d1', 'plan.pdf')] })
+  afterEach(() => sessionStorage.clear())
+
+  it('has none to add on a node that does not take them', async () => {
+    rhizome.state.documents = null
+    const { wrapper } = await mountChat()
+    await flushPromises()
+    expect(find(wrapper, 'chat-documents-open').exists()).toBe(false)
+    const event = new Event('dragover', { cancelable: true, bubbles: true })
+    event.dataTransfer = { types: ['Files'] }
+    wrapper.find('.chat-page').element.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(false)
+  })
+
+  it('lists them, adds more, and removes one', async () => {
+    const { wrapper } = await mountChat()
+    await vi.waitFor(() => expect(find(wrapper, 'chat-documents-count').text()).toBe('1'))
+    await find(wrapper, 'chat-documents-open').trigger('click')
+    expect(find(wrapper, 'chat-document').text()).toContain('plan.pdf')
+    expect(find(wrapper, 'chat-document').text()).toContain('2.0KB')
+    // Only a recording's transcript has something to review.
+    expect(find(wrapper, 'chat-document-review').exists()).toBe(false)
+    const opened = vi.spyOn(find(wrapper, 'chat-document-picker').element, 'click').mockImplementation(() => {})
+    await find(wrapper, 'chat-document-add').trigger('click')
+    expect(opened).toHaveBeenCalled()
+    await pickFiles(wrapper, file('notes.txt', 'A scan'), file('empty.txt', ''))
+    await vi.waitFor(() => expect(findAll(wrapper, 'chat-document')).toHaveLength(2))
+    await vi.waitFor(() => expect(findAll(wrapper, 'chat-document-problem').map((p) => p.text())).toEqual(['notes.txt: Some pages have no text', 'empty.txt: Choose a nonempty document no larger than 20 MB']))
+    rhizome.state.documents = rhizome.state.documents.slice(1)
+    await findAll(wrapper, 'chat-document-remove')[0].trigger('click')
+    await vi.waitFor(() => expect(find(wrapper, 'chat-document-problem').text()).toBe('Document not found'))
+    expect(findAll(wrapper, 'chat-document')).toHaveLength(1)
+    await find(wrapper, 'chat-documents-close').trigger('click')
+    await vi.waitFor(() => expect(find(wrapper, 'chat-documents').exists()).toBe(false))
+  })
+
+  it('shows one of the documents, the thought search, and the commands at a time', async () => {
+    const { wrapper } = await mountChat()
+    await vi.waitFor(() => expect(find(wrapper, 'chat-documents-open').exists()).toBe(true))
+    const shown = () => ['chat-documents-open', 'chat-reference-open', 'chat-commands-open'].map((name) => find(wrapper, name).attributes('aria-expanded'))
+    for (const [name, expected] of [
+      ['chat-documents-open', ['true', 'false', 'false']],
+      ['chat-reference-open', ['false', 'true', 'false']],
+      ['chat-documents-open', ['true', 'false', 'false']],
+      ['chat-commands-open', ['false', 'false', 'true']],
+      ['chat-documents-open', ['true', 'false', 'false']]
+    ]) {
+      await find(wrapper, name).trigger('click')
+      await flushPromises()
+      expect(shown()).toEqual(expected)
+    }
+  })
+
+  it('adds files dropped on the page', async () => {
+    const { wrapper } = await mountChat()
+    await vi.waitFor(() => expect(find(wrapper, 'chat-documents-open').exists()).toBe(true))
+    const page = wrapper.find('.chat-page')
+    await page.trigger('dragover', { dataTransfer: { types: ['text/plain'] } })
+    await page.trigger('drop', { dataTransfer: { files: [file('ignored.txt')] } })
+    expect(page.classes()).not.toContain('chat-page--dropping')
+    await page.trigger('dragover', { dataTransfer: { types: ['Files'] } })
+    expect(page.classes()).toContain('chat-page--dropping')
+    await page.trigger('dragleave')
+    expect(page.classes()).not.toContain('chat-page--dropping')
+    await page.trigger('dragover', { dataTransfer: { types: ['Files'] } })
+    await page.trigger('drop', { dataTransfer: { files: [file('dropped.txt')] } })
+    await vi.waitFor(() => expect(findAll(wrapper, 'chat-document').map((d) => d.text())).toEqual([expect.stringContaining('plan.pdf'), expect.stringContaining('dropped.txt')]))
+  })
+
+  it('removes them with the conversation, once that is cleared', async () => {
+    rhizome.state.chats['spk-alice'] = { revision: 1, messages: [{ role: 'user', content: 'Hi' }, { role: 'assistant', content: 'Hello' }] }
+    const { wrapper } = await mountChat()
+    await vi.waitFor(() => expect(find(wrapper, 'chat-documents-count').exists()).toBe(true))
+    await find(wrapper, 'clear').trigger('click')
+    await vi.waitFor(() => expect(body('clear-confirm')).not.toBeNull())
+    expect(document.body.textContent).toContain('Its documents are removed too.')
+    server.use(...rhizome({ 'PUT /api/chat/history': () => HttpResponse.json({ error: 'busy' }, { status: 503 }) }))
+    body('clear-confirm').click()
+    await vi.waitFor(() => expect(find(wrapper, 'error').exists()).toBe(true))
+    expect(rhizome.state.documents).toHaveLength(1)
+    server.resetHandlers()
+    await find(wrapper, 'clear').trigger('click')
+    await vi.waitFor(() => expect(body('clear-confirm')).not.toBeNull())
+    body('clear-confirm').click()
+    await vi.waitFor(() => expect(rhizome.state.documents).toEqual([]))
+  })
+
+  it('reviews a transcript kept from before', async () => {
+    rhizome.state.documents = [doc('t1', 'Transcript-1.txt')]
+    const { wrapper } = await mountChat()
+    await vi.waitFor(() => expect(find(wrapper, 'chat-documents-open').exists()).toBe(true))
+    const button = (name) => wrapper.findAllComponents(QBtn).find((b) => b.attributes('data-test') === name)
+    expect(await tooltip(button('chat-documents-open'))).toBe('Documents for Iris')
+    await find(wrapper, 'chat-documents-open').trigger('click')
+    expect(await tooltip(button('chat-document-review'))).toBe('Have Iris propose thoughts from this recording')
+    await find(wrapper, 'chat-document-review').trigger('click')
+    await vi.waitFor(() => expect(rhizome.state.recordings).toEqual(['t1']))
+  })
+
+  describe('recording', () => {
+    let speech
+    beforeEach(() => { speech = fakeSpeech() })
+    const ready = async () => {
+      const mounted = await mountChat()
+      await vi.waitFor(() => expect(find(mounted.wrapper, 'chat-record').exists()).toBe(true))
+      return mounted
+    }
+    const record = async (wrapper) => {
+      await find(wrapper, 'chat-record').trigger('click')
+      await vi.waitFor(() => expect(find(wrapper, 'chat-record').attributes('aria-label')).toBe('Stop recording'))
+    }
+
+    it('is saved as a document, which Iris reviews', async () => {
+      const { wrapper } = await ready()
+      const button = () => wrapper.findAllComponents(QBtn).find((b) => b.attributes('data-test') === 'chat-record')
+      expect(await tooltip(button())).toBe('Record what you say')
+      await record(wrapper)
+      expect(await tooltip(button())).toBe('Stop recording')
+      expect(find(wrapper, 'recorder-hint').text()).toContain('Iris proposes thoughts from it')
+      speech.hear(['The river rose.', true])
+      await flushPromises()
+      expect(find(wrapper, 'recorder-words').element.value).toBe('The river rose.\n')
+      await find(wrapper, 'chat-record').trigger('click')
+      await vi.waitFor(() => expect(rhizome.state.recordings).toHaveLength(1))
+      expect(rhizome.state.documents.at(-1)).toMatchObject({ id: rhizome.state.recordings[0], name: expect.stringMatching(/^Transcript-.+\.txt$/), text: 'The river rose.' })
+      await vi.waitFor(() => expect(find(wrapper, 'chat-recorder').exists()).toBe(false))
+    })
+
+    it('waits among the documents while Iris is answering', async () => {
+      rhizome.state.chatAnswer = null
+      const { wrapper } = await ready()
+      await record(wrapper)
+      speech.hear(['The river rose.', true])
+      useChatStore().send('Hello')
+      await find(wrapper, 'chat-record').trigger('click')
+      await vi.waitFor(() => expect(find(wrapper, 'chat-document-review').attributes('disabled')).toBeDefined())
+      expect(rhizome.state.recordings).toEqual([])
+      useChatStore().reset()
+    })
+
+    it('that is not saved can be changed, saved again, or discarded', async () => {
+      const { wrapper } = await ready()
+      server.use(...rhizome({ 'POST /api/chat/documents': () => HttpResponse.json({ error: 'full' }, { status: 400 }) }))
+      await record(wrapper)
+      speech.hear(['The river rose.', true])
+      await find(wrapper, 'chat-record').trigger('click')
+      await vi.waitFor(() => expect(find(wrapper, 'recorder-hint').text()).toBe("This recording isn't saved yet."))
+      expect(find(wrapper, 'chat-document-problem').text()).toContain('full')
+      await find(wrapper, 'recorder-words').setValue('It rose.')
+      server.resetHandlers()
+      await find(wrapper, 'recorder-save').trigger('click')
+      await vi.waitFor(() => expect(rhizome.state.documents.at(-1).text).toBe('It rose.'))
+    })
+
+    it('says what it needs, and what went wrong', async () => {
+      speech.Recognition.available.mockResolvedValueOnce('downloadable').mockResolvedValueOnce('unavailable')
+      const { wrapper } = await ready()
+      await find(wrapper, 'chat-record').trigger('click')
+      await vi.waitFor(() => expect(find(wrapper, 'recorder-hint').text()).toContain('speech pack'))
+      await find(wrapper, 'recorder-install').trigger('click')
+      await vi.waitFor(() => expect(find(wrapper, 'recorder-problem').text()).toContain("can't turn speech in your language"))
+      await find(wrapper, 'recorder-dismiss').trigger('click')
+      await vi.waitFor(() => expect(find(wrapper, 'chat-recorder').exists()).toBe(false))
+    })
   })
 })

@@ -1570,3 +1570,16 @@ describe("the node's review queue", () => {
     expect(chat.proposalErrors).toEqual({})
   })
 })
+
+describe('reviewing a recording', () => {
+  it("asks in Rhizome's words, naming the document, and leaves what is attached for the next message", async () => {
+    const chat = await signedIn()
+    chat.attach({ id: 1, type: 'statement', thought: 'The river is rising.' })
+    expect(await chat.reviewRecording({ id: 'doc1', name: 'Transcript-1.txt' })).toBe(true)
+    expect(chat.messages[0].content).toBe('Review my completed recording, "Transcript-1.txt", and propose relevant FourThought stakes.')
+    expect(rhizome.state.recordings).toEqual(['doc1'])
+    expect(chat.attached).toHaveLength(1)
+    await chat.send('And this?')
+    expect(rhizome.state.recordings).toEqual(['doc1'])
+  })
+})

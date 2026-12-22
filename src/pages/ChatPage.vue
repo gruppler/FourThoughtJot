@@ -1,5 +1,12 @@
 <template>
-  <q-page class="chat-page column no-wrap" :style-fn="fill">
+  <q-page
+    class="chat-page column no-wrap"
+    :class="{ 'chat-page--dropping': dropping }"
+    :style-fn="fill"
+    @dragover="dragOver"
+    @dragleave="dropping = false"
+    @drop="drop"
+  >
     <div ref="headerEl" class="chat-page__header row items-center no-wrap q-px-md">
       <div class="col text-h6">{{ t("askIris", { name: irisName }) }}</div>
       <q-btn
@@ -18,10 +25,10 @@
     <q-dialog :model-value="confirming" data-test="clear-dialog" @update:model-value="setConfirming">
       <q-card>
         <q-card-section class="text-h6">{{ t("New conversation") }}</q-card-section>
-        <q-card-section class="q-pt-none">{{ t("chatClearConfirm") }}</q-card-section>
+        <q-card-section class="q-pt-none">{{ t("chatClearConfirm") }}<template v-if="documents.documents.length"> {{ t("chatClearDocuments") }}</template></q-card-section>
         <q-card-actions align="right">
           <q-btn v-close-popup flat :label="t('Cancel')" />
-          <q-btn v-close-popup data-test="clear-confirm" flat color="negative" :label="t('Clear')" @click="chat.clear()" />
+          <q-btn v-close-popup data-test="clear-confirm" flat color="negative" :label="t('Clear')" @click="clear" />
         </q-card-actions>
       </q-card>
     </q-dialog>
@@ -385,6 +392,8 @@
         <q-slide-transition>
         <div v-show="!composerFolded" class="chat-page__composer-fold">
         <chat-references v-model:open="finding" class="q-px-md" :class="{ 'q-pt-sm': chat.attached.length || finding }" />
+        <chat-documents v-model:open="showingDocuments" class="q-px-md q-pt-sm" />
+        <chat-recorder v-if="recorder" :recorder="recorder" class="q-px-md q-pt-sm" />
         <!-- On a phone the message gets the full width, and the tools and Send
              share a row beneath it, each still a full-size target. -->
         <form
@@ -484,6 +493,33 @@
               <q-tooltip>{{ t("Commands") }}</q-tooltip>
             </q-btn>
             <q-btn
+              v-if="documents.available"
+              data-test="chat-documents-open"
+              round
+              flat
+              :color="showingDocuments ? 'primary' : undefined"
+              :icon="icons.attach"
+              :aria-label="t('documentsFor', { name: irisName })"
+              :aria-expanded="String(showingDocuments)"
+              @click="showingDocuments = !showingDocuments"
+            >
+              <q-badge v-if="documents.documents.length" data-test="chat-documents-count" floating color="primary" text-color="on-primary">{{ documents.documents.length }}</q-badge>
+              <q-tooltip>{{ t("documentsFor", { name: irisName }) }}</q-tooltip>
+            </q-btn>
+            <q-btn
+              v-if="recorder && documents.available && session.canStake"
+              data-test="chat-record"
+              round
+              flat
+              :color="recording ? 'negative' : undefined"
+              :icon="recording ? icons.stop : icons.record"
+              :aria-label="recording ? t('Stop recording') : t('Record what you say')"
+              :disable="!recording && (recorder.state.value !== 'idle' || chat.running)"
+              @click="recording ? recorder.stop() : recorder.start()"
+            >
+              <q-tooltip>{{ recording ? t("Stop recording") : t("Record what you say") }}</q-tooltip>
+            </q-btn>
+            <q-btn
               v-if="chat.thinks"
               data-test="chat-think"
               round
@@ -576,6 +612,10 @@ import ICONS from "src/icons.js";
 import { useRouteDialog } from "src/composables/route-dialog.js";
 import StakeProposal from "components/StakeProposal.vue";
 import ChatReferences from "components/ChatReferences.vue";
+import ChatDocuments from "components/ChatDocuments.vue";
+import ChatRecorder from "components/ChatRecorder.vue";
+import { useChatDocumentsStore } from "stores/chat-documents";
+import { canRecord, useRecorder } from "src/composables/recorder.js";
 import UndoToast from "components/UndoToast.vue";
 import ThoughtReference from "components/ThoughtReference.vue";
 import { splitReferences } from "src/utils/chat-references.js";
@@ -588,7 +628,10 @@ import { holdUpdate } from "src/services/app-update.js";
  * the tool steps so far show under the reply. Links to thoughts open their
  * thread here; other links open in a new tab. Stakes Iris proposes wait
  * below the conversation until the speaker stakes or discards each; a node
- * that stakes without asking says so above the input. Needs `access.use_agents`.
+ * that stakes without asking says so above the input. Where the node takes
+ * them, documents for Iris to read are added beside the input or dropped on
+ * the page, and a recording, turned to text on the device, becomes one she
+ * proposes stakes from. Needs `access.use_agents`.
  */
 // Ways to ask for an answer again, as Iris is asked them.
 const REGENERATE_HINTS = [
@@ -599,7 +642,7 @@ const REGENERATE_HINTS = [
 
 export default defineComponent({
   name: "ChatPage",
-  components: { StakeProposal, ChatReferences, ThoughtReference, UndoToast },
+  components: { StakeProposal, ChatReferences, ChatDocuments, ChatRecorder, ThoughtReference, UndoToast },
   setup() {
     const { t } = useI18n();
     const irisName = useIrisName();
@@ -695,10 +738,55 @@ export default defineComponent({
     // Whether the search for a thought to refer to is open.
     const finding = ref(false);
     // The search and the command list open over the same spot, so one at a time.
-    watch(finding, (open) => open && closeCommands());
-    watch(() => Boolean(commandList.value), (open) => {
-      if (open) finding.value = false;
+    const showingDocuments = ref(false);
+    watch(finding, (open) => {
+      if (!open) return;
+      closeCommands();
+      showingDocuments.value = false;
     });
+    watch(() => Boolean(commandList.value), (open) => {
+      if (open) finding.value = showingDocuments.value = false;
+    });
+    watch(showingDocuments, (open) => {
+      if (!open) return;
+      closeCommands();
+      finding.value = false;
+    });
+
+    const documents = useChatDocumentsStore();
+    // Files dragged onto the page are added to the documents.
+    const dropping = ref(false);
+    function dragOver(event) {
+      if (!documents.available || !event.dataTransfer?.types?.includes("Files")) return;
+      event.preventDefault();
+      dropping.value = true;
+    }
+    function drop(event) {
+      if (!dropping.value) return;
+      event.preventDefault();
+      dropping.value = false;
+      showingDocuments.value = true;
+      documents.add([...event.dataTransfer.files]);
+    }
+
+    // What was said is saved as a document, and Iris proposes thoughts from it.
+    async function saveTranscript(text) {
+      const name = `Transcript-${new Date().toISOString().replace(/[:.]/g, "-")}.txt`;
+      const [saved] = await documents.add([new File([text], name, { type: "text/plain" })]);
+      // What went wrong shows among the documents, as does one to review once Iris is free.
+      if (!saved || chat.running) showingDocuments.value = true;
+      else {
+        chat.reviewRecording(saved);
+        scrollDown();
+      }
+      return Boolean(saved);
+    }
+    const recorder = canRecord() ? useRecorder({ save: saveTranscript }) : null;
+    const recording = computed(() => recorder?.state.value === "recording");
+
+    async function clear() {
+      if (await chat.clear()) await documents.clear();
+    }
     const referencesOf = (content) => splitReferences(content);
     const scroller = ref(null);
 
@@ -902,6 +990,7 @@ export default defineComponent({
     );
 
     onMounted(() => {
+      if (allowed.value && documents.available === null) documents.load();
       if (allowed.value && !chat.loaded && !chat.loading) chat.load().then(placeReader);
       else if (chat.loaded) placeReader();
     });
@@ -911,6 +1000,7 @@ export default defineComponent({
       window.removeEventListener("scroll", noteScroll);
     });
     watch(allowed, (now) => {
+      if (now && documents.available === null) documents.load();
       // Known only after the page opened (a refresh): place the reader once it loads.
       if (now && !chat.loaded && !chat.loading) chat.load().then(placeReader);
     });
@@ -939,6 +1029,15 @@ export default defineComponent({
       pickCommand,
       runCommand,
       finding,
+      showingDocuments,
+      documents,
+      session,
+      dropping,
+      dragOver,
+      drop,
+      recorder,
+      recording,
+      clear,
       referencesOf,
       irisName,
       t,
@@ -983,6 +1082,10 @@ export default defineComponent({
   max-width: 900px;
   margin: 0 auto;
   width: 100%;
+}
+.chat-page--dropping {
+  outline: 2px dashed var(--q-primary);
+  outline-offset: -4px;
 }
 .chat-page__messages {
   /* Fills a short page, and grows with a long one: the page scrolls. */

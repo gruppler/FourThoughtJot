@@ -4,7 +4,7 @@ Jot is a client for one [Rhizome](https://github.com/speakerjohnash/rhizome) nod
 
 One repository produces two builds:
 
-- **PWA:** the full client. Browse and search the feed, read threads, reply, vote, attach references, and stake thoughts one at a time or several at once, with Iris suggestions and AI distillation. Drafts and an outbox of stakes and votes survive going offline.
+- **PWA:** the full client. Browse and search the feed, read threads, reply, vote, attach references, and stake thoughts one at a time or several at once, with Iris suggestions and AI distillation. Chat with Iris, give her documents to read, and stake the thoughts she proposes. Drafts and an outbox of stakes and votes survive going offline.
 - **Browser extension** (Chrome and Firefox, Manifest V3): a popup for staking a thought quickly from any page, pre-filled with the selected text. **Open Jot** in the popup opens the full app, in the browser's side panel or a tab, for everything else.
 
 Jot needs a Rhizome node with accounts enabled (`RHIZOME_ACCOUNTS_ENABLED=true`). It does not modify Rhizome.
@@ -568,7 +568,7 @@ yarn e2e:chromium         # Chrome extension
 yarn e2e:firefox          # Firefox extension smoke test
 ```
 
-The end-to-end tests need a Rhizome checkout at commit `73979fb` with `uv sync` run. The checkout is found at `../rhizome`, or at the path in `RHIZOME_DIR`. Each run starts a throwaway node on a free port, with a temporary `HOME`, accounts enabled, and peering and auto-update off, then deletes the node and its `HOME`. The tests never touch `~/.rhizome`.
+The end-to-end tests need a Rhizome checkout at `v0.1.8` with `uv sync` run. The checkout is found at `../rhizome`, or at the path in `RHIZOME_DIR`. Each run starts a throwaway node on a free port, with a temporary `HOME`, accounts enabled, and peering and auto-update off, then deletes the node and its `HOME`. The tests never touch `~/.rhizome`.
 
 - Playwright needs Chromium: `npx playwright install chromium`.
 - `yarn e2e:firefox` builds the Firefox extension and runs Firefox through `web-ext`, so the command needs a display. Use `xvfb-run -a yarn e2e:firefox` on a headless machine. `FIREFOX_BIN` overrides the default `/usr/bin/firefox`.

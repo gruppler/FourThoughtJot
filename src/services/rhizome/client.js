@@ -36,9 +36,10 @@ export function createClient ({ transport, getCsrf, getEpoch = () => 0, refreshC
   const post = (path, body) => write('POST', path, body)
   const put = (path, body) => write('PUT', path, body)
   const del = (path, body) => write('DELETE', path, body)
+  const upload = (path, file) => write('POST', path, undefined, { file })
 
-  async function write (method, path, body) {
-    const req = { method, path, body }
+  async function write (method, path, body, extra) {
+    const req = { method, path, body, ...extra }
     // The generation is read with the token, so the retry stays with the session that started the write.
     const epoch = getEpoch()
     let rejected
@@ -184,17 +185,24 @@ export function createClient ({ transport, getCsrf, getEpoch = () => 0, refreshC
     }),
     // `confirm_stakes` makes Iris propose stakes for the speaker to confirm
     // instead of saving them (feature `stake_confirmation`); older nodes ignore it.
+    // `recording_id` names the document (a recording's transcript) to review for stakes to propose.
     // `enable_thinking` (a boolean, feature `thinking`) asks the model to think first.
-    chatRun: ({ prompt, history, max_steps = 4, preparation_token, confirm_stakes = true, enable_thinking }) => post('/api/chat/run', {
+    chatRun: ({ prompt, history, max_steps = 4, preparation_token, confirm_stakes = true, enable_thinking, recording_id }) => post('/api/chat/run', {
       prompt,
       max_steps,
       ...(preparation_token ? { preparation_token } : {}),
+      ...(recording_id ? { recording_id } : {}),
       agent_kwargs: {
         history,
         ...(confirm_stakes ? { confirm_stakes: true } : {}),
         ...(typeof enable_thinking === 'boolean' ? { enable_thinking } : {})
       }
     }),
+    // Documents Iris can read in chat (Rhizome 0.1.8): `{ documents: [{ id, name, bytes, warnings, … }] }`.
+    chatDocuments: () => get('/api/chat/documents'),
+    addChatDocument: (file) => upload('/api/chat/documents', file),
+    removeChatDocument: (id) => del(`/api/chat/documents/${encodeURIComponent(id)}`),
+    clearChatDocuments: () => del('/api/chat/documents'),
     // Stakes Iris proposed in chat that await the speaker: `{ proposals }`.
     chatProposals: () => get('/api/chat/proposals'),
     // Stakes a proposal (with optional `edits`) or discards it.

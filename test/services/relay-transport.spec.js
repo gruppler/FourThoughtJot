@@ -1,11 +1,23 @@
 import { describe, expect, it, vi } from 'vitest'
 import { installWebExt } from '../fakes/webext.js'
 import { relayTransport } from 'src/services/rhizome/relay-transport.js'
+import { unpackFile } from 'src/services/rhizome/file-message.js'
 import { RhizomeError } from 'src/services/rhizome/errors.js'
 
 const req = { method: 'POST', path: '/api/fourthought/vote', body: { id: 1 }, headers: { 'X-Rhizome-CSRF': 't' } }
 
 describe('relayTransport', () => {
+  it('packs a file for the message, whole', async () => {
+    const fake = installWebExt()
+    fake.runtime.onMessage.addListener(async () => ({ ok: true, res: { status: 201, data: {} } }))
+    const text = 'é'.repeat(40000)
+    await relayTransport(fake)({ method: 'POST', path: '/x', file: new File([text], 'notes.txt', { type: 'text/plain' }) })
+    const [{ req: sent }] = fake.runtime.sendMessage.mock.calls[0]
+    const back = unpackFile(JSON.parse(JSON.stringify(sent)).file)
+    expect([back.name, back.type]).toEqual(['notes.txt', 'text/plain'])
+    expect(await back.text()).toBe(text)
+  })
+
   it('sends a rhizome message and resolves the response', async () => {
     const fake = installWebExt()
     fake.runtime.onMessage.addListener(async () => ({ ok: true, res: { status: 403, data: { error: 'x' } } }))

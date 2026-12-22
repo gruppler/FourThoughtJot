@@ -5,6 +5,7 @@ import { NODE, server } from '../msw/server.js'
 import { rhizome } from '../msw/handlers.js'
 import { KEYS, resetKV } from 'src/persistence/index.js'
 import { RhizomeError } from 'src/services/rhizome/errors.js'
+import { packFile } from 'src/services/rhizome/file-message.js'
 import * as transport from 'src/services/rhizome/transport.js'
 import { createRelay } from 'app/src-bex/relay.js'
 
@@ -26,6 +27,19 @@ const grant = (origin = NODE) => fake.state.permissions.origins.push(origin + '/
 const saveNode = (origin = NODE) => { fake.state.storage[KEYS.nodeUrl] = origin }
 
 describe('rhizome message', () => {
+  it('sends the node a packed file as one', async () => {
+    saveNode()
+    grant()
+    let sent
+    server.use(http.post(NODE + '/x', async ({ request }) => {
+      sent = (await request.formData()).get('file')
+      return HttpResponse.json({ ok: true }, { status: 201 })
+    }))
+    const file = await packFile(new File(['Hello'], 'notes.txt', { type: 'text/plain' }))
+    expect(await createRelay(fake).handle({ type: 'rhizome', req: { method: 'POST', path: '/x', file } })).toEqual({ ok: true, res: { status: 201, data: { ok: true } } })
+    expect([sent.name, await sent.text()]).toEqual(['notes.txt', 'Hello'])
+  })
+
   it('answers permission when no node is saved', async () => {
     const reply = await createRelay(fake).handle({ type: 'rhizome', req: { method: 'GET', path: '/api/account' } })
     expect(reply).toEqual({

@@ -1,6 +1,7 @@
 import { KEYS, getKV } from '../src/persistence/index.js'
 import { RhizomeError } from '../src/services/rhizome/errors.js'
 import { fetchTransport } from '../src/services/rhizome/transport.js'
+import { unpackFile } from '../src/services/rhizome/file-message.js'
 import { normalizeNodeUrl } from '../src/services/rhizome/node-url.js'
 import { isFirefox } from '../src/services/rhizome/node-permission.js'
 import { applyOriginRule, hasNodePermission } from './origin-rule.js'
@@ -47,7 +48,7 @@ export function createRelay (api) {
     if (!node) return permissionError('No home node set')
     if (!(await hasNodePermission(api, node))) return permissionError(`Grant access to ${node} in Options`)
     try {
-      return { ok: true, res: await fetchTransport(node)(req) }
+      return { ok: true, res: await fetchTransport(node)(req.file ? { ...req, file: unpackFile(req.file) } : req) }
     } catch (err) {
       return { ok: false, error: serialize(err) }
     }

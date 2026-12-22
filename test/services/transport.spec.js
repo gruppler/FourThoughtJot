@@ -10,6 +10,20 @@ afterEach(() => {
 })
 
 describe('fetchTransport', () => {
+  it("sends a file as a form's file, its type left to the browser", async () => {
+    let form, type
+    server.use(http.post(NODE + '/x', async ({ request }) => {
+      type = request.headers.get('content-type')
+      form = await request.formData()
+      return HttpResponse.json({ ok: true })
+    }))
+    const file = new File(['Hello'], 'notes.txt', { type: 'text/plain' })
+    await fetchTransport(NODE)({ method: 'POST', path: '/x', file, headers: { 'X-Rhizome-CSRF': 't' } })
+    expect(type).toMatch(/^multipart\/form-data; boundary=/)
+    expect(form.get('file').name).toBe('notes.txt')
+    expect(await form.get('file').text()).toBe('Hello')
+  })
+
   it('builds base + path + query, skipping null, undefined and empty values', async () => {
     let seen
     server.use(http.get(NODE + '/x', ({ request }) => {

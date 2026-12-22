@@ -5,17 +5,22 @@ import { RhizomeError } from './errors.js'
  * slash). Resolves `{ status, data }` for every HTTP status and throws
  * `RhizomeError('network')` only when offline or when `fetch` rejects. The
  * offline error is raised before any request and carries
- * `data: { unsent: true }`.
+ * `data: { unsent: true }`. A `file` is sent as a form's `file` field, in
+ * place of a `body`.
  */
 export function fetchTransport (base) {
-  return async ({ method, path, query, body, headers }) => {
+  return async ({ method, path, query, body, file, headers }) => {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       throw new RhizomeError('network', { message: 'offline', data: { unsent: true } })
     }
 
     const h = new Headers(headers)
     const init = { method, credentials: 'include', headers: h }
-    if (body !== undefined) {
+    if (file) {
+      // Its content type, with the form's boundary, is the browser's to set.
+      init.body = new FormData()
+      init.body.append('file', file, file.name)
+    } else if (body !== undefined) {
       if (!h.has('content-type')) h.set('content-type', 'application/json')
       init.body = JSON.stringify(body)
     }
