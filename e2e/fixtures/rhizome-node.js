@@ -106,6 +106,9 @@ export async function startNode ({ rhizomeDir = process.env.RHIZOME_DIR || '../r
       stdio: ['ignore', 'pipe', 'pipe'],
       env: cleanEnv(process.env, home, {
         RHIZOME_ACCOUNTS_ENABLED: 'true',
+        // The specs search for exact words. Search by meaning, where the node has
+        // it, would add near matches from whatever model this computer runs.
+        RHIZOME_EMBEDDING_MODEL: '',
         RHIZOME_NETWORK_PEER_ENABLED: 'false',
         RHIZOME_AUTOUPDATE: 'off',
         RHIZOME_HOST: '127.0.0.1',

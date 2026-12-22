@@ -29,9 +29,9 @@ test('the chat keeps the reader\'s place through a refresh and leaving it, and t
   await seed(page, 30)
   await page.reload()
   // The page scrolls, not a box inside it.
-  expect(await byTest(page, 'messages').evaluate((el) => getComputedStyle(el).overflowY)).toBe('visible')
-  expect(await page.evaluate(() => document.documentElement.scrollHeight > window.innerHeight)).toBe(true)
   await expect(page.locator('[data-message-index="29"]')).toBeVisible()
+  await expect(byTest(page, 'messages')).toHaveCSS('overflow-y', 'visible')
+  expect(await page.evaluate(() => document.documentElement.scrollHeight > window.innerHeight)).toBe(true)
   // Scrolled up to message 10, a little way into it.
   await page.locator('[data-message-index="10"]').evaluate((el) => {
     window.scrollBy(0, el.getBoundingClientRect().top - document.querySelector('.chat-page__header').getBoundingClientRect().bottom + 15)

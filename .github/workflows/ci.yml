@@ -42,7 +42,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: speakerjohnash/rhizome
-          ref: 73979fb42490b5a6cfa6e0ba9311ad66bcbe5f2c
+          ref: v0.1.8
           path: rhizome
       - uses: astral-sh/setup-uv@v7
       - name: Install Rhizome

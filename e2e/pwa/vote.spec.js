@@ -80,7 +80,7 @@ test('voting and replying from the feed expand under the card', async ({ page })
   const reply = byTest(item, 'inline-reply')
   await expect(reply).toBeVisible()
   // The parent is local, so a reply cannot be global.
-  await expect(byTest(reply, 'tier-limit')).toContainText('Local or narrower')
+  await expect(byTest(reply, 'tier-limit')).toContainText("can't be more visible than its thought")
   await expect(reply.locator('[data-test="tier"] button').last()).toBeDisabled()
   if (process.env.JOT_E2E_SHOT) await page.locator('.q-page').screenshot({ path: process.env.JOT_E2E_SHOT.replace(/\.png$/, '-inline.png') })
 })
@@ -108,6 +108,10 @@ for (const where of ['feed', 'thread']) {
     if (where === 'feed') {
       await page.goto(node().appUrl)
       await byTest(page, 'q').fill(text)
+      // The card shows before the search answers, which lists it anew; a form
+      // opened in between comes back open, without sliding.
+      await expect(page.locator('.thought-card')).toHaveCount(1)
+      await expect(page).toHaveURL(/\?q=/)
     } else {
       await page.goto(`${node().appUrl}/t/${entry.id}`)
     }

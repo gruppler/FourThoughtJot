@@ -8,8 +8,15 @@ async function speakerName (page) {
   return speaker.display_name
 }
 
+/** Skips where the node has no mentions or notification settings, as Rhizome 0.1.8 does not. */
+async function needsMentions (page) {
+  const answer = await page.request.get(`${node().appUrl}/api/account/notifications`)
+  test.skip(answer.status() === 404, 'needs a Rhizome with mentions')
+}
+
 test('@ picks a speaker on this node, who is notified of the mention', async ({ page, browser }) => {
   await login(page, 'admin')
+  await needsMentions(page)
   const adminName = await speakerName(page)
 
   const member = await browser.newContext()
@@ -58,6 +65,7 @@ test('@ picks a speaker on this node, who is notified of the mention', async ({ 
 
 test('Settings saves which activity notifies me', async ({ page }) => {
   await login(page)
+  await needsMentions(page)
   await page.goto(`${node().appUrl}/settings`)
   const votes = byTest(byTest(page, 'notifications-card'), 'notify-votes')
   await expect(votes).toHaveAttribute('aria-checked', 'true')
