@@ -160,4 +160,16 @@ describe('useThoughtSearch', () => {
     expect(search.results.value).toEqual([])
     expect(search.searching.value).toBe(false)
   })
+
+  it('finds nothing when a search by meaning answers without a list', async () => {
+    rhizome.state.features = ['semantic_search']
+    vi.spyOn(useRhizome(), 'search').mockResolvedValue({})
+    const list = vi.spyOn(useRhizome(), 'list')
+    const search = mountSearch()
+    search.query.value = 'river'
+    await vi.waitFor(() => expect(useRhizome().search).toHaveBeenCalled())
+    await vi.waitFor(() => expect(search.searching.value).toBe(false))
+    expect(search.results.value).toEqual([])
+    expect(list).not.toHaveBeenCalled()
+  })
 })

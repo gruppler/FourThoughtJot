@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 import changelog from 'src/changelog.json'
-import { buildUnreleasedRelease } from 'src/utils/unreleased-changelog.js'
+import { buildUnreleasedRelease, loadEntries } from 'src/utils/unreleased-changelog.js'
 
 /** The running version, from package.json at build time (quasar.config.js). */
 export const APP_VERSION = process.env.APP_VERSION || '0.0.0'
@@ -88,9 +88,7 @@ const waiting = ref([])
 
 if (process.env.SHOW_UNRELEASED) {
   const files = import.meta.glob('../../changelog/unreleased/*.json', { import: 'default' })
-  Promise.all(Object.keys(files).sort().map((name) => files[name]()))
-    .then((entries) => { waiting.value = entries })
-    .catch(() => {})
+  loadEntries(files).then((entries) => { waiting.value = entries })
 }
 
 /**

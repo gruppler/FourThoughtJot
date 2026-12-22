@@ -4,12 +4,25 @@ import { execFileSync } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { EventEmitter, once } from 'node:events'
 import http from 'node:http'
+import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { newestCopy, run } from '../../deploy/docker.mjs'
-import { compareVersions, createUpdater } from '../../deploy/update.mjs'
-import { config, createServer } from '../../deploy/serve.mjs'
+import { CHECK_MS, compareVersions, createUpdater } from '../../deploy/update.mjs'
+import { config, createServer, exitForNew, start } from '../../deploy/serve.mjs'
 import { server as msw } from '../msw/server.js'
+
+// Lets a test make one file operation fail, or a command run out of time.
+const trouble = vi.hoisted(() => ({ files: null, slow: null }))
+vi.mock('node:fs/promises', async (original) => {
+  const real = await original()
+  const wrap = (name) => (...args) => (trouble.files?.(name, ...args) ? Promise.reject(new Error('disk trouble')) : real[name](...args))
+  return { ...real, rename: wrap('rename'), rm: wrap('rm') }
+})
+vi.mock('node:child_process', async (original) => {
+  const real = await original()
+  return { ...real, execFile: (file, args, options, done) => real.execFile(file, args, { ...options, timeout: args[0] === trouble.slow ? 200 : options.timeout }, done) }
+})
 
 const HERE = join(import.meta.dirname, '../..')
 const GIT_ENV = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.test', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.test' }
@@ -59,9 +72,12 @@ beforeEach(() => {
   file(join(bin, 'yarn'), `#!/bin/sh
 echo "$PWD $*" >> "${dir}/yarn.log"
 if [ "$1" = build:pwa ]; then
+  test -e "${dir}/slow" && exec sleep 10
+  test -e "${dir}/dirty" && echo '{"version":"1.0.0"} ' > "${repo}/package.json"
   test -e "${dir}/fail" && { echo "Build error: no luck" >&2; exit 1; }
   v=$(sed 's/.*"version":"\\([^"]*\\)".*/\\1/' package.json)
   mkdir -p dist/pwa && echo "{\\"version\\":\\"$v\\"}" > dist/pwa/version.json && printf "app $v" > dist/pwa/index.html
+  if [ -e "${dir}/version" ]; then cp "${dir}/version" dist/pwa/version.json; fi
 fi
 `)
   chmodSync(join(bin, 'yarn'), 0o755)
@@ -71,6 +87,8 @@ fi
   env = { ...GIT_ENV, PATH: `${bin}:/usr/bin:/bin` }
 })
 afterEach(() => {
+  trouble.files = trouble.slow = null
+  vi.useRealTimers()
   vi.restoreAllMocks()
   rmSync(dir, { recursive: true, force: true })
 })
@@ -78,6 +96,12 @@ afterEach(() => {
 describe('compareVersions', () => {
   it('compares by number, with or without the v', () => {
     expect(['v1.10.0', '1.2.0', 'v1.2.10'].sort(compareVersions)).toEqual(['1.2.0', 'v1.2.10', 'v1.10.0'])
+  })
+
+  it('reads a missing part as zero', () => {
+    expect(compareVersions('1', '1.0.0')).toBe(0)
+    expect(compareVersions('1', '1.1.0')).toBeLessThan(0)
+    expect(compareVersions('1.1.0', '1')).toBeGreaterThan(0)
   })
 })
 
@@ -136,6 +160,56 @@ describe('checking', () => {
     const jot = createUpdater({ repo: plain, root: join(plain, 'dist/pwa'), env, log })
     await jot.check()
     expect(await jot.status()).toMatchObject({ update_available: false, blockers: [expect.stringMatching(/not installed with Git/)] })
+  })
+})
+
+describe('checking, less usual', () => {
+  it('has nothing to offer before a release, and knows no version of an empty folder', async () => {
+    git(upstream, 'tag', '-d', 'v1.0.0')
+    const jot = updater()
+    await jot.check()
+    expect(await jot.status()).toMatchObject({ latest: null, update_available: false, check_error: null })
+    const outside = createUpdater({ repo: dir, root: join(dir, 'none'), env, log })
+    await outside.check()
+    expect(await outside.status()).toMatchObject({ version: '0.0.0', last_result: null, blockers: [expect.stringMatching(/not installed with Git/)] })
+    expect(await createUpdater({ repo: dir, root: dir, data: join(dir, 'data'), env, log }).status()).toMatchObject({ latest: null })
+  })
+
+  it('names a detached checkout, a folder it may not write to, and a missing Yarn, and then installs nothing', async () => {
+    release('1.1.0')
+    git(upstream, 'rm', '-q', 'src/changelog.json')
+    git(upstream, 'commit', '-qm', 'no notes')
+    git(upstream, 'tag', '-f', '-a', 'v1.1.0', '-m', 'v1.1.0')
+    git(repo, 'checkout', '-q', '--detach')
+    file(join(dir, 'bin/yarn'), '#!/bin/sh\nexit 1\n')
+    chmodSync(join(repo, 'dist'), 0o555)
+    try {
+      const jot = updater()
+      const { error } = await jot.apply('v1.1.0')
+      expect(error).toMatch(/not on the main branch.*may not write.*Yarn was not found/)
+      expect((await jot.status()).releases).toEqual([])
+    } finally {
+      chmodSync(join(repo, 'dist'), 0o755)
+    }
+  })
+
+  it('looks at once and every six hours, but not during an update', async () => {
+    release('1.1.0')
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const jot = updater()
+    const checked = async () => (await jot.status()).checked_at
+    jot.watch()
+    await vi.waitFor(async () => expect(await checked()).toBeTruthy(), 5000)
+    const first = await checked()
+    vi.advanceTimersByTime(CHECK_MS)
+    await vi.waitFor(async () => expect(await checked()).not.toBe(first), 5000)
+    const { done } = await jot.apply('v1.1.0')
+    const during = await checked()
+    vi.advanceTimersByTime(CHECK_MS)
+    await done
+    expect(await checked()).toBe(during)
+    jot.stop()
+    expect(vi.getTimerCount()).toBe(0)
   })
 })
 
@@ -201,6 +275,82 @@ describe('updating', () => {
     expect(existsSync(join(releases, '20260101-000000'))).toBe(false)
   })
 
+  it('never drops the release it has just made, whatever the names beside it', async () => {
+    release('1.1.0')
+    const releases = join(dir, 'releases')
+    for (const name of ['20990101-000000', '20990102-000000', '20990103-000000']) cpSync(join(repo, 'dist/pwa'), join(releases, name), { recursive: true })
+    const root = join(releases, 'current')
+    symlinkSync(join(releases, '20990103-000000'), root)
+    expect((await update(updater({ root }), 'v1.1.0')).ok).toBe(true)
+    expect(served(root)).toBe('app 1.1.0')
+  })
+
+  it('installs where nothing was built yet', async () => {
+    release('1.1.0')
+    rmSync(join(repo, 'dist/pwa'), { recursive: true })
+    expect((await update(updater(), 'v1.1.0')).ok).toBe(true)
+    expect(served()).toBe('app 1.1.0')
+  })
+
+  it('puts the checkout and the build back when the new one cannot take their place', async () => {
+    release('1.1.0')
+    const before = git(repo, 'rev-parse', 'HEAD')
+    trouble.files = (name, from) => name === 'rename' && from.endsWith('.update-v1.1.0/dist/pwa')
+    expect(await update(updater(), 'v1.1.0')).toMatchObject({ ok: false, error: 'disk trouble' })
+    expect(served()).toBe('app 1.0.0')
+    expect(git(repo, 'rev-parse', 'HEAD')).toBe(before)
+    rmSync(join(repo, 'dist/pwa'), { recursive: true })
+    expect((await update(updater(), 'v1.1.0')).ok).toBe(false)
+    expect(git(repo, 'rev-parse', 'HEAD')).toBe(before)
+  })
+
+  it('says when it cannot clear up or note how it went', async () => {
+    release('1.1.0')
+    mkdirSync(join(repo, '.git/jot-update.json'))
+    let clearings = 0
+    trouble.files = (name, path) => name === 'rm' && path.endsWith('.update-v1.1.0') && ++clearings > 1
+    const error = vi.fn()
+    const jot = updater({ log: { log () {}, error } })
+    expect((await update(jot, 'v1.1.0')).ok).toBe(true)
+    expect(error.mock.calls.flat()).toEqual(['jot: disk trouble', expect.stringMatching(/EISDIR/)])
+    expect(await jot.status()).toMatchObject({ step: null, last_result: null })
+  })
+
+  it('refuses a build of another version', async () => {
+    release('1.1.0')
+    file(join(dir, 'version'), '{"version":"1.0.9"}')
+    expect((await update(updater(), 'v1.1.0')).error).toContain('version 1.0.9, not v1.1.0')
+    file(join(dir, 'version'), '{}')
+    expect((await update(updater(), 'v1.1.0')).error).toContain('version unknown')
+    expect(served()).toBe('app 1.0.0')
+  })
+
+  it('leaves alone a checkout someone changed during the build', async () => {
+    release('1.1.0')
+    file(join(dir, 'dirty'), '')
+    expect((await update(updater(), 'v1.1.0')).error).toContain('local changes')
+    expect(served()).toBe('app 1.0.0')
+  })
+
+  it('gives up on a build that does not end', async () => {
+    release('1.1.0')
+    file(join(dir, 'slow'), '')
+    trouble.slow = 'build:pwa'
+    expect((await update(updater(), 'v1.1.0')).error).toBe('yarn build:pwa took too long')
+  })
+
+  it.each([
+    ['never says it is up', 'setInterval(() => {}, 1000)', 'did not start'],
+    ['stops without an error', "console.log('No room'); process.exit(1)", 'stopped: No room'],
+    ['cannot serve the app', "import http from 'node:http'\nconst s = http.createServer((q, r) => { r.statusCode = 500; r.end() })\ns.listen(0, '127.0.0.1', () => console.log(`jot: serving x on 127.0.0.1:${s.address().port}`))", 'answered 500']
+  ])('does not install a release whose server %s', async (_, serve, said) => {
+    release('1.1.0', { serve })
+    const real = globalThis.setTimeout
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation((fn, ms, ...args) => real(fn, ms === 20000 ? 1500 : ms, ...args))
+    expect((await update(updater(), 'v1.1.0')).error).toContain(said)
+    expect(served()).toBe('app 1.0.0')
+  })
+
   it('takes only the newest release, one update at a time', async () => {
     release('1.1.0')
     const jot = updater()
@@ -248,6 +398,10 @@ describe('in Docker', () => {
     expect(await next.status()).toMatchObject({ version: '1.1.0', step: null, last_result: { ok: true, target: 'v1.1.0' } })
     expect(await update(next, 'v1.3.0')).toMatchObject({ ok: true, restart_needed: true })
     expect(readdirSync(join(data, 'releases')).sort()).toEqual(['v1.1.0', 'v1.3.0'])
+    release('1.4.0')
+    const last = await newestCopy(image, data)
+    expect((await update(inDocker({ repo: last, root: join(last, 'dist/pwa') }), 'v1.4.0')).ok).toBe(true)
+    expect(readdirSync(join(data, 'releases')).sort()).toEqual(['v1.3.0', 'v1.4.0'])
   })
 
   it('keeps running what it ran when a release fails', async () => {
@@ -271,6 +425,48 @@ describe('in Docker', () => {
     expect(await newestCopy(image, undefined)).toBe(image)
     file(join(image, 'dist/pwa/version.json'), '{"version":"1.1.0"}')
     expect(await newestCopy(image, data)).toBe(image)
+  })
+
+  it('runs the image when the volume holds nothing it can read, and the volume when the image names no version', async () => {
+    mkdirSync(join(data, 'releases/v1.1.0'), { recursive: true })
+    symlinkSync('releases/v1.1.0', join(data, 'current'))
+    expect(await newestCopy(image, data)).toBe(image)
+    const version = join(data, 'releases/v1.1.0/dist/pwa/version.json')
+    file(version, '{}')
+    expect(await newestCopy(image, data)).toBe(image)
+    file(version, '{"version":"1.1.0"}')
+    rmSync(join(image, 'dist/pwa/version.json'))
+    expect(await newestCopy(image, data)).toBe(join(data, 'releases/v1.1.0'))
+  })
+
+  it('stops before starting a server when the container is stopped at once', async () => {
+    const signals = new EventEmitter()
+    const done = run({ image, env, signals, stdio: 'ignore' })
+    signals.emit('SIGTERM', 'SIGTERM')
+    expect(await done).toBe(0)
+  })
+
+  it('fails when its server is killed', async () => {
+    file(join(image, 'deploy/serve.mjs'), "process.kill(process.pid, 'SIGKILL')\nsetInterval(() => {}, 1000)\n")
+    expect(await run({ image, env, stdio: 'ignore' })).toBe(1)
+  })
+
+  it('runs when it is what Node was started with, and exits as its server did', async () => {
+    file(join(data, 'releases/v99.0.0/dist/pwa/version.json'), '{"version":"99.0.0"}')
+    file(join(data, 'releases/v99.0.0/deploy/serve.mjs'), 'process.exit(4)\n')
+    symlinkSync('releases/v99.0.0', join(data, 'current'))
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => {})
+    vi.stubEnv('JOT_DATA', data)
+    const saved = process.argv
+    process.argv = [process.execPath, join(HERE, 'deploy/docker.mjs')]
+    try {
+      vi.resetModules()
+      await import('../../deploy/docker.mjs')
+      expect(exit).toHaveBeenCalledWith(4)
+    } finally {
+      process.argv = saved
+      vi.unstubAllEnvs()
+    }
   })
 
   it('starts the new copy after an update, and passes on any other exit', async () => {
@@ -361,5 +557,74 @@ describe('/jot/update/', () => {
     const srv = createServer({ ...config({ JOT_ROOT: join(repo, 'dist/pwa') }), updater: fake })
     jot = { srv, url: await listen(srv) }
     expect((await call('status')).status).toBe(404)
+  })
+
+  /** Sends `head` as it is, so without what fetch adds; resolves the status line. */
+  const raw = (head) => new Promise((resolve, reject) => {
+    const socket = connect(jot.srv.address().port, '127.0.0.1', () => socket.write(head))
+    socket.once('data', (data) => { resolve(String(data).split('\r\n')[0]); socket.destroy() })
+    socket.on('error', reject)
+  })
+
+  it('asks Rhizome as well for a visitor who names no host and has no session', async () => {
+    account = null
+    expect(await raw('GET /jot/update/status HTTP/1.0\r\n\r\n')).toContain('403')
+    expect(asked[0].headers.host).toBe(`127.0.0.1:${node.address().port}`)
+    expect(asked[0].headers).not.toHaveProperty('cookie')
+  })
+
+  it('asks the node it forwards to when no other is named', async () => {
+    jot.srv.close()
+    const srv = createServer({ ...config({ JOT_RHIZOME: `http://127.0.0.1:${node.address().port}`, JOT_ROOT: join(repo, 'dist/pwa') }), updater: fake })
+    jot = { srv, url: await listen(srv) }
+    expect((await call('status')).status).toBe(200)
+  })
+
+  it('checks when asked, and knows no other action', async () => {
+    expect((await call('check', { method: 'POST', headers: { 'x-rhizome-csrf': 'token' } })).status).toBe(200)
+    expect(fake.check).toHaveBeenCalledTimes(1)
+    expect((await call('remove')).status).toBe(404)
+  })
+
+  it('reads no more than a small body', async () => {
+    fake.apply.mockResolvedValue({ error: 'No.' })
+    await call('apply', { method: 'POST', headers: { 'x-rhizome-csrf': 'token' }, body: JSON.stringify({ target: 'v'.repeat(5000) }) }).catch(() => {})
+    expect(fake.apply).toHaveBeenCalledWith(undefined)
+  })
+
+  it('says so when it fails itself, or the node answers nonsense or not at all', async () => {
+    fake.status.mockRejectedValueOnce(new Error('No room'))
+    expect(await call('status')).toEqual({ status: 500, data: { error: 'No room' } })
+    node.removeAllListeners('request')
+    node.once('request', (req, res) => res.end('<html>'))
+    expect((await call('status')).status).toBe(502)
+    const real = http.ClientRequest.prototype.setTimeout
+    vi.spyOn(http.ClientRequest.prototype, 'setTimeout').mockImplementation(function (ms, fn) { return real.call(this, 50, fn) })
+    node.on('request', () => {})
+    expect((await call('status')).status).toBe(502)
+  })
+})
+
+describe('the running server', () => {
+  it('looks for releases by itself, and is started again when its parent says it will be', async () => {
+    const root = join(repo, 'dist/pwa')
+    const { server, stop } = start({
+      env: { JOT_PORT: '0', JOT_ROOT: root, JOT_NODE: 'http://127.0.0.1:9', JOT_DATA: join(dir, 'missing'), JOT_LAUNCHER: String(process.ppid) },
+      signals: new EventEmitter(),
+      log,
+      watch: true
+    })
+    if (!server.listening) await once(server, 'listening')
+    stop()
+    await once(server, 'close')
+  })
+
+  it('exits for its replacement after a moment', () => {
+    vi.useFakeTimers()
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => {})
+    exitForNew()
+    expect(exit).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(5000)
+    expect(exit).toHaveBeenCalledWith(75)
   })
 })

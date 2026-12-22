@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h } from 'vue'
 import { mount } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
@@ -128,5 +128,18 @@ describe('ThreadTree', () => {
       below: ({ entry, depth }) => h('span', { 'data-test': 'below' }, `${entry.id}@${depth}`)
     })
     expect(wrapper.findAll('[data-test="below"]').map((n) => n.text())).toEqual(['1@0', '2@1', '3@2', '99@1'])
+  })
+
+  it('shows a new card at once unless told how it enters', async () => {
+    const el = document.createElement('div')
+    const done = vi.fn()
+    const enter = vi.fn()
+    const wrapper = mountTree()
+    wrapper.vm.onEnter(el, done)
+    expect(done).toHaveBeenCalledTimes(1)
+    await wrapper.setProps({ enter })
+    wrapper.vm.onEnter(el, done)
+    expect(enter).toHaveBeenCalledWith(el, done)
+    expect(done).toHaveBeenCalledTimes(1)
   })
 })

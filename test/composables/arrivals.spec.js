@@ -72,6 +72,19 @@ describe('useArrivals', () => {
     expect(HTMLElement.prototype.animate).toHaveBeenCalledTimes(1)
   })
 
+  it('with throughLoads, counts nothing as arrived by the load it was set up during', async () => {
+    HTMLElement.prototype.animate = vi.fn(() => ({}))
+    const list = reactive(state([1], { busy: true }))
+    const { enter } = useArrivals(() => ({ ...list, ids: [...list.ids] }), 'data-id', { throughLoads: true })
+    Object.assign(list, { ids: [1, 2], busy: false })
+    await nextTick()
+    const d = document.createElement('div')
+    d.setAttribute('data-id', '2')
+    const shown = vi.fn()
+    enter(d, shown)
+    expect(shown).toHaveBeenCalled()
+  })
+
   it('with throughLoads, still shows another list at once', async () => {
     HTMLElement.prototype.animate = vi.fn(() => ({}))
     const list = reactive(state([1, 2]))

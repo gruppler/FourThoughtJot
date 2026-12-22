@@ -333,6 +333,22 @@ describe('stake proposals', () => {
     expect(rhizome.state.proposals[0].speaker_edits).toEqual({ thought: 'One, edited.', tier: 'global' })
   })
 
+  it('takes the edits the node says it kept, if it says', async () => {
+    rhizome.state.features = ['stake_confirmation']
+    for (const id of ['p1', 'p2']) rhizome.state.proposals.push({ id, owner: 'spk-alice', status: 'pending', author: 'agent', thought: 'One.', type: 'statement', reply_to: null, references: [] })
+    const chat = await signedIn()
+    await vi.waitFor(() => expect(chat.proposals).toHaveLength(2))
+    const { keepEdits } = await import('src/utils/proposal-edits.js')
+    keepEdits('p1', { tier: 'global' }, false)
+    keepEdits('p2', { tier: 'global' }, false)
+    vi.spyOn(useRhizome(), 'noteProposalEdits').mockResolvedValueOnce({ proposal: { id: 'p1' } }).mockResolvedValueOnce({})
+    const noted = []
+    const stop = chat.$subscribe(() => noted.push(chat.proposals.map((p) => p.speaker_edits)), { flush: 'sync' })
+    await chat.send('Hello')
+    stop()
+    expect(noted).toContainEqual([{}, undefined])
+  })
+
   it('still answers when the node cannot keep edits', async () => {
     rhizome.state.features = ['stake_confirmation']
     rhizome.state.proposals.push({ id: 'p1', owner: 'spk-alice', status: 'pending', author: 'agent', thought: 'One.', type: 'statement', reply_to: null, references: [] })

@@ -36,8 +36,9 @@ const ACTIVITY = ['pointerdown', 'pointermove', 'keydown', 'input', 'wheel', 'sc
 export const state = reactive({ ready: false, applying: false, registered: false })
 
 let registration = null
-let busy = () => false
-let idleCheck = () => false
+const never = () => false
+let busy = never
+let idleCheck = never
 // The setting, or null until it is known.
 let auto = null
 let touchedAt = 0
@@ -52,12 +53,12 @@ const hidden = () => typeof document !== 'undefined' && document.visibilityState
 export const isBusy = () => holds.size > 0 || Boolean(busy())
 
 export function setBusy (fn) {
-  busy = typeof fn === 'function' ? fn : () => false
+  busy = typeof fn === 'function' ? fn : never
 }
 
 /** `fn` says whether the page shown may reload while in view: false unless set. */
 export function setIdleCheck (fn) {
-  idleCheck = typeof fn === 'function' ? fn : () => false
+  idleCheck = typeof fn === 'function' ? fn : never
 }
 
 /** Whether to take new versions without being asked. */
@@ -183,8 +184,8 @@ export function resetAppUpdate () {
   idleTimer = null
   for (const type of ACTIVITY) window.removeEventListener(type, onActivity, { capture: true })
   registration = null
-  busy = () => false
-  idleCheck = () => false
+  busy = never
+  idleCheck = never
   auto = null
   holds.clear()
   state.ready = false

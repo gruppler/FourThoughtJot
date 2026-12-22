@@ -184,6 +184,12 @@ describe('ThreadPage', () => {
     expect(find(wrapper, 'cited-by').exists()).toBe(false)
   })
 
+  it('lists a thought that refers to this one from a node that names no stakes', async () => {
+    vi.spyOn(useRhizome(), 'list').mockResolvedValue({ entries: [{ ...rhizome.state.entries[0], id: 40, stake_id: undefined, thought: 'No stake id here.', references: [2] }] })
+    const { wrapper } = await mountThread('/t/2')
+    await vi.waitFor(() => expect(find(wrapper, 'cited-by').text()).toContain('No stake id here.'))
+  })
+
   it('shows no list when nothing refers to the thought', async () => {
     const { wrapper } = await mountThread('/t/2')
     await flushPromises()

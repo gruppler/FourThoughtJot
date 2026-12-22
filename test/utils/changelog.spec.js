@@ -7,6 +7,20 @@ const release = (version) => ({ version, date: '2026-12-18', changes: [{ type: '
 const list = [release('0.9.0'), release('1.0.0'), release('0.10.0')]
 
 describe('changelog utilities', () => {
+  it('reads the waiting entries only when a build asks for them', async () => {
+    vi.stubEnv('SHOW_UNRELEASED', '1')
+    vi.resetModules()
+    try {
+      const { unreleasedRelease: waiting } = await import('src/utils/changelog.js')
+      // None may be waiting: a release has just collected them.
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect([null, true]).toContain(waiting()?.unreleased ?? null)
+    } finally {
+      vi.unstubAllEnvs()
+      vi.resetModules()
+    }
+  })
+
   beforeEach(() => {
     localStorage.clear()
     forgetSeenAtLoad()

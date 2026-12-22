@@ -241,13 +241,23 @@ describe('StakeProposal', () => {
     await vi.waitFor(() => expect(sent).toEqual([{ action: 'stake', edits: { tier: 'private' } }]))
   })
 
-  it('holds a proposal made after private reads to the private tier, and says why', async () => {
+  it('starts a proposal made after private reads as private, says why, and lets it be widened', async () => {
     const { wrapper } = await mountProposal({ tier: 'local', private_context: true })
-    expect(find(wrapper, 'proposal-private').text()).toBe('Stays private: Iris read your private thoughts for this')
+    expect(find(wrapper, 'proposal-private').text()).toBe('Starts private: Iris read your private thoughts for this')
     expect(heading(wrapper)).toBe('Iris proposes · Prediction · Research · Private')
     await find(wrapper, 'proposal-edit').trigger('click')
-    expect(find(wrapper, 'proposal-domain-tier').find('[data-tier="local"]').attributes('disabled')).toBeDefined()
-    expect(find(wrapper, 'tier-limit').text()).toContain('private thoughts')
+    expect(find(wrapper, 'proposal-domain-tier').find('[data-tier="local"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it("gives way to Iris's revision of a field edited here, when the node notes no edits", async () => {
+    const { wrapper, chat } = await mountProposal({ tier: 'local' })
+    await find(wrapper, 'proposal-edit').trigger('click')
+    wrapper.findComponent({ name: 'DomainTierPicker' }).vm.$emit('update:tier', 'global')
+    await flushPromises()
+    expect(heading(wrapper)).toContain('Global')
+    await wrapper.setProps({ proposal: { ...chat.proposals[0], tier: 'private' } })
+    await flushPromises()
+    expect(heading(wrapper)).toContain('Private')
   })
 
   it('stakes as proposed when nothing was changed', async () => {

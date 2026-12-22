@@ -427,7 +427,7 @@ export function createHandler ({ root, rhizome = null, publicUrl = null, trusted
       try {
         return await handleUpdate(req, res, pathname.slice(UPDATE_PATH.length), updater, options)
       } catch (error) {
-        return res.headersSent ? res.destroy() : sendJson(res, 500, { error: error.message })
+        return sendJson(res, 500, { error: error.message })
       }
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -450,6 +450,9 @@ export function createServer (options) {
   return server
 }
 
+/** Exits to be started again on the new version, after a moment for the page to read how it went. */
+export const exitForNew = () => setTimeout(() => process.exit(RESTART_EXIT_CODE), 5000)
+
 /**
  * Listens with settings from `env` and stops on SIGTERM or SIGINT: the
  * server stops accepting connections, closes idle keep-alive ones, and lets
@@ -466,8 +469,7 @@ export function start ({ env = process.env, signals = process, log = console, wa
     data: env.JOT_DATA || null,
     env,
     log,
-    // A moment for the page to read how it went.
-    restart: supervised ? () => setTimeout(() => process.exit(RESTART_EXIT_CODE), 5000) : null
+    restart: supervised ? exitForNew : null
   })
   settings.updater = updater
   const { host, port, root, rhizome } = settings

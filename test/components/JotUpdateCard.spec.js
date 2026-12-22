@@ -5,6 +5,7 @@ import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, plugins, resetApp } from '../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
 import JotUpdateCard, { POLL_MS, SILENT_MS } from 'src/components/JotUpdateCard.vue'
+import { useRhizome } from 'src/services/rhizome/index.js'
 import * as appUpdate from 'src/services/app-update.js'
 
 installQuasarPlugin()
@@ -112,5 +113,65 @@ describe('JotUpdateCard', () => {
   it('picks up an update already under way', async () => {
     const wrapper = await mountCard({ ...READY, step: 'testing' })
     expect(find(wrapper, 'jot-update-step').text()).toBe('Trying the new version…')
+  })
+
+  it('says when the server has to be restarted by hand', async () => {
+    vi.spyOn(appUpdate, 'checkForUpdate').mockRejectedValue(new Error('no service worker'))
+    const wrapper = await mountCard(READY)
+    await start(wrapper)
+    rhizome.state.jotUpdate = { ...CURRENT, version: '1.1.0', last_result: { ok: true, target: 'v1.1.0', restart_needed: true, finished_at: 'now' } }
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    await vi.waitFor(() => expect(find(wrapper, 'jot-update-message').text()).toContain("Restart Jot's server"))
+  })
+
+  it('says when an update failed without a reason, or stopped without a result', async () => {
+    const wrapper = await mountCard(READY)
+    await start(wrapper)
+    rhizome.state.jotUpdate = { ...READY, last_result: { ok: false, finished_at: 'now' } }
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    await vi.waitFor(() => expect(find(wrapper, 'jot-update-message').text()).toContain('no reason given'))
+    vi.useRealTimers()
+    rhizome.state.jotUpdateApplied = []
+    await start(wrapper)
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    await vi.waitFor(() => expect(find(wrapper, 'jot-update-message').text()).toContain('stopped before it finished'))
+  })
+
+  it('says when a check or an update cannot be asked for', async () => {
+    const wrapper = await mountCard(READY)
+    const check = vi.spyOn(useRhizome(), 'checkJotUpdate').mockRejectedValueOnce(new Error('The node is down')).mockRejectedValueOnce(null)
+    const message = () => find(wrapper, 'jot-update-message').text()
+    await find(wrapper, 'jot-update-check').trigger('click')
+    await vi.waitFor(() => expect(message()).toBe('The node is down'))
+    await find(wrapper, 'jot-update-check').trigger('click')
+    await vi.waitFor(() => expect(message()).toBe('Could not check for updates'))
+    expect(check).toHaveBeenCalledTimes(2)
+    vi.spyOn(useRhizome(), 'applyJotUpdate').mockRejectedValue(null)
+    await wrapper.vm.apply()
+    expect(message()).toBe('Could not start the update')
+  })
+
+  it('stops following once the page is left', async () => {
+    const wrapper = await mountCard(READY)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    let answer
+    const status = vi.spyOn(useRhizome(), 'jotUpdateStatus').mockImplementation(() => new Promise((resolve) => { answer = resolve }))
+    await wrapper.vm.apply()
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    wrapper.unmount()
+    answer(READY)
+    await vi.advanceTimersByTimeAsync(POLL_MS * 3)
+    expect(status).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not start following when left before the update was accepted', async () => {
+    const wrapper = await mountCard(READY)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const status = vi.spyOn(useRhizome(), 'jotUpdateStatus')
+    const applying = wrapper.vm.apply()
+    wrapper.unmount()
+    await applying
+    await vi.advanceTimersByTimeAsync(POLL_MS * 3)
+    expect(status).not.toHaveBeenCalled()
   })
 })
