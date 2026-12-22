@@ -50,13 +50,18 @@ test('Back from a referenced thought returns to the same place in the thread', a
   await expect(page.locator('[data-node-id]')).toHaveCount(9)
   const citing = page.locator(`[data-node-id="${replies[5].id}"]`)
   await expect(citing.locator('[data-test="references"]')).toBeVisible()
+  // With the wheel first, as a reader does: the rest of the thread may still be
+  // loading, and must not scroll back up to its first thought.
+  await page.mouse.move(210, 400)
+  await page.mouse.wheel(0, 40)
   await citing.scrollIntoViewIfNeeded()
-  await page.evaluate(() => window.scrollBy(0, 40))
   const topOfThread = () => page.evaluate(() => {
     const bar = document.querySelector('[data-test="thread-bar"]').getBoundingClientRect().bottom
     const el = [...document.querySelectorAll('[data-node-id]')].find((n) => n.getBoundingClientRect().top >= bar - 1)
     return { id: el.dataset.nodeId, offset: Math.round(el.getBoundingClientRect().top - bar) }
   })
+  // The wheel's own scroll has settled.
+  await page.waitForTimeout(400)
   const before = await topOfThread()
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(200)
 

@@ -276,20 +276,30 @@ export default defineComponent({
     const queuedUnder = (entry) => queuedReplies.value.filter((item) => same(item.parentId, entry.id));
     const sendingUnder = (entry) => sending.value !== null && same(sending.value.parentId, entry.id);
 
+    // Whether the reader has moved about since the thread began loading: its
+    // thoughts show before the rest of it is read. A scroll event would not
+    // tell a reader's scroll from the router's.
+    let moved = false;
+    const MOVES = ["wheel", "touchmove", "keydown", "pointerdown"];
+    const onMove = () => { moved = true; };
+    onMounted(() => MOVES.forEach((type) => window.addEventListener(type, onMove, { passive: true })));
+    onBeforeUnmount(() => MOVES.forEach((type) => window.removeEventListener(type, onMove)));
+
     // `within`: moving to another thought of the thread shown, which needs no new `/thread`.
     async function load(location = route, { within = false } = {}) {
       const id = location.params.id;
       closeAll();
       queuedReplies.value = [];
+      moved = false;
       await thread.open(id, location.query.peer || null, { within });
       if (route.params.id !== id) return;
       if (location.query.vote === "1" && thread.focusId !== null) {
         openVote(thread.focusId);
       }
-      // Opened (not come back to): the thought asked for shows, if it does not already.
+      // Opened (not come back to): the thought asked for shows, if it does not already and the reader stayed put.
       await nextTick();
       requestAnimationFrame(() => {
-        if (route.params.id !== id || cameBack(location)) return;
+        if (route.params.id !== id || cameBack(location) || moved) return;
         revealFocus();
       });
     }

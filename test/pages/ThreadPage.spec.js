@@ -327,7 +327,10 @@ describe('ThreadPage', () => {
     expect(wrapper.findComponent(VotePanel).exists()).toBe(false)
   })
 
-  it('scrolls the thought asked for into view when it opens below the fold', async () => {
+  it.each([
+    ['scrolls the thought asked for into view when it opens below the fold', null],
+    ['leaves a reader who has scrolled by then where they are', 'wheel']
+  ])('%s', async (_what, input) => {
     const scrollBy = vi.fn()
     vi.stubGlobal('scrollBy', scrollBy)
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function () {
@@ -336,13 +339,30 @@ describe('ThreadPage', () => {
     })
     rhizome.signIn('alice')
     await useSessionStore().init()
+    const thread = useThreadStore()
+    const open = thread.open
+    let finish
+    vi.spyOn(thread, 'open').mockImplementation(async (...args) => {
+      await open(...args)
+      // The thoughts show before the rest of the thread is read.
+      await new Promise((resolve) => { finish = resolve })
+    })
     const router = memoryRouter([{ path: '/t/:id', component: ThreadPage }])
     await router.push('/t/2')
     // In the document, where the page looks for the thought.
     const wrapper = mount({ render: () => h(RouterView) }, { attachTo: document.body, global: { plugins: plugins(router) } })
     try {
-      await vi.waitFor(() => expect(scrollBy).toHaveBeenCalledWith({ top: expect.any(Number), behavior: 'smooth' }))
-      expect(scrollBy.mock.calls[0][0].top).toBeGreaterThan(0)
+      await vi.waitFor(() => expect(finish).toBeDefined())
+      if (input) window.dispatchEvent(new Event(input))
+      finish()
+      if (input) {
+        await flushPromises()
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        expect(scrollBy).not.toHaveBeenCalled()
+      } else {
+        await vi.waitFor(() => expect(scrollBy).toHaveBeenCalledWith({ top: expect.any(Number), behavior: 'smooth' }))
+        expect(scrollBy.mock.calls[0][0].top).toBeGreaterThan(0)
+      }
     } finally {
       wrapper.unmount()
       vi.unstubAllGlobals()
