@@ -12,7 +12,6 @@ test('an administrator reaches Node from the nav, and Network from the side list
   await expect(byTest(page, 'admin-iris-name')).toHaveValue(manifest.iris_name || 'Iris')
   await expect(byTest(page, 'admin-nav').locator('[aria-current="page"]')).toContainText('Node')
   await expect(byTest(page, 'admin-error')).toHaveCount(0)
-  await page.screenshot({ path: '/tmp/claude-1000/s/931531158900/scratchpad/admin-node.png', fullPage: true })
 
   await byTest(page, 'admin-nav').locator('a[href="/admin/network"]').click()
   await expect(page).toHaveURL(/\/admin\/network$/)
@@ -20,7 +19,6 @@ test('an administrator reaches Node from the nav, and Network from the side list
   await expect(byTest(page, 'admin-requests').or(byTest(page, 'admin-requests-empty')).first()).toBeVisible()
   await expect(byTest(page, 'admin-peers')).toBeVisible()
   await expect(byTest(page, 'admin-error')).toHaveCount(0)
-  await page.screenshot({ path: '/tmp/claude-1000/s/931531158900/scratchpad/admin-network.png', fullPage: true })
 })
 
 test('a member has no Admin tab, and is sent from the page to the feed', async ({ page }) => {
@@ -81,4 +79,45 @@ test('on a phone, Admin is a list, and each page goes back to it', async ({ page
     await expect(page).toHaveURL(/\/admin$/)
     await expect(list).toBeVisible()
   }
+})
+
+test.describe('with model calls on the node', () => {
+  // A request the service worker makes would not reach `page.route`.
+  test.use({ serviceWorkers: 'block' })
+
+  // The side list appears at 600px, so the page is narrowest just past it.
+  test('recent calls fit their card at any width, with the headers staying in view', async ({ page }) => {
+    await login(page, 'admin')
+    const at = (hours) => new Date(Date.now() - hours * 3600_000).toISOString().replace('Z', '')
+    await page.route('**/api/cost*', (route) => route.fulfill({
+      json: {
+        total: 12.5,
+        total_calls: 50,
+        today: 1,
+        budget: 10,
+        by_module: [{ module: 'fourthought', calls: 50, cost: 12.5 }],
+        by_model: [],
+        daily_totals: [],
+        recent: Array.from({ length: 50 }, (_, i) => ({
+          timestamp: at(i * 9),
+          module: i % 2 ? 'fourthought' : 'cognicist',
+          model: ['qwen4-q3:latest', 'claude-haiku-4-5-20251001'][i % 2],
+          input_tokens: 15932 - i,
+          output_tokens: 1389,
+          cost: i % 2 ? 12.34 : 0.004
+        }))
+      }
+    }))
+    await page.goto(`${node().appUrl}/admin/usage`)
+    const scroller = byTest(page, 'admin-usage-calls').locator('.q-table__middle')
+    for (const width of [360, 390, 600, 768, 1280]) {
+      await page.setViewportSize({ width, height: 800 })
+      await expect(scroller).toBeVisible()
+      const size = await scroller.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }))
+      expect(size.scroll, `at ${width}px`).toBeLessThanOrEqual(size.client)
+    }
+    await scroller.evaluate((el) => { el.scrollTop = 300 })
+    const top = (locator) => locator.evaluate((el) => el.getBoundingClientRect().top)
+    expect(Math.abs(await top(scroller.locator('th').first()) - await top(scroller))).toBeLessThan(2)
+  })
 })

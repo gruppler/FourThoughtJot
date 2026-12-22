@@ -63,11 +63,11 @@
 
       <q-card v-if="!empty" flat bordered>
         <q-card-section class="jot-stack">
-          <div class="text-subtitle1">{{ t("By module") }}</div>
+          <div class="text-subtitle1">{{ t("By feature") }}</div>
           <q-markup-table flat dense>
             <thead>
               <tr>
-                <th class="text-left">{{ t("Module") }}</th>
+                <th class="text-left">{{ t("Feature") }}</th>
                 <th class="text-right">{{ t("Calls") }}</th>
                 <th class="text-right">{{ t("Cost") }}</th>
               </tr>
@@ -109,28 +109,39 @@
         <q-card-section class="jot-stack">
           <div class="text-subtitle1">{{ t("Recent calls") }}</div>
           <div class="text-caption text-grey-7">{{ t("recentCallsHelp", { n: calls.length }) }}</div>
-          <q-markup-table flat dense class="admin-usage__calls">
-            <thead>
-              <tr>
-                <th class="text-left">{{ t("Time") }}</th>
-                <th class="text-left">{{ t("Module") }}</th>
-                <th class="text-left">{{ t("Model") }}</th>
-                <th class="text-right">{{ t("Tokens in") }}</th>
-                <th class="text-right">{{ t("Tokens out") }}</th>
-                <th class="text-right">{{ t("Cost") }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="(call, i) in calls" :key="i" data-test="admin-usage-call">
-                <td class="text-left">{{ call.when }}</td>
-                <td class="text-left">{{ call.module }}</td>
-                <td class="text-left">{{ call.model }}</td>
-                <td class="text-right">{{ count(call.input_tokens) }}</td>
-                <td class="text-right">{{ count(call.output_tokens) }}</td>
-                <td class="text-right">{{ money(call.cost) }}</td>
-              </tr>
-            </tbody>
-          </q-markup-table>
+          <div class="admin-usage__calls">
+            <q-table
+              v-model:pagination="callsOrder"
+              flat
+              dense
+              wrap-cells
+              hide-pagination
+              binary-state-sort
+              row-key="key"
+              :rows="calls"
+              :columns="callColumns"
+              :rows-per-page-options="[0]"
+            >
+              <template #body="props">
+                <q-tr :props="props" data-test="admin-usage-call">
+                  <q-td key="time" :props="props">
+                    <span v-if="props.row.date" class="admin-usage__whole">{{ props.row.date }}</span>
+                    {{ " " }}
+                    <span class="admin-usage__whole">{{ props.row.time }}</span>
+                    <q-tooltip v-if="props.row.fullTime">{{ props.row.fullTime }}</q-tooltip>
+                  </q-td>
+                  <q-td key="module" :props="props">{{ props.row.module }}</q-td>
+                  <q-td key="model" :props="props">
+                    {{ props.row.model }}
+                    <div class="admin-usage__under text-caption text-grey-7">{{ props.row.module }}</div>
+                  </q-td>
+                  <q-td key="in" :props="props">{{ count(props.row.input_tokens) }}</q-td>
+                  <q-td key="out" :props="props">{{ count(props.row.output_tokens) }}</q-td>
+                  <q-td key="cost" :props="props">{{ money(props.row.cost) }}</q-td>
+                </q-tr>
+              </template>
+            </q-table>
+          </div>
         </q-card-section>
       </q-card>
     </template>
@@ -156,8 +167,9 @@ function cutoffDate() {
 
 /**
  * What the node's model use has cost, for administrators: today against the
- * daily budget, the last 30 days, which modules and models spent it, and the
- * node's last 50 calls. It reads when
+ * daily budget, the last 30 days, which features and models spent it, and the
+ * node's last 50 calls. A feature is what Rhizome calls a module: the part of
+ * the node that made the call, such as the chat, not a thought's domain. It reads when
  * opened and when the window gains focus, and does not poll: the figures
  * only move while someone is using the node.
  */
@@ -205,16 +217,42 @@ export default defineComponent({
     const modules = computed(() => [...(usage.value?.by_module ?? [])].sort((a, b) => b.cost - a.cost));
     const byModel = computed(() => [...(usage.value?.by_model ?? [])].sort((a, b) => b.cost - a.cost));
 
-    // Rhizome's last 50 calls, newest first. It stamps them in the node's
-    // local time with no offset, which Date reads as this browser's local
-    // time; the two match for a node in the same zone.
-    const calls = computed(() => (usage.value?.recent ?? []).map((call) => {
-      const at = new Date(String(call.timestamp ?? "").replace(/(\.\d{3})\d+/, "$1"));
-      const when = Number.isNaN(at.getTime())
-        ? String(call.timestamp ?? "")
-        : new Intl.DateTimeFormat(locale.value, { dateStyle: "medium", timeStyle: "short" }).format(at);
-      return { ...call, when };
-    }));
+    // Rhizome's last 50 calls. It stamps them in the node's local time with
+    // no offset, which Date reads as this browser's local time; the two match
+    // for a node in the same zone. The table shows no more of the date than it
+    // needs (none for today, no year for this one); the tooltip has it all.
+    const calls = computed(() => {
+      const now = new Date();
+      const format = (at, options) => new Intl.DateTimeFormat(locale.value, options).format(at);
+      return (usage.value?.recent ?? []).map((call, key) => {
+        const at = new Date(String(call.timestamp ?? "").replace(/(\.\d{3})\d+/, "$1"));
+        if (Number.isNaN(at.getTime())) return { ...call, key, date: "", time: String(call.timestamp ?? ""), fullTime: "" };
+        const today = at.toDateString() === now.toDateString();
+        const thisYear = at.getFullYear() === now.getFullYear();
+        return {
+          ...call,
+          key,
+          date: today ? "" : format(at, { month: "short", day: "numeric", ...(thisYear ? {} : { year: "numeric" }) }),
+          time: format(at, { hour: "numeric", minute: "2-digit" }),
+          fullTime: format(at, { dateStyle: "full", timeStyle: "medium" }),
+        };
+      });
+    });
+    // Newest first until a header is pressed. ISO times sort as they are.
+    // Time and the figures sort largest first on the first press.
+    const callsOrder = ref({ sortBy: "time", descending: true, page: 1, rowsPerPage: 0 });
+    const callColumns = computed(() => {
+      const figure = { align: "right", sortable: true, sortOrder: "da" };
+      const feature = "admin-usage__feature";
+      return [
+        { name: "time", label: t("Time"), field: "timestamp", align: "left", sortable: true, sortOrder: "da", classes: "admin-usage__time" },
+        { name: "module", label: t("Feature"), field: "module", align: "left", sortable: true, classes: feature, headerClasses: feature },
+        { name: "model", label: t("Model"), field: "model", align: "left", sortable: true, classes: "admin-usage__model" },
+        { name: "in", label: t("Tokens in"), field: "input_tokens", ...figure },
+        { name: "out", label: t("Tokens out"), field: "output_tokens", ...figure },
+        { name: "cost", label: t("Cost"), field: "cost", ...figure, classes: "admin-usage__whole" },
+      ];
+    });
 
     // A read that started before a newer one must not put back older figures.
     let seq = 0;
@@ -246,15 +284,66 @@ export default defineComponent({
     });
     onBeforeUnmount(() => window.removeEventListener("focus", load));
 
-    return { t, usage, failed, loaded, budget, days, modules, byModel, calls, empty, money, count, NEARLY };
+    return { t, usage, failed, loaded, budget, days, modules, byModel, calls, callsOrder, callColumns, empty, money, count, NEARLY };
   },
 });
 </script>
 
 <style scoped>
 .admin-usage__calls {
+  container-type: inline-size;
+}
+.admin-usage__calls :deep(.q-table__middle) {
   max-height: 480px;
-  overflow: auto;
+}
+.admin-usage__calls :deep(thead th) {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--jot-surface);
+  vertical-align: bottom;
+}
+.admin-usage__calls :deep(th),
+.admin-usage__calls :deep(td) {
+  padding-left: 6px;
+  padding-right: 6px;
+}
+/* In line with the card's title, not indented as Quasar has it. */
+.admin-usage__calls :deep(.q-table__middle .q-table tr > :first-child) {
+  padding-left: 0;
+}
+.admin-usage__calls :deep(.q-table__middle .q-table tr > :last-child) {
+  padding-right: 4px;
+}
+/* A long model name breaks anywhere rather than widen the table. */
+.admin-usage__calls :deep(.admin-usage__model) {
+  overflow-wrap: anywhere;
+}
+.admin-usage__calls :deep(.admin-usage__time) {
+  white-space: nowrap;
+}
+/* Dates, times and costs stay whole, except in the narrowest table. */
+@container (min-width: 300px) {
+  .admin-usage__calls :deep(.admin-usage__whole) {
+    white-space: nowrap;
+  }
+}
+/* Where the table is narrow, the feature goes under the model, the time under
+   its date, and only the sorted column keeps room for its arrow. */
+.admin-usage__under {
+  display: none;
+}
+@container (max-width: 480px) {
+  .admin-usage__under {
+    display: block;
+  }
+  .admin-usage__calls :deep(.admin-usage__feature),
+  .admin-usage__calls :deep(th:not(.sorted) .q-table__sort-icon) {
+    display: none;
+  }
+  .admin-usage__calls :deep(.admin-usage__time) {
+    white-space: normal;
+  }
 }
 .admin-usage__days {
   display: flex;

@@ -120,26 +120,62 @@ describe('AdminUsagePage', () => {
     expect(rows).toEqual([['claude-sonnet', '50', '$12.35'], ['qwen3:8b', '70', '$0.00']])
   })
 
-  it("lists the node's last calls, newest first as the node sends them, in local time", async () => {
-    rhizome.state.cost.recent = [
-      { timestamp: '2026-12-17T16:51:29.989611', module: 'cognicist', model: 'qwen3:8b', input_tokens: 5196, output_tokens: 654, cost: 0, model_run_id: null },
-      { timestamp: '2026-12-17T09:05:00', module: 'distill', model: 'claude-sonnet', input_tokens: 1200, output_tokens: 80, cost: 0.0123, model_run_id: 'run-1' }
-    ]
-    const { wrapper } = await mountAdmin()
-    expect(wrapper.find('[data-test="admin-usage-calls"]').text()).toContain("The node's last 2 model calls, newest first.")
-    const rows = wrapper.findAll('[data-test="admin-usage-call"]').map((r) => r.findAll('td').map((c) => c.text()))
-    const when = (iso) => new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso))
-    expect(rows).toEqual([
-      [when('2026-12-17T16:51:29.989'), 'cognicist', 'qwen3:8b', '5,196', '654', '$0.00'],
-      [when('2026-12-17T09:05:00'), 'distill', 'claude-sonnet', '1,200', '80', '$0.01']
-    ])
-    expect(rows[0][0]).toMatch(/Dec 17, 2026, 4:51\sPM/)
-  })
+  describe('recent calls', () => {
+    const NOW = new Date('2026-12-22T14:00:00')
+    beforeEach(() => vi.useFakeTimers({ now: NOW, toFake: ['Date'] }))
+    afterEach(() => vi.useRealTimers())
 
-  it('shows a time it cannot read as the node wrote it', async () => {
-    rhizome.state.cost.recent = [{ timestamp: 'yesterday', module: 'chat', model: 'm', input_tokens: 1, output_tokens: 1, cost: 0 }]
-    const { wrapper } = await mountAdmin()
-    expect(wrapper.find('[data-test="admin-usage-call"] td').text()).toBe('yesterday')
+    const call = (timestamp, extra = {}) => ({ timestamp, module: 'chat', model: 'm', input_tokens: 1, output_tokens: 1, cost: 0, model_run_id: null, ...extra })
+    const cells = (wrapper) => wrapper.findAll('[data-test="admin-usage-call"]').map((r) => r.findAll('td').map((c) => c.text().replace(/\s+/g, ' ')))
+    const column = (wrapper, i) => cells(wrapper).map((row) => row[i])
+    const header = (wrapper, label) => wrapper.findAll('[data-test="admin-usage-calls"] th').find((th) => th.text().includes(label))
+
+    it("lists the node's last calls, newest first", async () => {
+      rhizome.state.cost.recent = [
+        call('2026-12-22T12:24:29.989611', { module: 'cognicist', model: 'qwen3:8b', input_tokens: 5196, output_tokens: 654 }),
+        call('2026-12-17T09:05:00', { module: 'distill', model: 'claude-sonnet', input_tokens: 1200, output_tokens: 80, cost: 0.0123 })
+      ]
+      const { wrapper } = await mountAdmin()
+      expect(find(wrapper, 'admin-usage-calls').text()).toContain("The node's last 2 model calls.")
+      // The feature is in its own column and, for a narrow table, under the model.
+      expect(cells(wrapper)).toEqual([
+        ['12:24 PM', 'cognicist', 'qwen3:8b cognicist', '5,196', '654', '$0.00'],
+        ['Dec 17 9:05 AM', 'distill', 'claude-sonnet distill', '1,200', '80', '$0.01']
+      ])
+      expect(header(wrapper, 'Time').attributes('aria-sort')).toBe('descending')
+    })
+
+    it('gives the year only for a call from another one, and the full time in a tooltip', async () => {
+      rhizome.state.cost.recent = [call('2025-12-31T23:59:07')]
+      const { wrapper } = await mountAdmin()
+      expect(column(wrapper, 0)).toEqual(['Dec 31, 2025 11:59 PM'])
+      find(wrapper, 'admin-usage-call').findComponent(QTooltip).vm.show()
+      await vi.waitFor(() => expect(document.body.querySelector('.q-tooltip')?.textContent).toMatch(/Wednesday, December 31, 2025.*11:59:07\sPM/))
+    })
+
+    it('sorts by a header, largest figures first, and keeps the order through a refresh', async () => {
+      rhizome.state.cost.recent = [
+        call('2026-12-22T12:00:00', { input_tokens: 900 }),
+        call('2026-12-22T11:00:00', { input_tokens: 10084 }),
+        call('2026-12-22T10:00:00', { input_tokens: 2059 })
+      ]
+      const { wrapper } = await mountAdmin()
+      await header(wrapper, 'Tokens in').trigger('click')
+      expect(column(wrapper, 3)).toEqual(['10,084', '2,059', '900'])
+      window.dispatchEvent(new Event('focus'))
+      await flushPromises()
+      expect(column(wrapper, 3)).toEqual(['10,084', '2,059', '900'])
+      await header(wrapper, 'Tokens in').trigger('click')
+      expect(column(wrapper, 3)).toEqual(['900', '2,059', '10,084'])
+      await header(wrapper, 'Time').trigger('click')
+      expect(column(wrapper, 0)).toEqual(['12:00 PM', '11:00 AM', '10:00 AM'])
+    })
+
+    it('shows a time it cannot read as the node wrote it', async () => {
+      rhizome.state.cost.recent = [call('yesterday')]
+      const { wrapper } = await mountAdmin()
+      expect(column(wrapper, 0)).toEqual(['yesterday'])
+    })
   })
 
   it('leaves out the calls when the node lists none', async () => {
@@ -218,7 +254,7 @@ describe('AdminUsagePage', () => {
     rhizome.state.cost.by_module = [{ module: 'chat', cost: 1 }]
     delete rhizome.state.cost.by_model
     const { wrapper } = await mountAdmin()
-    expect(wrapper.find('[data-test="admin-usage-call"]').findAll('td').map((c) => c.text())).toEqual(['', 'chat', 'm', '0', '0', '$0.00'])
+    expect(wrapper.find('[data-test="admin-usage-call"]').findAll('td').map((c) => c.text())).toEqual(['', 'chat', 'm chat', '0', '0', '$0.00'])
     expect(wrapper.find('[data-test="admin-usage-module"]').findAll('td').map((c) => c.text())).toEqual(['chat', '0', '$1.00'])
     expect(find(wrapper, 'admin-usage-total').text()).toContain('120 calls')
     expect(wrapper.find('[data-test="admin-usage-model"]').exists()).toBe(false)

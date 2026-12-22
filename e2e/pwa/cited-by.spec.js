@@ -11,7 +11,6 @@ test('a thread lists the thoughts that refer to its thought, and opens one', asy
   const section = byTest(page, 'cited-by')
   await expect(section).toContainText('Referred to by')
   await expect(section).toContainText(citing.thought)
-  await page.screenshot({ path: '/tmp/claude-1000/s/931531158900/scratchpad/cited-by.png' })
   await byTest(section, 'reference-open').click()
   await expect(page).toHaveURL(new RegExp(`/t/${citing.id}$`))
 })

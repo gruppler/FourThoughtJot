@@ -1,0 +1,9 @@
+{
+  "bump": "patch",
+  "changes": [
+    {
+      "type": "changed",
+      "description": "On the admin Usage page, recent calls sort by any column, keep their headers in view and fit without scrolling sideways."
+    }
+  ]
+}
