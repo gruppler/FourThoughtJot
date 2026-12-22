@@ -11,6 +11,7 @@ import { useComposerStore } from 'src/stores/composer.js'
 import VotePanel from 'src/components/VotePanel.vue'
 import ThoughtSliders from 'src/components/ThoughtSliders.vue'
 import { useSettingsStore } from 'src/stores/settings.js'
+import { isBusy } from 'src/services/app-update.js'
 
 installQuasarPlugin()
 
@@ -201,5 +202,20 @@ describe('VotePanel', () => {
     expect(find(wrapper, 'cannot-stake').text()).toBe('Staking is not enabled for this account')
     expect(disabled(find(wrapper, 'cast'))).toBe(true)
     expect(find(wrapper, 'queued').exists()).toBe(false)
+  })
+
+  it('holds a new version while scores are set but not cast', async () => {
+    const { wrapper } = await mountPanel()
+    expect(isBusy()).toBe(false)
+    wrapper.vm.set({ verity: 0.123 })
+    await flushPromises()
+    expect(isBusy()).toBe(true)
+    await wrapper.vm.cast()
+    await flushPromises()
+    expect(isBusy()).toBe(false)
+    wrapper.vm.set({ verity: 0.9 })
+    await flushPromises()
+    wrapper.unmount()
+    expect(isBusy()).toBe(false)
   })
 })

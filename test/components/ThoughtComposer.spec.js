@@ -173,7 +173,7 @@ describe('ThoughtComposer', () => {
     expect(toggle(wrapper, 'tier').props('options').map((o) => [o.value, Boolean(o.disable)])).toEqual([
       ['private', false], ['local', false], ['global', true]
     ])
-    expect(find(wrapper, 'tier-limit').text()).toBe("A reply can't be more visible than the thought it answers, so it stays Local or narrower.")
+    expect(find(wrapper, 'tier-limit').text()).toBe("A reply can't be more visible than its thought.")
   })
 
   it('shows the domain as General and keeps sending cognicism', async () => {
@@ -268,6 +268,8 @@ describe('ThoughtComposer', () => {
       await vi.waitFor(() => expect(dialog()).not.toBeNull())
       expect(dialog().textContent).toContain('Stake this thought?')
       expect([...document.body.querySelectorAll('[data-test="confirm-stake-thought"]')].map((e) => e.textContent.trim())).toEqual(['The dam held.'])
+      // The whole thought, unclamped.
+      expect(document.body.querySelector('[data-test="confirm-stake-thought"] .thought-strip__text--full')).not.toBeNull()
       click('confirm-stake-cancel')
       await vi.waitFor(() => expect(dialog()).toBeNull())
       expect(wrapper.emitted('staked')).toBeUndefined()
@@ -710,6 +712,8 @@ describe('ThoughtComposer Iris review', () => {
     await reviewed(wrapper)
     expect(stakes).toEqual([])
     expect(inBody('review').textContent).toContain('It asserts a claim.')
+    // The whole thought, unclamped.
+    expect(inBody('review').querySelector('.thought-strip__text--full')?.textContent.trim()).toBe('The river is rising.')
     inBody('review-commit').click()
     await vi.waitFor(() => expect(stakes).toHaveLength(1))
     expect(stakes[0]).toMatchObject({ thought: 'The river is rising.', verity: 0.7, valence: 0.2, iris_assessment_receipt: 'receipt-1' })

@@ -139,6 +139,30 @@ describe('ReferencePicker', () => {
     expect(list.mock.calls[0][0].limit).toBeGreaterThan(6)
   })
 
+  it('finds thoughts by meaning where the node offers it, in its order', async () => {
+    rhizome.state.features = ['semantic_search']
+    rhizome.state.entries.push({ ...rhizome.state.entries[0], id: 50, thought: 'The choir learned a new song.', reply_to: null })
+    const wrapper = await mountPicker()
+    const list = vi.spyOn(useRhizome(), 'list')
+    await find(wrapper, 'reference-picker-open').trigger('click')
+    // No thought holds the word: the fake node ranks by meaning as Rhizome does.
+    await find(wrapper, 'reference-input').setValue('melody')
+    await vi.waitFor(() => expect(wrapper.findAll('[data-test="reference-option"]').length).toBeGreaterThan(0))
+    expect(wrapper.findAll('[data-test="reference-option"]')[0].text()).toBe('The choir learned a new song.')
+    expect(rhizome.state.searches.at(-1)).toMatchObject({ q: 'melody' })
+    expect(list).not.toHaveBeenCalled()
+  })
+
+  it('falls back to words when the node cannot search by meaning', async () => {
+    rhizome.state.features = ['semantic_search']
+    rhizome.state.searchDown = true
+    const wrapper = await mountPicker()
+    await find(wrapper, 'reference-picker-open').trigger('click')
+    await find(wrapper, 'reference-input').setValue('river')
+    await vi.waitFor(() => expect(wrapper.findAll('[data-test="reference-option"]').map((o) => o.text())).toContain('The river is rising.'))
+    expect(rhizome.state.searches).toHaveLength(1)
+  })
+
   it('says when no thought has those words', async () => {
     const wrapper = await mountPicker()
     await find(wrapper, 'reference-picker-open').trigger('click')

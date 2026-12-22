@@ -22,6 +22,7 @@ import VotePanel from 'src/components/VotePanel.vue'
 import { useSettingsStore } from 'src/stores/settings.js'
 import { iconPath } from '../helpers/icon.js'
 import ICONS from 'src/icons.js'
+import * as places from 'src/utils/places.js'
 
 installQuasarPlugin()
 
@@ -43,7 +44,7 @@ function addRemoteThread () {
   )
 }
 
-async function mountThread (path, { settle = true } = {}) {
+async function mountThread (path, { settle = true, stubs = {} } = {}) {
   rhizome.signIn('alice')
   await useSessionStore().init()
   const router = memoryRouter([
@@ -52,7 +53,7 @@ async function mountThread (path, { settle = true } = {}) {
     { path: '/t/:id', component: ThreadPage }
   ])
   await router.push(path)
-  const wrapper = mount({ render: () => h(RouterView) }, { global: { plugins: plugins(router) } })
+  const wrapper = mount({ render: () => h(RouterView) }, { global: { plugins: plugins(router), stubs } })
   if (settle) await flushPromises()
   return { router, wrapper }
 }
@@ -90,6 +91,103 @@ describe('ThreadPage', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('grows in a reply that arrives while it is open, and nothing the first load shows', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const animate = vi.fn(() => ({}))
+    const real = HTMLElement.prototype.animate
+    HTMLElement.prototype.animate = animate
+    try {
+      // Vue Test Utils stubs transition groups unless told not to.
+      await mountThread('/t/2', { stubs: { 'transition-group': false } })
+      // The ids of the thoughts in each element that grew in.
+      const grown = () => animate.mock.instances.map((el) => [el, ...el.querySelectorAll('[data-node-id]')].map((node) => node.getAttribute?.('data-node-id')).filter(Boolean))
+      expect(grown()).toEqual([])
+      rhizome.state.entries.push({ ...rhizome.state.entries[1], id: 9, thought: 'It is still rising.', reply_to: 2 })
+      await vi.advanceTimersByTimeAsync(POLL_MS)
+      await flushPromises()
+      expect(grown()).toEqual([['9']])
+    } finally {
+      HTMLElement.prototype.animate = real
+      vi.useRealTimers()
+    }
+  })
+
+  it('grows in a reply made elsewhere, such as in chat, on coming back to the thread', async () => {
+    const animate = vi.fn(() => ({}))
+    const real = HTMLElement.prototype.animate
+    HTMLElement.prototype.animate = animate
+    try {
+      const { router } = await mountThread('/t/2', { stubs: { 'transition-group': false } })
+      await router.push('/chat')
+      await flushPromises()
+      rhizome.state.entries.push({ ...rhizome.state.entries[1], id: 9, thought: 'Staked from chat.', reply_to: 2 })
+      await router.push('/t/2')
+      await flushPromises()
+      const grown = animate.mock.instances.map((el) => [el, ...el.querySelectorAll('[data-node-id]')].map((node) => node.getAttribute?.('data-node-id')).filter(Boolean))
+      expect(grown).toEqual([['9']])
+    } finally {
+      HTMLElement.prototype.animate = real
+    }
+  })
+
+  it('lists the thoughts that refer to the one in focus, leaving out votes, and opens one', async () => {
+    const base = rhizome.state.entries[0]
+    rhizome.state.entries.push(
+      { ...base, id: 20, thought: 'Citing the overnight rise.', reply_to: null, references: [2] },
+      { ...base, id: 21, thought: 'Citing the overnight rise.', reply_to: 20, assessment_of: 20, references: [2] },
+      { ...base, id: 22, thought: 'About something else.', reply_to: null, references: [1] }
+    )
+    const { router, wrapper } = await mountThread('/t/2')
+    await vi.waitFor(() => expect(find(wrapper, 'cited-by').exists()).toBe(true))
+    expect(find(wrapper, 'cited-by').text()).toContain('Referred to by')
+    const strips = find(wrapper, 'cited-by').findAll('[data-test="reference"]')
+    expect(strips.map((strip) => strip.text())).toEqual([expect.stringContaining('Citing the overnight rise.')])
+    await find(wrapper, 'cited-by').find('[data-test="reference-open"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/t/20')
+  })
+
+  it("lists this node's thoughts that refer to a peer's thought", async () => {
+    addRemoteThread()
+    rhizome.state.entries.push({ ...rhizome.state.entries[0], id: 30, thought: 'Here we cite the peer.', reply_to: null, references: [REMOTE] })
+    const { router, wrapper } = await mountThread(`/t/${encodeURIComponent(REMOTE)}?peer=${PEER}`)
+    await vi.waitFor(() => expect(find(wrapper, 'cited-by').exists()).toBe(true))
+    expect(find(wrapper, 'cited-by').text()).toContain('Here we cite the peer.')
+    await find(wrapper, 'cited-by').find('[data-test="reference-open"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/t/30')
+  })
+
+  it("lists a peer's thoughts that refer to this node's thought, and opens one in the peer's thread", async () => {
+    const cited = 'fourthought:stake:node.test:2'
+    const citing = { id: 'fourthought:stake:peer.test:55', stake_id: 'fourthought:stake:peer.test:55', type: 'statement', domain: 'cognicism', tier: 'local',
+      thought: 'A peer answers the overnight rise.', reply_to: null, references: [cited], speaker_id: 'spk-peer', username: 'Peer Speaker', timestamp: '2026-12-09T12:00:00', verity: 0.5, valence: 0 }
+    rhizome.state.peerEntries['peer-1'].push(citing)
+    const { router, wrapper } = await mountThread('/t/2')
+    await vi.waitFor(() => expect(find(wrapper, 'cited-by').text()).toContain('A peer answers the overnight rise.'))
+    // The peer's other thought does not cite it.
+    expect(find(wrapper, 'cited-by').text()).not.toContain('A peer observation.')
+    await find(wrapper, 'cited-by').find('[data-test="reference-open"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe(`/t/${encodeURIComponent(citing.stake_id)}`)
+    expect(router.currentRoute.value.query).toEqual({ peer: 'peer-1' })
+  })
+
+  it('lists nothing from a peer that ignores what was asked', async () => {
+    rhizome.state.oldPeers = ['peer-1']
+    const search = vi.spyOn(useRhizome(), 'peerSearch')
+    const { wrapper } = await mountThread('/t/2')
+    await vi.waitFor(() => expect(search).toHaveBeenCalled())
+    await flushPromises()
+    expect(find(wrapper, 'cited-by').exists()).toBe(false)
+  })
+
+  it('shows no list when nothing refers to the thought', async () => {
+    const { wrapper } = await mountThread('/t/2')
+    await flushPromises()
+    expect(find(wrapper, 'cited-by').exists()).toBe(false)
   })
 
   it('keeps Back and the actions in a bar that casts a shadow once the thread scrolls under it', async () => {
@@ -528,6 +626,8 @@ describe('ThreadPage', () => {
       rhizome.state.entries[1].references = [1, 3]
       const { wrapper } = await mountThread('/t/1')
       expect(findAll(wrapper, 'reference').map((r) => r.text())).toEqual(['Will it flood the town?'])
+      // Nor the reply among what refers to the thread's thought: it is shown already.
+      expect(find(wrapper, 'cited-by').exists()).toBe(false)
     })
 
     it('holds a reference\'s place with a skeleton until it is read', async () => {
@@ -741,5 +841,19 @@ describe('ThreadPage export', () => {
       URL.createObjectURL = saved.create
       URL.revokeObjectURL = saved.revoke
     }
+  })
+
+  it('keeps its place through a reload, and stops once left', async () => {
+    const store = vi.spyOn(places, 'storePlace')
+    const { wrapper } = await mountThread('/t/2')
+    store.mockClear()
+    window.dispatchEvent(new Event('pagehide'))
+    // Pages other tests left mounted save theirs too.
+    const saves = store.mock.calls.length
+    expect(store.mock.calls.at(-1)[0]).toBe('thread')
+    wrapper.unmount()
+    store.mockClear()
+    window.dispatchEvent(new Event('pagehide'))
+    expect(store).toHaveBeenCalledTimes(saves - 1)
   })
 })

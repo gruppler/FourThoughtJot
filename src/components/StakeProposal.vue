@@ -65,7 +65,6 @@
         :tier="current.tier"
         :type="current.type"
         :tier-limit="tierLimit"
-        :limit-note="privateOnly ? t('proposalPrivateContext', { name: irisName }) : ''"
         @update:domain="(domain) => set({ domain })"
         @update:tier="(tier) => set({ tier })"
       />
@@ -184,15 +183,24 @@ export default defineComponent({
       const from = el.offsetHeight;
       nextTick(() => resizeFrom(el, from));
     }, { flush: "pre" });
-    const edits = ref(kept?.edits ?? {});
+    // Those the node keeps (made in another browser) when this one kept none.
+    const edits = ref(kept?.edits ?? { ...(props.proposal.speaker_edits ?? {}) });
     watch([edits, editing], ([now, open]) => keepEdits(props.proposal.id, now, open));
+    // Iris revised it: an edit to a field she changed to something else gives way to hers.
+    watch(() => props.proposal, (now, was) => {
+      if (!was || now === was) return;
+      const left = Object.fromEntries(Object.entries(edits.value).filter(([field, value]) =>
+        now[field] === was[field] || now[field] === value || (now.speaker_edits ?? {})[field] === value));
+      if (Object.keys(left).length !== Object.keys(edits.value).length) edits.value = left;
+    });
 
     const current = computed(() => ({
       thought: props.proposal.thought ?? "",
       type: props.proposal.type,
       domain: props.proposal.domain,
-      // A reply starts at the tier of the thought it replies to; a tier chosen here wins.
-      tier: tierLimit.value ?? props.proposal.tier,
+      // Made after private reads it starts private; a reply starts at the tier of the
+      // thought it replies to. A tier chosen here wins.
+      tier: privateOnly.value ? "private" : tierLimit.value ?? props.proposal.tier,
       verity: number(props.proposal.verity, 0.5),
       valence: number(props.proposal.valence, 0),
       ...edits.value,
@@ -254,13 +262,11 @@ export default defineComponent({
       { immediate: true }
     );
     const entryOf = (id) => read.value[id];
-    // Proposed after Iris read private thoughts: the node stakes it private whatever tier is
-    // sent, so the picker says so rather than offer a tier that would not hold.
+    // Proposed after Iris read private thoughts: it starts private, and the node keeps it
+    // private unless the speaker chooses its tier, which is always sent for it.
     const privateOnly = computed(() => Boolean(props.proposal.private_context));
     // A reply is no more visible than its parent: the waiting proposal's tier, or the thought's.
-    const tierLimit = computed(() =>
-      privateOnly.value ? "private" : parentProposal.value?.tier ?? (parentId.value ? entryOf(parentId.value)?.tier : null) ?? null
-    );
+    const tierLimit = computed(() => parentProposal.value?.tier ?? (parentId.value ? entryOf(parentId.value)?.tier : null) ?? null);
     // Immediate, so a tier kept from an earlier visit is pulled back too.
     watch(
       tierLimit,
@@ -289,7 +295,9 @@ export default defineComponent({
     async function stake() {
       const shown = current.value;
       const changed = Object.fromEntries(
-        EDITABLE.filter((field) => (field in edits.value || field === "tier") && shown[field] !== props.proposal[field]).map((field) => [
+        EDITABLE.filter(
+          (field) => (field in edits.value || field === "tier") && (shown[field] !== props.proposal[field] || (field === "tier" && privateOnly.value))
+        ).map((field) => [
           field,
           field === "thought" ? shown.thought.trim() : shown[field],
         ])

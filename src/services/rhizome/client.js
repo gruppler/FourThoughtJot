@@ -53,6 +53,13 @@ export function createClient ({ transport, getCsrf, getEpoch = () => 0, refreshC
     return send(req, token)
   }
 
+  // Jot's own server answers these beside the node. Where another server
+  // serves the app, they get its page instead of an answer.
+  const jotUpdate = (data) => {
+    if (typeof data?.version !== 'string') throw new RhizomeError('notFound', { status: 404, data: null })
+    return data
+  }
+
   return {
     account: () => get('/api/account'),
     login: (login_name, password) => post('/api/account/login', { login_name, password }),
@@ -68,6 +75,8 @@ export function createClient ({ transport, getCsrf, getEpoch = () => 0, refreshC
     list: (query = {}) => get('/api/fourthought/list', { ...query, include_reply_counts: 1, include_origin: 1 }),
     // What this node offers beyond the base API (`{ features: [...] }`); 404 on older nodes.
     capabilities: () => get('/api/fourthought/capabilities'),
+    // Thoughts nearest in meaning to `q`, votes left out (feature `semantic_search`); 503 when the node's model is down.
+    search: (q, query = {}) => get('/api/fourthought/search', { ...query, q }),
     // `include_votes` attaches each node's vote summary as `votes` (feature `thread_votes`).
     thread: (id, peer_id, { include_votes } = {}) =>
       get('/api/fourthought/thread', { id, peer_id, include_origin: 1, ...(include_votes ? { include_votes: 1 } : {}) }),
@@ -139,6 +148,11 @@ export function createClient ({ transport, getCsrf, getEpoch = () => 0, refreshC
     // `speaker_name` is both the login name and the display name; 201 with the new account.
     createSpeaker: ({ speaker_name, password, access }) => post('/api/admin/speakers', { speaker_name, password, access }),
     // `status` 'active' or 'suspended'; `access` names only the grants that change.
+    // The copy of Jot served with this node: `{ version, latest, update_available, releases, blockers, can_apply, step, checked_at, check_error, last_result }`.
+    jotUpdateStatus: () => get('/jot/update/status').then(jotUpdate),
+    checkJotUpdate: () => post('/jot/update/check', {}).then(jotUpdate),
+    // 202 once it has started, 409 `{ error, status }` when it cannot.
+    applyJotUpdate: (target) => post('/jot/update/apply', { target }),
     updateSpeaker: (accountId, changes) => put(`/api/admin/speakers/${encodeURIComponent(accountId)}`, changes),
     // Ends the account's sessions; the node answers `{ ok }`, never the password.
     resetSpeakerPassword: (accountId, new_password) =>
@@ -186,6 +200,7 @@ export function createClient ({ transport, getCsrf, getEpoch = () => 0, refreshC
     // Stakes a proposal (with optional `edits`) or discards it.
     stakeProposal: (id, edits) => post(`/api/chat/proposals/${encodeURIComponent(id)}`, { action: 'stake', ...(edits ? { edits } : {}) }),
     discardProposal: (id) => post(`/api/chat/proposals/${encodeURIComponent(id)}`, { action: 'discard' }),
+    noteProposalEdits: (id, edits) => post(`/api/chat/proposals/${encodeURIComponent(id)}`, { action: 'edit', edits }),
     // Makes run `show`'s set-aside proposals wait again and sets aside those of runs `aside` (feature `proposal_set_aside`).
     showProposalRun: (show, aside) => post('/api/chat/proposal-runs', { show: show ?? null, aside }),
     // Prepares the thread of `id` for the conversation at `revision`; resolves

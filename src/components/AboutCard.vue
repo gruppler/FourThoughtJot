@@ -34,6 +34,15 @@
         :label="t(`Show what's new after an update`)"
         @update:model-value="settings.setWhatsNewAfterUpdate"
       />
+      <div v-if="update.registered">
+        <q-toggle
+          data-test="auto-update"
+          :model-value="settings.autoUpdate"
+          :label="t('Update automatically')"
+          @update:model-value="settings.setAutoUpdate"
+        />
+        <div class="text-caption text-grey-7">{{ t("Reloads into a new version while Jot is out of view or idle. Off, Jot only offers to reload.") }}</div>
+      </div>
     </q-card-section>
   </q-card>
 </template>
@@ -55,8 +64,8 @@ const OUTCOMES = {
 
 /**
  * Settings' About card: the running version, What's new (opened by the
- * layout), whether it opens after an update, and Check for updates where a
- * service worker is registered. A new version found here shows the layout's
+ * layout), whether it opens after an update, and, where a service worker is
+ * registered, Check for updates and whether updates are automatic. A new version found here shows the layout's
  * Reload offer.
  */
 export default defineComponent({

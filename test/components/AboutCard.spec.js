@@ -61,6 +61,18 @@ describe('AboutCard', () => {
     expect(find(wrapper, 'check-updates').exists()).toBe(true)
   })
 
+  it('turns automatic updates off, where a service worker is registered', async () => {
+    const { wrapper } = await mountCard()
+    expect(find(wrapper, 'auto-update').exists()).toBe(false)
+    watchForUpdates({ update: vi.fn().mockResolvedValue(), waiting: null })
+    await flushPromises()
+    const toggle = wrapper.findComponent('[data-test="auto-update"]')
+    expect(toggle.props('modelValue')).toBe(true)
+    toggle.vm.$emit('update:modelValue', false)
+    await flushPromises()
+    expect(useSettingsStore().autoUpdate).toBe(false)
+  })
+
   it('says when this is the latest version', async () => {
     const { wrapper } = await mountCard()
     watchForUpdates({ update: vi.fn().mockResolvedValue(), waiting: null })

@@ -310,6 +310,41 @@ describe('stake proposals', () => {
     await vi.waitFor(() => expect(chat.proposals).toEqual([{ ...proposed, status: 'pending' }]))
   })
 
+  it("tells the node the Speaker's edits to waiting proposals before Iris answers, so she revises what they see", async () => {
+    rhizome.state.features = ['stake_confirmation']
+    rhizome.state.proposals.push(
+      { id: 'p1', owner: 'spk-alice', status: 'pending', author: 'agent', thought: 'One.', type: 'statement', reply_to: null, references: [] },
+      { id: 'p2', owner: 'spk-alice', status: 'pending', author: 'agent', thought: 'Two.', type: 'statement', reply_to: null, references: [], speaker_edits: { thought: 'Two, edited.' } },
+      { id: 'p3', owner: 'spk-alice', status: 'pending', author: 'agent', thought: 'Three.', type: 'statement', reply_to: null, references: [] })
+    const chat = await signedIn()
+    await vi.waitFor(() => expect(chat.proposals).toHaveLength(3))
+    const { keepEdits } = await import('src/utils/proposal-edits.js')
+    keepEdits('p1', { thought: 'One, edited.', tier: 'global' }, true)
+    const order = []
+    server.events.on('request:start', ({ request }) => {
+      const path = new URL(request.url).pathname
+      if (request.method === 'POST' && (path.startsWith('/api/chat/proposals/') || path === '/api/chat/run')) order.push(path)
+    })
+    const edits = requestsTo('POST', '/api/chat/proposals/')
+    await chat.send('Make the first one shorter')
+    // p1's edits go; p2's, undone here, are cleared; p3 has none either way.
+    expect(edits).toEqual([{ action: 'edit', edits: { thought: 'One, edited.', tier: 'global' } }, { action: 'edit', edits: {} }])
+    expect(order.at(-1)).toBe('/api/chat/run')
+    expect(rhizome.state.proposals[0].speaker_edits).toEqual({ thought: 'One, edited.', tier: 'global' })
+  })
+
+  it('still answers when the node cannot keep edits', async () => {
+    rhizome.state.features = ['stake_confirmation']
+    rhizome.state.proposals.push({ id: 'p1', owner: 'spk-alice', status: 'pending', author: 'agent', thought: 'One.', type: 'statement', reply_to: null, references: [] })
+    rhizome.state.proposalEditsUnsupported = true
+    const chat = await signedIn()
+    await vi.waitFor(() => expect(chat.proposals).toHaveLength(1))
+    const { keepEdits, keptEdits } = await import('src/utils/proposal-edits.js')
+    keepEdits('p1', { thought: 'One, edited.' }, false)
+    expect(await chat.send('Hello')).toBe(true)
+    expect(keptEdits('p1').edits).toEqual({ thought: 'One, edited.' })
+  })
+
   it('follows Iris revising and withdrawing proposals as she answers', async () => {
     rhizome.state.chatAnswer = null
     rhizome.state.features = ['stake_confirmation']

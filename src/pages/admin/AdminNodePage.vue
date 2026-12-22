@@ -175,7 +175,7 @@
 
     <q-card v-if="update" flat bordered data-test="admin-software">
       <q-card-section class="jot-stack">
-        <div class="text-subtitle1">{{ t("Software") }}</div>
+        <div class="text-subtitle1">{{ t("Rhizome") }}</div>
         <div class="text-body2">
           {{ t("Version {version}", { version: update.version }) }} ·
           {{ update.update_available ? t("Version {latest} is ready", { latest: update.latest }) : t("Up to date") }}
@@ -208,6 +208,8 @@
         </div>
       </q-card-section>
     </q-card>
+
+    <jot-update-card />
 
     <q-dialog v-model="asking">
       <q-card class="admin-page__dialog">
@@ -248,6 +250,7 @@ import { useRhizome } from "src/services/rhizome/index.js";
 import { useAdminAction } from "src/composables/admin-action.js";
 import { useAdminStore } from "stores/admin";
 import AdminStatus from "components/AdminStatus.vue";
+import JotUpdateCard from "components/JotUpdateCard.vue";
 
 export const REFRESH_MS = 5000;
 /** How often a restarting node is asked for its version, and how long before the page gives up. */

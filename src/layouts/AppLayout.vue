@@ -98,7 +98,7 @@
 </template>
 
 <script>
-import { computed, defineComponent, onMounted, watch } from "vue";
+import { computed, defineComponent, onBeforeUnmount, onMounted, watch } from "vue";
 import appIcon from "src/assets/app-icon.svg";
 import { useI18n } from "vue-i18n";
 import { useIrisName } from "src/composables/iris-name.js";
@@ -108,12 +108,13 @@ import { useComposerStore } from "stores/composer";
 import { useSettingsStore } from "stores/settings";
 import { useChatStore } from "stores/chat";
 import { useRoute } from "vue-router";
-import { applyUpdate, setBusy, state as update } from "src/services/app-update.js";
+import { applyUpdate, setBusy, setIdleCheck, state as update } from "src/services/app-update.js";
 import { useLogout } from "src/composables/logout.js";
 import OutboxBadge from "components/OutboxBadge.vue";
 import NotificationsButton from "components/NotificationsButton.vue";
 import WhatsNewDialog from "components/WhatsNewDialog.vue";
 import { useRouteDialog } from "src/composables/route-dialog.js";
+import { isThreadPath } from "src/composables/thread-scroll.js";
 import { shouldShowAfterUpdate } from "src/utils/changelog.js";
 import ICONS from "src/icons.js";
 
@@ -160,6 +161,18 @@ export default defineComponent({
     const composer = useComposerStore();
     const chat = useChatStore();
     setBusy(() => composer.staking || composer.reviewing || chat.running || Boolean(route.hash));
+
+    // In view, it reloads by itself only where someone reads (the feed or a
+    // thread) and has typed nothing since coming to the page.
+    let typed = false;
+    const onInput = () => (typed = true);
+    window.addEventListener("input", onInput, true);
+    onBeforeUnmount(() => {
+      window.removeEventListener("input", onInput, true);
+      setIdleCheck(null);
+    });
+    watch(() => route.path, () => (typed = false));
+    setIdleCheck(() => !typed && (route.path === "/" || isThreadPath(route.path)));
 
     // What's new, opened from Settings or once after an update brings releases
     // this browser hasn't seen.

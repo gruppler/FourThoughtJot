@@ -17,6 +17,19 @@
 //                          front of this server, whose X-Forwarded-Proto,
 //                          -Host and -For values are accepted (the rightmost
 //                          of each).
+//   JOT_NODE     Rhizome's URL where a proxy in front sends it its own paths
+//                and JOT_RHIZOME is unset. Used only to ask who is an
+//                administrator, for updates.
+//   JOT_UPDATES  "off" stops looking for new releases every 6 hours; an
+//                administrator can still check (default: notify)
+//
+//   JOT_DATA     set by the Docker image: the volume that holds updates
+//                (docker.mjs)
+//   JOT_REPOSITORY  the Git repository Docker updates come from (default:
+//                Jot's own)
+//
+// An administrator of the node can update this copy of Jot from Admin → Node
+// (update.mjs), through /jot/update/*.
 //
 //   node deploy/serve.mjs
 //
@@ -34,6 +47,7 @@ import { isIP } from 'node:net'
 import path from 'node:path'
 import { pipeline } from 'node:stream'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { RESTART_EXIT_CODE, createUpdater } from './update.mjs'
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -106,7 +120,9 @@ export function config (env = process.env) {
     root: path.resolve(REPO, env.JOT_ROOT || 'dist/pwa'),
     rhizome: originSetting('JOT_RHIZOME', env.JOT_RHIZOME, 'http://127.0.0.1:4444'),
     publicUrl: publicAddress(env.JOT_PUBLIC_URL),
-    trustedProxies: proxyAddresses(env.JOT_TRUSTED_PROXY_IPS)
+    trustedProxies: proxyAddresses(env.JOT_TRUSTED_PROXY_IPS),
+    node: originSetting('JOT_NODE', env.JOT_NODE, 'http://127.0.0.1:4444'),
+    updates: env.JOT_UPDATES !== 'off'
   }
 }
 
@@ -270,6 +286,82 @@ function forward (req, res, options) {
   pipeline(req, outgoing, () => {})
 }
 
+const UPDATE_PATH = '/jot/update/'
+
+function sendJson (res, status, data) {
+  const body = JSON.stringify(data)
+  res.writeHead(status, {
+    ...SECURITY_HEADERS,
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(body),
+    'Cache-Control': 'no-store'
+  })
+  res.end(body)
+}
+
+/** Whose session `req` carries, as Rhizome tells it: `/api/account`, or null without one. */
+function accountOf (req, node, options) {
+  return new Promise((resolve, reject) => {
+    const { cookie, 'x-forwarded-proto': proto, 'x-forwarded-host': host, 'x-forwarded-for': client } = upstreamHeaders(req, options)
+    const headers = { accept: 'application/json', host: req.headers.host ?? node.host, 'x-forwarded-proto': proto, 'x-forwarded-for': client }
+    if (host) headers['x-forwarded-host'] = host
+    if (cookie) headers.cookie = cookie
+    const outgoing = upstreamRequest({ method: 'GET', url: '/api/account' }, node, headers)
+    outgoing.setTimeout(10000, () => outgoing.destroy(new Error('timeout')))
+    outgoing.on('error', reject)
+    outgoing.on('response', async (incoming) => {
+      try {
+        let text = ''
+        for await (const chunk of incoming) text += chunk
+        resolve(incoming.statusCode === 200 ? JSON.parse(text) : null)
+      } catch (error) {
+        reject(error)
+      }
+    })
+    outgoing.end()
+  })
+}
+
+/** A small JSON body, or null. */
+async function readBody (req) {
+  let text = ''
+  for await (const chunk of req) {
+    text += chunk
+    if (text.length > 4096) return null
+  }
+  try {
+    return JSON.parse(text)
+  } catch {
+    return null
+  }
+}
+
+/** `/jot/update/status`, `check` and `apply`, for the node's administrators only. */
+async function handleUpdate (req, res, action, updater, options) {
+  const method = { status: 'GET', check: 'POST', apply: 'POST' }[action]
+  if (!method) return sendJson(res, 404, { error: 'not found' })
+  if (req.method !== method) return sendJson(res, 405, { error: 'method not allowed' })
+  let account
+  try {
+    account = await accountOf(req, options.node ?? options.rhizome, options)
+  } catch {
+    return sendJson(res, 502, { error: 'Rhizome is not answering' })
+  }
+  if (account?.authority !== 'admin') return sendJson(res, 403, { error: 'administrator access required' })
+  // As Rhizome asks of its own writes: another site can send the cookie, not the token.
+  if (method === 'POST' && (!account.csrf_token || req.headers['x-rhizome-csrf'] !== account.csrf_token)) {
+    return sendJson(res, 403, { error: 'invalid CSRF token' })
+  }
+  if (action === 'check') await updater.check()
+  if (action === 'apply') {
+    const { target } = await readBody(req) ?? {}
+    const { started, error } = await updater.apply(target)
+    if (!started) return sendJson(res, 409, { error, status: await updater.status() })
+    return sendJson(res, 202, { status: 'updating', target })
+  }
+  return sendJson(res, 200, await updater.status())
+}
+
 /** A raw HTTP response on a socket whose request was an upgrade. */
 function refuseUpgrade (socket, status, message) {
   const body = message + '\n'
@@ -315,11 +407,13 @@ function forwardUpgrade (req, socket, head, options) {
 
 /**
  * A request listener serving `root`, with the app shell for unknown app
- * routes, and forwarding Rhizome's paths when `rhizome` is set.
+ * routes, and forwarding Rhizome's paths when `rhizome` is set. With an
+ * `updater` and a node to ask who is an administrator, it answers
+ * `/jot/update/*`.
  */
-export function createHandler ({ root, rhizome = null, publicUrl = null, trustedProxies = [] }) {
+export function createHandler ({ root, rhizome = null, publicUrl = null, trustedProxies = [], node = null, updater = null }) {
   const base = path.resolve(root)
-  const options = { rhizome, publicUrl, trustedProxies }
+  const options = { rhizome, publicUrl, trustedProxies, node }
   return async function handle (req, res) {
     const pathname = requestPath(req.url)
     if (pathname === null) return sendText(req, res, 400, 'Bad Request')
@@ -327,6 +421,14 @@ export function createHandler ({ root, rhizome = null, publicUrl = null, trusted
     // reports the missing proxy location rather than a 405.
     if (isRhizomePath(pathname)) {
       return rhizome ? forward(req, res, options) : sendText(req, res, 404, RHIZOME_MISSING)
+    }
+    if (pathname.startsWith(UPDATE_PATH)) {
+      if (!updater || !(node ?? rhizome)) return sendJson(res, 404, { error: 'not found' })
+      try {
+        return await handleUpdate(req, res, pathname.slice(UPDATE_PATH.length), updater, options)
+      } catch (error) {
+        return res.headersSent ? res.destroy() : sendJson(res, 500, { error: error.message })
+      }
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       return sendText(req, res, 405, 'Method Not Allowed', { Allow: 'GET, HEAD' })
@@ -351,21 +453,36 @@ export function createServer (options) {
 /**
  * Listens with settings from `env` and stops on SIGTERM or SIGINT: the
  * server stops accepting connections, closes idle keep-alive ones, and lets
- * requests in flight finish.
+ * requests in flight finish. `watch` looks for new releases in the background.
  */
-export function start ({ env = process.env, signals = process, log = console } = {}) {
+export function start ({ env = process.env, signals = process, log = console, watch = false } = {}) {
   const settings = config(env)
+  // Only the process systemd or docker.mjs itself started is started again by
+  // it; the variables are inherited, so they must name this one or its parent.
+  const supervised = env.SYSTEMD_EXEC_PID === String(process.pid) || env.JOT_LAUNCHER === String(process.ppid)
+  const updater = createUpdater({
+    repo: REPO,
+    root: settings.root,
+    data: env.JOT_DATA || null,
+    env,
+    log,
+    // A moment for the page to read how it went.
+    restart: supervised ? () => setTimeout(() => process.exit(RESTART_EXIT_CODE), 5000) : null
+  })
+  settings.updater = updater
   const { host, port, root, rhizome } = settings
   const server = createServer(settings)
   const stop = () => {
     signals.off('SIGTERM', stop)
     signals.off('SIGINT', stop)
+    updater.stop()
     log.log('jot: stopping')
     server.close()
     server.closeIdleConnections()
   }
   signals.on('SIGTERM', stop)
   signals.on('SIGINT', stop)
+  if (watch && settings.updates && (settings.node ?? rhizome)) updater.watch()
   server.listen(port, host, () => {
     const address = server.address()
     log.log(`jot: serving ${root} on ${address.address}:${address.port}` +
@@ -377,4 +494,4 @@ export function start ({ env = process.env, signals = process, log = console } =
 const invoked = Boolean(process.argv[1]) && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url
 
 /** The running server when this file is Node's entry point, otherwise null. */
-export const running = invoked ? start() : null
+export const running = invoked ? start({ watch: true }) : null

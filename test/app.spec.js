@@ -18,6 +18,7 @@ import { useComposerStore } from 'src/stores/composer.js'
 import { postFromAnotherTab } from './fakes/broadcast-channel.js'
 import createStore from 'src/stores/index.js'
 import App from 'src/App.vue'
+import { offerUpdate } from 'src/services/app-update.js'
 import { mdiPlus } from '@quasar/extras/mdi-v7'
 
 installQuasarPlugin()
@@ -49,6 +50,25 @@ describe('App', () => {
     await flushPromises()
     expect(wrapper.find('.q-spinner').exists()).toBe(false)
     expect(wrapper.find('.home').exists()).toBe(true)
+  })
+
+  it('takes a new version found at start only when the stored setting allows it', async () => {
+    vi.spyOn(performance, 'now').mockReturnValue(0)
+    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: new EventTarget() })
+    try {
+      await getKV().set(KEYS.settings, { autoUpdate: false })
+      const postMessage = vi.fn()
+      offerUpdate({ waiting: { postMessage } })
+      await mountApp()
+      const settings = useSettingsStore()
+      await vi.waitFor(() => expect(settings.autoUpdate).toBe(false))
+      await flushPromises()
+      expect(postMessage).not.toHaveBeenCalled()
+      await settings.setAutoUpdate(true)
+      await vi.waitFor(() => expect(postMessage).toHaveBeenCalled())
+    } finally {
+      delete navigator.serviceWorker
+    }
   })
 
   it('goes to login when the session expires on an auth route', async () => {

@@ -118,6 +118,7 @@ describe('AppLayout', () => {
     const postMessage = vi.fn()
     Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: new EventTarget() })
     useComposerStore().staking = true
+    update.setAutoUpdate(true)
     update.offerUpdate({ waiting: { postMessage } })
     // Hidden while staking: it waits.
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
@@ -129,6 +130,20 @@ describe('AppLayout', () => {
     await wrapper.find('[data-test="app-update-reload"]').trigger('click')
     expect(postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' })
     delete navigator.serviceWorker
+  })
+
+  it('lets an idle page reload in view only on the feed or a thread with nothing typed', async () => {
+    const update = await import('src/services/app-update.js')
+    const check = vi.spyOn(update, 'setIdleCheck')
+    const { router } = await mountLayout()
+    const may = check.mock.calls.at(-1)[0]
+    expect(may()).toBe(true)
+    window.dispatchEvent(new Event('input'))
+    expect(may()).toBe(false)
+    await router.push('/settings')
+    expect(may()).toBe(false)
+    await router.push('/')
+    expect(may()).toBe(true)
   })
 
   it('has no agent tab for an account without the agent', async () => {

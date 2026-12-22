@@ -163,15 +163,53 @@ describe('Dockerfile', () => {
   const dockerfile = uncomment(read('Dockerfile'))
   const ignored = uncomment(read('.dockerignore')).split('\n').map((line) => line.trim()).filter(Boolean)
 
-  it('builds the PWA and runs serve.mjs as an unprivileged user on every interface', () => {
+  it('builds the PWA and runs docker.mjs as an unprivileged user on every interface', () => {
     expect(dockerfile).toMatch(/RUN yarn build:pwa/)
     expect(dockerfile).toMatch(/COPY --from=build \/jot\/dist\/pwa \.\/dist\/pwa/)
     expect(dockerfile).toMatch(/JOT_HOST=0\.0\.0\.0/)
     expect(dockerfile).toMatch(/^USER node$/m)
-    expect(dockerfile).toMatch(/CMD \["node", "deploy\/serve\.mjs"\]/)
+    expect(dockerfile).toMatch(/CMD \["node", "deploy\/docker\.mjs"\]/)
+  })
+
+  it('copies every file the server runs from', () => {
+    const files = [...(read('deploy/docker.mjs') + read('deploy/serve.mjs')).matchAll(/from '\.\/([\w.-]+)'/g)].map(([, name]) => name)
+    expect(files).toEqual(['update.mjs', 'update.mjs'])
+    for (const name of [...files, 'serve.mjs', 'docker.mjs']) expect(dockerfile).toContain(`deploy/${name}`)
+  })
+
+  it('keeps updates in a folder its user can write to, which the compose file makes a volume', () => {
+    expect(dockerfile).toMatch(/apk add --no-cache git/)
+    expect(dockerfile).toMatch(/chown node:node \/data/)
+    expect(dockerfile).toMatch(/JOT_DATA=\/data/)
+    const compose = parse(read('deploy/docker-compose.tunnel.yml'))
+    expect(compose.services.jot.volumes).toEqual(['jot_data:/data'])
+    expect(compose.volumes).toHaveProperty('jot_data')
   })
 
   it('keeps local secrets and build output out of the image', () => {
     expect(ignored).toEqual(expect.arrayContaining(['.env', 'deploy/extension.env', 'node_modules', 'dist', '.git']))
+  })
+})
+
+describe('jot-node.service', () => {
+  const unit = read('deploy/jot-node.service')
+  const settings = Object.fromEntries([...unit.matchAll(/^Environment=(\w+)=(.*)$/gm)].map(([, name, value]) => [name, value]))
+
+  it('runs serve.mjs from the clone, forwarding to Rhizome on this machine', () => {
+    expect(unit).toMatch(/^WorkingDirectory=%h\/FourThoughtJot$/m)
+    expect(unit).toMatch(/^ExecStart=\/usr\/bin\/env node deploy\/serve\.mjs$/m)
+    expect(settings.JOT_RHIZOME).toBe('http://127.0.0.1:4444')
+  })
+
+  it('leaves the public address and trusted proxies to the admin, which serve.mjs reads as unset', async () => {
+    expect(settings.JOT_PUBLIC_URL).toBe('')
+    expect(settings.JOT_TRUSTED_PROXY_IPS).toBe('')
+    const { config } = await import('../../deploy/serve.mjs')
+    expect(config(settings)).toMatchObject({ host: '127.0.0.1', port: 4450, publicUrl: null, trustedProxies: [] })
+  })
+
+  it('restarts after a failure and starts with the user session', () => {
+    expect(unit).toMatch(/^Restart=on-failure$/m)
+    expect(unit).toMatch(/^WantedBy=default\.target$/m)
   })
 })

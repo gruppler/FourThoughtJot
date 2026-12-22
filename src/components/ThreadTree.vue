@@ -1,5 +1,6 @@
 <template>
-  <div class="thread-tree jot-stack">
+  <!-- A node, or a new level of replies, that arrives grows in when `enter` says so. -->
+  <transition-group tag="div" class="thread-tree jot-stack" :css="false" @enter="onEnter">
     <template v-for="item in items" :key="String(item.entry.id)">
       <div
         data-test="node"
@@ -31,6 +32,7 @@
         :reply-disabled="replyDisabled"
         :references-of="referencesOf"
         :active-of="activeOf"
+        :enter="enter"
         @reply="(entry) => $emit('reply', entry)"
         @vote="(entry) => $emit('vote', entry)"
         @open-reference="(id) => $emit('open-reference', id)"
@@ -38,7 +40,7 @@
         <template #below="scope"><slot name="below" v-bind="scope" /></template>
       </thread-tree>
     </template>
-  </div>
+  </transition-group>
 </template>
 
 <script>
@@ -68,6 +70,11 @@ export default defineComponent({
     referencesOf: { type: Function, default: () => [] },
     /** Which form is open below an entry: 'reply', 'vote' or null. */
     activeOf: { type: Function, default: () => null },
+    /**
+     * A `<transition-group>` enter hook for every level, such as
+     * `useArrivals(...).enter`; without one, nodes appear at once.
+     */
+    enter: { type: Function, default: null },
   },
   emits: ["reply", "vote", "open-reference"],
   setup(props) {
@@ -78,7 +85,8 @@ export default defineComponent({
       const replies = Math.max(item.entry.reply_count ?? 0, item.children.length);
       return replies === item.entry.reply_count ? item.entry : { ...item.entry, reply_count: replies };
     };
-    return { MAX_DEPTH, INDENT, isFocus, counted };
+    const onEnter = (el, done) => (props.enter ? props.enter(el, done) : done());
+    return { MAX_DEPTH, INDENT, isFocus, counted, onEnter };
   },
 });
 </script>

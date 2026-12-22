@@ -51,7 +51,7 @@
           class="col jot-h44"
           :color="colors.ink"
           :label="t('Add reference')"
-          :hint="t('Words from a thought, or its id or link')"
+          :hint="t('What a thought says, or its id or link')"
           :error="Boolean(error)"
           :error-message="error"
           dense

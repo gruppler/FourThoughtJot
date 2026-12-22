@@ -8,7 +8,7 @@
       </q-card-section>
 
       <q-card-section class="q-pt-none jot-stack">
-        <thought-strip :type="current.type">{{ thought }}</thought-strip>
+        <thought-strip :type="current.type" full>{{ thought }}</thought-strip>
 
         <q-btn-toggle
           data-test="review-side"

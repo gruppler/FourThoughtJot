@@ -57,7 +57,7 @@ describe('DomainTierPicker', () => {
   it('turns off the tiers more visible than a reply\'s parent, and says why', () => {
     const wrapper = mountPicker({ tierLimit: 'local' })
     expect(tiers(wrapper).props('options').map((o) => [o.value, o.disable])).toEqual([['private', false], ['local', false], ['global', true]])
-    expect(wrapper.find('[data-test="tier-limit"]').text()).toBe('A reply can\'t be more visible than the thought it answers, so it stays Local or narrower.')
+    expect(wrapper.find('[data-test="tier-limit"]').text()).toBe('A reply can\'t be more visible than its thought.')
   })
 
   it('gives its own reason for a limit when it has one, and none under a global parent', async () => {

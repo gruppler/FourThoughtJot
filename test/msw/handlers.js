@@ -81,10 +81,15 @@ function createState () {
     extension: null,
     // `/api/fourthought/capabilities`' features; null is a node without that endpoint.
     features: null,
+    // The queries `/api/fourthought/search` was asked with; `searchDown` answers 503, as a node whose embedding model is not answering.
+    searches: [],
+    searchDown: false,
     // The queries `/api/fourthought/export.csv` was asked with.
     exports: [],
     // Stakes Iris proposed in chat (`stake_confirmation`), each with its `owner` speaker id.
     proposals: [],
+    /** Set to answer the `edit` action as a node from before it does. */
+    proposalEditsUnsupported: false,
     // Each run's `agent_kwargs`, in order.
     runKwargs: [],
     accounts,
@@ -176,6 +181,11 @@ function createState () {
     /** What `/api/admin/update/apply` answers: `{ status, body }`; the requests it took are kept in `updateApplied`. */
     updateApply: { status: 202, body: { status: 'restarting', target: 'v1.1.0' } },
     updateApplied: [],
+    /** `/jot/update/status` of the server that serves Jot; null where another one does. */
+    jotUpdate: null,
+    /** What `/jot/update/apply` answers, and the targets it was asked for. */
+    jotUpdateApply: { status: 202, body: { status: 'updating' } },
+    jotUpdateApplied: [],
     /** What `DELETE /api/admin/speakers/<id>` says it released; Rhizome's stores release none today. */
     releasedStakes: 0,
     nextAccount: 1,
@@ -184,6 +194,8 @@ function createState () {
     /** This node's advertised browser app, served in its manifest when set. */
     appUrl: null,
     irisName: null,
+    /** Peers whose search ignores `reference_id`, as one from before it does. */
+    oldPeers: [],
     /** Entries served by `/peers/:node_id/search`, keyed by node_id. */
     peerEntries: {
       'peer-1': [entry(101, { stake_id: 'fourthought:stake:peer.test:101', thought: 'A peer observation.', remote: true, peer_id: 'peer-1', speaker_id: 'spk-peer', username: 'Peer Speaker' })]
@@ -371,6 +383,13 @@ const voteRows = (parent) => rhizome.state.votes
   }))
 
 const has = (feature) => Boolean(rhizome.state.features?.includes(feature))
+
+// Word families standing in for meaning in the fake search.
+const MEANINGS = [
+  ['river', 'flood', 'rain', 'rising', 'dam', 'water'],
+  ['budget', 'price', 'cost', 'fund'],
+  ['song', 'choir', 'melody']
+]
 
 /** Each speaker's latest vote on `parent`, newest first, as `include_voters` lists them. */
 function votersOf (parent) {
@@ -749,6 +768,7 @@ const defaults = {
         (!p.get('date_start') || e.timestamp >= p.get('date_start')) &&
         (!p.get('date_end') || e.timestamp <= `${p.get('date_end')}T23:59:59`) &&
         (!speakers || speakers.has(e.speaker_id)) &&
+        (!p.get('reference_id') || (e.references ?? []).map(String).includes(p.get('reference_id'))) &&
         (!q || e.thought.toLowerCase().includes(q)))
       .sort((a, b) => b.id - a.id)
     const cursor = p.get('cursor')
@@ -789,6 +809,40 @@ const defaults = {
     if (p.get('include_origin') === '1') nodes = nodes.map(withOrigin)
     if (p.get('include_votes') === '1' && has('thread_votes')) nodes = nodes.map((n) => ({ ...n, votes: voteSummary(n) }))
     return HttpResponse.json({ root: nodes.find((n) => n.id === root.id), focus_id: focus.id, nodes })
+  },
+
+  // Like Rhizome's search by meaning (feature `semantic_search`): every visible
+  // thought but votes, nearest first, narrowed by the listing's filters.
+  // Meaning here is a few word families.
+  'GET /api/fourthought/search': ({ request }) => {
+    if (!has('semantic_search')) return error(404, 'Not Found')
+    const p = new URL(request.url).searchParams
+    const q = (p.get('q') || '').trim()
+    if (!q) return error(400, 'q required')
+    rhizome.state.searches.push(Object.fromEntries(p))
+    if (rhizome.state.searchDown) return error(503, 'semantic search unavailable: Ollama is not answering')
+    const limit = clamp(parseInt(p.get('limit') || '20', 10) || 20, 1, 100)
+    const vector = (text) => MEANINGS.map((family) => family.filter((word) => text.toLowerCase().includes(word)).length)
+    const target = vector(q)
+    const roots = ['1', 'true', 'yes'].includes((p.get('roots') || '').toLowerCase())
+    let entries = rhizome.state.entries
+      .filter((e) => e.assessment_of == null &&
+        (!p.get('type') || e.type === p.get('type')) &&
+        (!p.get('tier') || e.tier === p.get('tier')) &&
+        (!p.get('speaker_id') || e.speaker_id === p.get('speaker_id')) &&
+        (!roots || e.reply_to === null))
+      .map((e) => ({ ...e, score: vector(e.thought).reduce((sum, value, i) => sum + value * target[i], 0) }))
+      .sort((a, b) => b.score - a.score || b.id - a.id)
+      .slice(0, limit)
+    // A node with `feed_search` adds the listing's extras, as `/list` does.
+    if (has('feed_search')) {
+      if (p.get('include_reply_counts') === '1') {
+        entries = entries.map((e) => ({ ...e, reply_count: rhizome.state.entries.filter((r) => r.reply_to === e.id).length }))
+      }
+      if (p.get('include_votes') === '1') entries = entries.map((e) => ({ ...e, votes: voteSummary(e) }))
+      if (p.get('include_origin') === '1') entries = entries.map(withOrigin)
+    }
+    return HttpResponse.json({ entries, count: entries.length })
   },
 
   'GET /api/fourthought/capabilities': () =>
@@ -869,7 +923,14 @@ const defaults = {
     const proposal = rhizome.state.proposals.find((p) => p.id === params.id && p.owner === acct.speaker.speaker_id)
     if (!proposal) return error(404, 'proposal not found')
     if (proposal.status !== 'pending') return error(409, `proposal already ${proposal.status}`)
-    const { action, edits = {} } = await body(request)
+    const { action, edits: sent = {} } = await body(request)
+    if (action === 'edit') {
+      if (rhizome.state.proposalEditsUnsupported) return error(400, 'action must be stake or discard')
+      proposal.speaker_edits = { ...sent }
+      return HttpResponse.json({ proposal })
+    }
+    // Like Rhizome: edits the node keeps for it, under those sent now.
+    const edits = { ...(proposal.speaker_edits ?? {}), ...sent }
     // Like Rhizome (`proposal_links`): links to a proposal are rewritten when it is staked, dropped when it goes.
     const link = `proposal:${proposal.id}`
     const relink = (to) => {
@@ -889,6 +950,8 @@ const defaults = {
       : null
     if (parent) return HttpResponse.json({ error: 'Stake the proposal it replies to first', proposal }, { status: 409 })
     const fields = { ...proposal, ...edits }
+    // Like Rhizome: made after private reads, it stays private unless the Speaker chose its tier.
+    if (proposal.private_context && edits.tier === undefined) fields.tier = 'private'
     if (!String(fields.thought ?? '').trim()) return error(400, 'thought is required')
     const entry = {
       id: rhizome.state.nextId++,
@@ -1203,6 +1266,24 @@ const defaults = {
     return HttpResponse.json(answer, { status })
   },
 
+  'GET /jot/update/status': () => {
+    if (!rhizome.state.jotUpdate) return new HttpResponse('<!DOCTYPE html>', { headers: { 'content-type': 'text/html' } })
+    if (currentAccount()?.authority !== 'admin') return error(403, 'administrator access required')
+    return HttpResponse.json(rhizome.state.jotUpdate)
+  },
+
+  'POST /jot/update/check': ({ request }) => {
+    if (!csrfOk(request)) return error(403, 'invalid CSRF token')
+    return HttpResponse.json(rhizome.state.jotUpdate)
+  },
+
+  'POST /jot/update/apply': async ({ request }) => {
+    if (!csrfOk(request)) return error(403, 'invalid CSRF token')
+    rhizome.state.jotUpdateApplied.push((await body(request)).target)
+    const { status, body: answer } = rhizome.state.jotUpdateApply
+    return HttpResponse.json(answer, { status })
+  },
+
   // As Rhizome does: the node's id is `rhizome:` and a hex key, its fingerprint the key's first 16.
   'POST /api/rhizome/v1/peers': async ({ request }) => {
     if (currentAccount()?.authority !== 'admin') return error(403, 'administrator access required')
@@ -1324,8 +1405,12 @@ const defaults = {
 
   'GET /api/rhizome/v1/peers/:node_id/search': ({ request, params }) => {
     if (!rhizome.state.peers.some((peer) => peer.node_id === params.node_id)) return error(404, 'peer is not approved')
-    const q = (new URL(request.url).searchParams.get('q') || '').toLowerCase()
-    const entries = (rhizome.state.peerEntries[params.node_id] || []).filter((e) => !q || e.thought.toLowerCase().includes(q))
+    const p = new URL(request.url).searchParams
+    const q = (p.get('q') || '').toLowerCase()
+    // A peer from before `reference_id` ignores it, as `oldPeers` lists.
+    const cites = rhizome.state.oldPeers.includes(params.node_id) ? null : p.get('reference_id')
+    const entries = (rhizome.state.peerEntries[params.node_id] || []).filter((e) =>
+      (!q || e.thought.toLowerCase().includes(q)) && (!cites || (e.references ?? []).includes(cites)))
     return HttpResponse.json({ entries, count: entries.length, total: entries.length, next_cursor: null })
   },
 

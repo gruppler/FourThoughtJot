@@ -7,7 +7,7 @@ import { useSettingsStore } from 'src/stores/settings.js'
 beforeEach(() => atNodeOrigin())
 afterEach(resetApp)
 
-const DEFAULTS = { dark: 'auto', defaultTier: 'local', defaultDomain: 'cognicism', openIn: 'panel', confirmStakes: true, thinkFirst: false, whatsNewAfterUpdate: true }
+const DEFAULTS = { dark: 'auto', defaultTier: 'local', defaultDomain: 'cognicism', openIn: 'panel', confirmStakes: true, thinkFirst: false, whatsNewAfterUpdate: true, autoUpdate: true }
 
 const state = (settings) => ({
   dark: settings.dark,
@@ -16,7 +16,8 @@ const state = (settings) => ({
   openIn: settings.openIn,
   confirmStakes: settings.confirmStakes,
   thinkFirst: settings.thinkFirst,
-  whatsNewAfterUpdate: settings.whatsNewAfterUpdate
+  whatsNewAfterUpdate: settings.whatsNewAfterUpdate,
+  autoUpdate: settings.autoUpdate
 })
 
 /** A fresh Pinia, as after a page reload. */
@@ -41,7 +42,7 @@ describe('useSettingsStore', () => {
     await settings.load()
     await settings.setDark(true)
     await settings.setDefaults({ tier: 'global', domain: 'health' })
-    const stored = { dark: true, defaultTier: 'global', defaultDomain: 'health', openIn: 'panel', confirmStakes: true, thinkFirst: false, whatsNewAfterUpdate: true }
+    const stored = { dark: true, defaultTier: 'global', defaultDomain: 'health', openIn: 'panel', confirmStakes: true, thinkFirst: false, whatsNewAfterUpdate: true, autoUpdate: true }
     expect(await getKV().get(KEYS.settings)).toEqual(stored)
 
     const again = reload()
@@ -240,6 +241,19 @@ describe('useSettingsStore', () => {
       const again = reload()
       await again.load()
       expect(again.whatsNewAfterUpdate).toBe(false)
+    })
+  })
+
+  describe('setAutoUpdate', () => {
+    it('is on by default, and remembers being turned off', async () => {
+      const settings = useSettingsStore()
+      await settings.load()
+      expect(settings.autoUpdate).toBe(true)
+      await settings.setAutoUpdate(false)
+      expect(await getKV().get(KEYS.settings)).toEqual({ ...DEFAULTS, autoUpdate: false })
+      const again = reload()
+      await again.load()
+      expect(again.autoUpdate).toBe(false)
     })
   })
 

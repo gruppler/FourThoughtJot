@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { CHECK_MS, FRESH_MS, applyUpdate, checkForUpdate, holdUpdate, isBusy, offerUpdate, resetAppUpdate, setBusy, state, watchForUpdates } from 'src/services/app-update.js'
+import { CHECK_MS, FRESH_MS, IDLE_MS, applyUpdate, checkForUpdate, holdUpdate, isBusy, offerUpdate, resetAppUpdate, setAutoUpdate, setBusy, setIdleCheck, state, watchForUpdates } from 'src/services/app-update.js'
 
 let hidden = false
 let reload
@@ -23,6 +23,7 @@ beforeEach(() => {
   Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: worker })
   // Long after the page loaded.
   vi.spyOn(performance, 'now').mockReturnValue(FRESH_MS + 60000)
+  setAutoUpdate(true)
 })
 afterEach(() => {
   resetAppUpdate()
@@ -156,6 +157,83 @@ describe('app updates', () => {
     applyUpdate()
     expect(registration.waiting.postMessage).not.toHaveBeenCalled()
     expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('takes nothing by itself with automatic updates off, until they are turned on', () => {
+    setAutoUpdate(false)
+    performance.now.mockReturnValue(FRESH_MS - 1000)
+    const registration = fakeRegistration()
+    watchForUpdates(registration)
+    offerUpdate(registration)
+    setHidden(true)
+    expect(state.ready).toBe(true)
+    expect(registration.waiting.postMessage).not.toHaveBeenCalled()
+    setAutoUpdate(true)
+    expect(registration.waiting.postMessage).toHaveBeenCalled()
+  })
+
+  it('waits for the setting to be read', () => {
+    resetAppUpdate()
+    performance.now.mockReturnValue(FRESH_MS - 1000)
+    const registration = fakeRegistration()
+    offerUpdate(registration)
+    expect(registration.waiting.postMessage).not.toHaveBeenCalled()
+    setAutoUpdate(true)
+    expect(registration.waiting.postMessage).toHaveBeenCalled()
+  })
+
+  it('takes no version while in view when no page says it may', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const registration = fakeRegistration()
+    setIdleCheck('feed')
+    offerUpdate(registration)
+    offerUpdate()
+    vi.advanceTimersByTime(IDLE_MS * 2)
+    expect(state.ready).toBe(true)
+    expect(registration.waiting.postMessage).not.toHaveBeenCalled()
+  })
+
+  describe('while in view', () => {
+    let registration
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+      registration = fakeRegistration()
+      watchForUpdates(registration)
+    })
+    const taken = () => registration.waiting.postMessage.mock.calls.length > 0
+
+    it('takes it once untouched for a while', () => {
+      setIdleCheck(() => true)
+      offerUpdate(registration)
+      vi.advanceTimersByTime(IDLE_MS - 1000)
+      window.dispatchEvent(new Event('keydown'))
+      vi.advanceTimersByTime(IDLE_MS - 1000)
+      expect(taken()).toBe(false)
+      vi.advanceTimersByTime(1000)
+      expect(taken()).toBe(true)
+    })
+
+    it('waits while the page may not reload or something would be lost, then looks again', () => {
+      let idle = false
+      setIdleCheck(() => idle)
+      holdUpdate('vote', true)
+      offerUpdate(registration)
+      vi.advanceTimersByTime(IDLE_MS * 2)
+      idle = true
+      vi.advanceTimersByTime(IDLE_MS)
+      expect(taken()).toBe(false)
+      holdUpdate('vote', false)
+      vi.advanceTimersByTime(IDLE_MS)
+      expect(taken()).toBe(true)
+    })
+
+    it('never does with automatic updates off', () => {
+      setIdleCheck(() => true)
+      setAutoUpdate(false)
+      offerUpdate(registration)
+      vi.advanceTimersByTime(IDLE_MS * 3)
+      expect(taken()).toBe(false)
+    })
   })
 
   describe('checkForUpdate', () => {

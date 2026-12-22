@@ -14,7 +14,8 @@ const BOOLEANS = [true, false]
  * browser's side panel, `'panel'`, or a new `'tab'`), and whether staking a
  * thought or casting a vote directly asks first (`confirmStakes`), and
  * whether Iris thinks before answering where the node can (`thinkFirst`), and
- * whether What's new opens after an update (`whatsNewAfterUpdate`). Stored
+ * whether What's new opens after an update (`whatsNewAfterUpdate`), and
+ * whether the app takes a new version by itself (`autoUpdate`). Stored
  * fields that are not valid values are ignored on `load()`.
  */
 export const useSettingsStore = defineStore('settings', () => {
@@ -25,6 +26,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const confirmStakes = ref(true)
   const thinkFirst = ref(false)
   const whatsNewAfterUpdate = ref(true)
+  const autoUpdate = ref(true)
 
   let loading = null
   // Fields set since the running `load()` started. Their values are newer than
@@ -33,7 +35,7 @@ export const useSettingsStore = defineStore('settings', () => {
 
   /** Writes the current settings. Best-effort: a storage failure is ignored. */
   function persist () {
-    const value = { dark: dark.value, defaultTier: defaultTier.value, defaultDomain: defaultDomain.value, openIn: openIn.value, confirmStakes: confirmStakes.value, thinkFirst: thinkFirst.value, whatsNewAfterUpdate: whatsNewAfterUpdate.value }
+    const value = { dark: dark.value, defaultTier: defaultTier.value, defaultDomain: defaultDomain.value, openIn: openIn.value, confirmStakes: confirmStakes.value, thinkFirst: thinkFirst.value, whatsNewAfterUpdate: whatsNewAfterUpdate.value, autoUpdate: autoUpdate.value }
     return getKV().set(KEYS.settings, value).then(() => {}, () => {})
   }
 
@@ -54,7 +56,8 @@ export const useSettingsStore = defineStore('settings', () => {
       [openIn, 'openIn', OPEN_IN],
       [confirmStakes, 'confirmStakes', BOOLEANS],
       [thinkFirst, 'thinkFirst', BOOLEANS],
-      [whatsNewAfterUpdate, 'whatsNewAfterUpdate', BOOLEANS]
+      [whatsNewAfterUpdate, 'whatsNewAfterUpdate', BOOLEANS],
+      [autoUpdate, 'autoUpdate', BOOLEANS]
     ]
     let applied = false
     for (const [field, key, allowed] of fields) {
@@ -145,5 +148,12 @@ export const useSettingsStore = defineStore('settings', () => {
     return persist()
   }
 
-  return { dark, defaultTier, defaultDomain, openIn, confirmStakes, thinkFirst, whatsNewAfterUpdate, load, setDark, setDefaults, setOpenIn, setConfirmStakes, setThinkFirst, setWhatsNewAfterUpdate }
+  /** Sets whether the app takes a new version by itself. */
+  function setAutoUpdate (value) {
+    autoUpdate.value = Boolean(value)
+    dirty.add('autoUpdate')
+    return persist()
+  }
+
+  return { dark, defaultTier, defaultDomain, openIn, confirmStakes, thinkFirst, whatsNewAfterUpdate, autoUpdate, load, setDark, setDefaults, setOpenIn, setConfirmStakes, setThinkFirst, setWhatsNewAfterUpdate, setAutoUpdate }
 })

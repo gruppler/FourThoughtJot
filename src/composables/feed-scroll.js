@@ -103,6 +103,9 @@ export function useFeedScroll({ bar, route, feedPaths }) {
   }
 
   onMounted(() => restore(route.query));
+  // A reload, such as into a new version, keeps the place too.
+  const onPageHide = () => save(route.query);
+  window.addEventListener("pagehide", onPageHide);
   onBeforeRouteLeave((to, from) => {
     run++;
     save(from.query);
@@ -121,6 +124,7 @@ export function useFeedScroll({ bar, route, feedPaths }) {
   onBeforeUnmount(() => {
     run++;
     stopTracking();
+    window.removeEventListener("pagehide", onPageHide);
   });
 
   return { restoring, save, restore };

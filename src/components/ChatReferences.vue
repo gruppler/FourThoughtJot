@@ -44,7 +44,7 @@
             data-test="chat-reference-search"
             class="col"
             :label="t('Find a thought')"
-            :hint="t('Words from a thought, or its id or link')"
+            :hint="t('What a thought says, or its id or link')"
             :debounce="250"
             dense
             outlined

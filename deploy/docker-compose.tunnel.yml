@@ -20,6 +20,8 @@
 #                 `--profile cloudflare` and, in Cloudflare's dashboard,
 #                 point the tunnel's public hostname at http://jot:4450.
 #
+# Updates installed from Admin -> Node are kept in the jot_data volume.
+#
 # Create the node's administrator once, before the first login:
 #
 #   docker compose -f docker-compose.tunnel.yml run --rm rhizome python -m rhizome.accounts create-admin
@@ -32,6 +34,8 @@ services:
   jot:
     build: ..
     image: ${JOT_IMAGE:-fourthought-jot:latest}
+    # Clears up after the tools an update runs.
+    init: true
     restart: unless-stopped
     depends_on:
       - rhizome
@@ -41,6 +45,8 @@ services:
       JOT_RHIZOME: http://rhizome:4444
       JOT_PUBLIC_URL: ${JOT_PUBLIC_URL:-}
       JOT_TRUSTED_PROXY_IPS: 172.29.0.11
+    volumes:
+      - jot_data:/data
     networks:
       jot:
         ipv4_address: 172.29.0.10
@@ -79,4 +85,5 @@ networks:
         - subnet: 172.29.0.0/24
 
 volumes:
+  jot_data:
   rhizome_data:

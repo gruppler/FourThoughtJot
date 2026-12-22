@@ -20,6 +20,7 @@ import ThoughtCard from 'src/components/ThoughtCard.vue'
 import ComposeDialog from 'src/components/ComposeDialog.vue'
 import ThoughtComposer from 'src/components/ThoughtComposer.vue'
 import { useSettingsStore } from 'src/stores/settings.js'
+import * as places from 'src/utils/places.js'
 
 installQuasarPlugin()
 
@@ -32,7 +33,7 @@ afterEach(resetApp)
 
 const Stub = { name: 'Stub', render: () => null }
 
-async function mountFeed ({ settle = true, path = '/' } = {}) {
+async function mountFeed ({ settle = true, path = '/', stubs = {} } = {}) {
   rhizome.signIn('alice')
   await useSessionStore().init()
   const router = memoryRouter([
@@ -41,7 +42,7 @@ async function mountFeed ({ settle = true, path = '/' } = {}) {
     { path: '/t/:id', component: Stub }
   ])
   await router.push(path)
-  const wrapper = mount({ render: () => h(RouterView) }, { global: { plugins: plugins(router) } })
+  const wrapper = mount({ render: () => h(RouterView) }, { global: { plugins: plugins(router), stubs } })
   if (settle) await flushPromises()
   return { router, wrapper }
 }
@@ -69,6 +70,35 @@ describe('FeedPage', () => {
     expect(cards(wrapper)[0].props('entry').thought).toBe('Fresh from elsewhere.')
     expect(window.scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' })
     await vi.waitFor(() => expect(find(wrapper, 'show-new').exists()).toBe(false))
+  })
+
+  it('grows in the thoughts that arrive while it is open, and nothing a load brings', async () => {
+    const animate = vi.fn(() => ({}))
+    const real = HTMLElement.prototype.animate
+    HTMLElement.prototype.animate = animate
+    try {
+      // Vue Test Utils stubs transition groups unless told not to.
+      const { wrapper } = await mountFeed({ stubs: { 'transition-group': false } })
+      const grown = () => animate.mock.instances.map((el) => el.getAttribute('data-entry-id')).filter(Boolean)
+      expect(grown()).toEqual([])
+      const top = rhizome.state.entries.reduce((x, y) => (x.id > y.id ? x : y))
+      rhizome.state.entries.push({ ...top, id: top.id + 100, thought: 'Fresh from elsewhere.', reply_to: null })
+      window.scrollTo = vi.fn()
+      await useFeedStore().checkNew()
+      await flushPromises()
+      await find(wrapper, 'show-new').trigger('click')
+      await flushPromises()
+      expect(grown()).toEqual([String(top.id + 100)])
+      await find(wrapper, 'load-more').trigger('click')
+      await flushPromises()
+      expect(grown()).toEqual([String(top.id + 100)])
+      // A thought put first in place, as after staking one.
+      useFeedStore().upsert({ ...top, id: top.id + 200, thought: 'Just staked.', reply_to: null })
+      await flushPromises()
+      expect(grown()).toEqual([String(top.id + 100), String(top.id + 200)])
+    } finally {
+      HTMLElement.prototype.animate = real
+    }
   })
 
   it('is a q-page that lists the root thoughts and loads the peers', async () => {
@@ -688,5 +718,19 @@ describe('FeedPage', () => {
     } finally {
       vi.unstubAllGlobals()
     }
+  })
+
+  it('keeps its place through a reload, and stops once left', async () => {
+    const store = vi.spyOn(places, 'storePlace')
+    const { wrapper } = await mountFeed()
+    store.mockClear()
+    window.dispatchEvent(new Event('pagehide'))
+    // Pages other tests left mounted save theirs too.
+    const saves = store.mock.calls.length
+    expect(store.mock.calls.at(-1)[0]).toBe('feed')
+    wrapper.unmount()
+    store.mockClear()
+    window.dispatchEvent(new Event('pagehide'))
+    expect(store).toHaveBeenCalledTimes(saves - 1)
   })
 })

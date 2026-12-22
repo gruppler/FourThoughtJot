@@ -4,7 +4,7 @@ import { useRhizome } from 'src/services/rhizome/index.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { useSettingsStore } from 'src/stores/settings.js'
 import { splitReferences, withReferences } from 'src/utils/chat-references.js'
-import { keepEdits, keepOnly } from 'src/utils/proposal-edits.js'
+import { keepEdits, keepOnly, keptEdits } from 'src/utils/proposal-edits.js'
 
 // "Integrate [this thread](…)": a request the node prepares, never sent as plain text.
 const THREAD_REQUEST = /^Integrate \[this thread\]\(\/fourthought\?thought=([^)&\s]+)(?:&node=([^)\s]+))?\)\.$/
@@ -429,6 +429,23 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /** Sends `text` and waits for the answer. Resolves whether it was sent. */
+  /**
+   * Tells the node the edits made here to each waiting proposal (none clears
+   * those it kept), so Iris revises a proposal as the Speaker sees it. A node
+   * that cannot keep them leaves them here only.
+   */
+  async function shareEdits () {
+    await Promise.all(proposals.value.map(async (p) => {
+      const edits = keptEdits(p.id)?.edits ?? {}
+      const known = p.speaker_edits ?? {}
+      if (JSON.stringify(edits) === JSON.stringify(known)) return
+      try {
+        const { proposal } = await useRhizome().noteProposalEdits(p.id, edits)
+        if (proposal?.id) proposals.value = proposals.value.map((q) => (q.id === p.id ? { ...q, speaker_edits: proposal.speaker_edits ?? {} } : q))
+      } catch {}
+    }))
+  }
+
   async function send (text) {
     if (!String(text ?? '').trim() || running.value) return false
     const prompt = withReferences(text, attached.value)
@@ -441,6 +458,7 @@ export const useChatStore = defineStore('chat', () => {
       return false
     }
     attached.value = []
+    await shareEdits()
     await run(prompt, history)
     return true
   }

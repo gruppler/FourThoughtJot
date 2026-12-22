@@ -1,0 +1,43 @@
+# Keeps Jot running on a Rhizome node, and starts it again after a reboot.
+# Jot serves the app on 127.0.0.1:4450 and passes Rhizome's own paths
+# (/api/, /ws/, /.well-known/rhizome) through to Rhizome on port 4444.
+#
+# Install, as the user who runs Rhizome (no sudo needed except for linger):
+#   mkdir -p ~/.config/systemd/user
+#   cp deploy/jot-node.service ~/.config/systemd/user/jot.service
+#   # edit the copy: WorkingDirectory, and JOT_PUBLIC_URL once you have one
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now jot.service
+#   sudo loginctl enable-linger "$USER"   # keep it running while logged out
+#
+# Check it:   systemctl --user status jot.service
+# Its log:    journalctl --user -u jot.service
+
+[Unit]
+Description=FourThought Jot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Where you cloned Jot. %h is your home folder.
+WorkingDirectory=%h/FourThoughtJot
+# Rhizome's address on this machine.
+Environment=JOT_RHIZOME=http://127.0.0.1:4444
+# The address people open, such as https://node.your-tailnet.ts.net.
+# Leave it empty while you only test on this machine.
+Environment=JOT_PUBLIC_URL=
+# Your proxy or tunnel's address, only if it sets X-Forwarded-For
+# (Cloudflare Tunnel's connector: 127.0.0.1). Otherwise leave it empty.
+Environment=JOT_TRUSTED_PROXY_IPS=
+# Node 22 or newer. If `which node` prints another path (nvm installs Node
+# under your home folder), put that path here instead.
+ExecStart=/usr/bin/env node deploy/serve.mjs
+# Also starts the new version after an update from Admin -> Node.
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target
