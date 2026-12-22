@@ -2,10 +2,11 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { once } from 'node:events'
+import { EventEmitter, once } from 'node:events'
 import http from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { newestCopy, run } from '../../deploy/docker.mjs'
 import { compareVersions, createUpdater } from '../../deploy/update.mjs'
 import { config, createServer } from '../../deploy/serve.mjs'
 import { server as msw } from '../msw/server.js'
@@ -207,6 +208,91 @@ describe('updating', () => {
     const [first, second] = await Promise.all([jot.apply('v1.1.0'), jot.apply('v1.1.0')])
     expect(second.error).toMatch(/under way/)
     expect((await first.done).ok).toBe(true)
+  })
+})
+
+describe('in Docker', () => {
+  let image, data
+  const inDocker = (options = {}) => createUpdater({ repo: image, root: join(image, 'dist/pwa'), data, env: { ...env, JOT_REPOSITORY: upstream }, log, ...options })
+
+  beforeEach(() => {
+    image = join(dir, 'image')
+    data = join(dir, 'data')
+    mkdirSync(data)
+    cpSync(join(HERE, 'deploy/serve.mjs'), join(image, 'deploy/serve.mjs'), { recursive: true })
+    cpSync(join(HERE, 'deploy/update.mjs'), join(image, 'deploy/update.mjs'))
+    cpSync(join(repo, 'dist/pwa'), join(image, 'dist/pwa'), { recursive: true })
+  })
+
+  it('installs a release beside the image, which stays as it was', async () => {
+    release('1.1.0')
+    const restart = vi.fn()
+    const jot = inDocker({ restart })
+    await jot.check()
+    expect(await jot.status()).toMatchObject({ version: '1.0.0', latest: 'v1.1.0', can_apply: true, blockers: [] })
+    expect(await newestCopy(image, data)).toBe(image)
+    expect(await update(jot, 'v1.1.0')).toMatchObject({ ok: true, restart_needed: false })
+    expect(restart).toHaveBeenCalledTimes(1)
+    // Not over until the new server answers.
+    expect((await jot.status()).step).toBe('installing')
+    expect(served(join(image, 'dist/pwa'))).toBe('app 1.0.0')
+    const copy = await newestCopy(image, data)
+    expect(copy).toBe(join(data, 'releases/v1.1.0'))
+    expect(served(join(copy, 'dist/pwa'))).toBe('app 1.1.0')
+    expect(readdirSync(data).sort()).toEqual(['current', 'jot-update.json', 'releases', 'repo.git'])
+
+    // The new server, updating again, keeps only what runs and what comes next.
+    release('1.2.0')
+    release('1.3.0')
+    const next = inDocker({ repo: copy, root: join(copy, 'dist/pwa') })
+    expect(await next.status()).toMatchObject({ version: '1.1.0', step: null, last_result: { ok: true, target: 'v1.1.0' } })
+    expect(await update(next, 'v1.3.0')).toMatchObject({ ok: true, restart_needed: true })
+    expect(readdirSync(join(data, 'releases')).sort()).toEqual(['v1.1.0', 'v1.3.0'])
+  })
+
+  it('keeps running what it ran when a release fails', async () => {
+    release('1.1.0', { serve: 'throw new Error("broken server")\n' })
+    const restart = vi.fn()
+    expect(await update(inDocker({ restart }), 'v1.1.0')).toMatchObject({ ok: false, error: expect.stringContaining('broken server') })
+    expect(restart).not.toHaveBeenCalled()
+    expect(await newestCopy(image, data)).toBe(image)
+  })
+
+  it('says so when it cannot write to its volume', async () => {
+    const jot = inDocker({ data: join(dir, 'missing') })
+    await jot.check()
+    expect(await jot.status()).toMatchObject({ can_apply: false, blockers: [expect.stringMatching(/may not write/)] })
+  })
+
+  it('runs the image again once that is as new, or the volume is gone', async () => {
+    file(join(data, 'releases/v1.1.0/dist/pwa/version.json'), '{"version":"1.1.0"}')
+    symlinkSync('releases/v1.1.0', join(data, 'current'))
+    expect(await newestCopy(image, data)).toBe(join(data, 'releases/v1.1.0'))
+    expect(await newestCopy(image, undefined)).toBe(image)
+    file(join(image, 'dist/pwa/version.json'), '{"version":"1.1.0"}')
+    expect(await newestCopy(image, data)).toBe(image)
+  })
+
+  it('starts the new copy after an update, and passes on any other exit', async () => {
+    const started = join(dir, 'started')
+    const server = (name, code) => `import { appendFileSync } from 'node:fs'\nappendFileSync(${JSON.stringify(started)}, '${name} ' + (process.env.JOT_LAUNCHER === String(process.ppid)) + '\\n')\n${code}\n`
+    // The image's server installs 1.1.0, then exits to be replaced.
+    file(join(data, 'releases/v1.1.0/dist/pwa/version.json'), '{"version":"1.1.0"}')
+    file(join(data, 'releases/v1.1.0/deploy/serve.mjs'), server('new', 'process.exit(3)'))
+    file(join(image, 'deploy/serve.mjs'), server('image', `import { symlinkSync } from 'node:fs'\nsymlinkSync('releases/v1.1.0', ${JSON.stringify(join(data, 'current'))})\nprocess.exit(75)`))
+    expect(await run({ image, env: { ...env, JOT_DATA: data }, stdio: 'ignore' })).toBe(3)
+    expect(readFileSync(started, 'utf8')).toBe('image true\nnew true\n')
+  })
+
+  it('stops with its server when the container is stopped', async () => {
+    const ready = join(dir, 'ready')
+    file(join(image, 'deploy/serve.mjs'), `import { writeFileSync } from 'node:fs'\nprocess.on('SIGTERM', () => process.exit(0))\nsetInterval(() => {}, 1000)\nwriteFileSync(${JSON.stringify(ready)}, '')\n`)
+    const signals = new EventEmitter()
+    const done = run({ image, env, signals, stdio: 'ignore' })
+    await vi.waitFor(() => expect(existsSync(ready)).toBe(true), 5000)
+    signals.emit('SIGTERM', 'SIGTERM')
+    expect(await done).toBe(0)
+    expect(signals.listenerCount('SIGTERM')).toBe(0)
   })
 })
 

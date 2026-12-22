@@ -3,8 +3,8 @@
   "changes": [
     {
       "type": "added",
-      "description": "Administrators can update their node's copy of Jot to the newest release from Admin → Node."
+      "description": "Administrators can update their node's copy of Jot to the newest release from Admin → Node, in Docker too."
     }
   ],
-  "deploy": "Push main and the release's tag to GitHub: nodes are offered a release by its tag. Behind a proxy that splits the paths, set JOT_NODE in jot.service."
+  "deploy": "Push main and the release's tag to GitHub: nodes are offered a release by its tag. Behind a proxy that splits the paths, set JOT_NODE in jot.service. Docker nodes rebuild their image once, with the new jot_data volume."
 }

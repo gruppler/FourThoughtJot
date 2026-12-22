@@ -163,18 +163,27 @@ describe('Dockerfile', () => {
   const dockerfile = uncomment(read('Dockerfile'))
   const ignored = uncomment(read('.dockerignore')).split('\n').map((line) => line.trim()).filter(Boolean)
 
-  it('builds the PWA and runs serve.mjs as an unprivileged user on every interface', () => {
+  it('builds the PWA and runs docker.mjs as an unprivileged user on every interface', () => {
     expect(dockerfile).toMatch(/RUN yarn build:pwa/)
     expect(dockerfile).toMatch(/COPY --from=build \/jot\/dist\/pwa \.\/dist\/pwa/)
     expect(dockerfile).toMatch(/JOT_HOST=0\.0\.0\.0/)
     expect(dockerfile).toMatch(/^USER node$/m)
-    expect(dockerfile).toMatch(/CMD \["node", "deploy\/serve\.mjs"\]/)
+    expect(dockerfile).toMatch(/CMD \["node", "deploy\/docker\.mjs"\]/)
   })
 
-  it('copies every file serve.mjs runs from', () => {
-    const files = [...read('deploy/serve.mjs').matchAll(/from '\.\/([\w.-]+)'/g)].map(([, name]) => name)
-    expect(files).toEqual(['update.mjs'])
-    for (const name of files) expect(dockerfile).toContain(`deploy/${name}`)
+  it('copies every file the server runs from', () => {
+    const files = [...(read('deploy/docker.mjs') + read('deploy/serve.mjs')).matchAll(/from '\.\/([\w.-]+)'/g)].map(([, name]) => name)
+    expect(files).toEqual(['update.mjs', 'update.mjs'])
+    for (const name of [...files, 'serve.mjs', 'docker.mjs']) expect(dockerfile).toContain(`deploy/${name}`)
+  })
+
+  it('keeps updates in a folder its user can write to, which the compose file makes a volume', () => {
+    expect(dockerfile).toMatch(/apk add --no-cache git/)
+    expect(dockerfile).toMatch(/chown node:node \/data/)
+    expect(dockerfile).toMatch(/JOT_DATA=\/data/)
+    const compose = parse(read('deploy/docker-compose.tunnel.yml'))
+    expect(compose.services.jot.volumes).toEqual(['jot_data:/data'])
+    expect(compose.volumes).toHaveProperty('jot_data')
   })
 
   it('keeps local secrets and build output out of the image', () => {

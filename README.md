@@ -165,7 +165,7 @@ yarn build:pwa
 systemctl --user restart jot.service
 ```
 
-Update from the page needs Jot installed with Git as in step 3, on the `main` branch with no local changes, and run by `serve.mjs`. Under systemd, as in step 6, Jot restarts itself when its server changed; run any other way, the page says when to restart it. A copy in Docker is updated by pulling the repository and building the image again.
+Update from the page needs Jot installed with Git as in step 3, on the `main` branch with no local changes, and run by `serve.mjs`. Under systemd, as in step 6, Jot restarts itself when its server changed; run any other way, the page says when to restart it. In Docker, see [Updating Jot in Docker](#updating-jot-in-docker).
 
 Each open copy of Jot then shows that an update is ready, and **Settings → Check for updates** finds the new version too.
 
@@ -206,6 +206,7 @@ Browsers install the app, run its offline support, and show notifications only o
 | `JOT_PUBLIC_URL` | unset | The address people open, for example `https://node.tailnet.ts.net`. Rhizome is told this scheme and host. |
 | `JOT_NODE` | unset | Rhizome's URL, where a proxy sends Rhizome its paths and `JOT_RHIZOME` is unset. Used only to check who is an administrator, for updates. |
 | `JOT_UPDATES` | `notify` | `off` stops the check for new releases every 6 hours. An administrator can still check. |
+| `JOT_REPOSITORY` | Jot's own | In Docker, the Git repository updates come from, for a fork. |
 | `JOT_TRUSTED_PROXY_IPS` | unset | Comma-separated addresses of a proxy or tunnel in front of `serve.mjs`. From these, `serve.mjs` accepts the rightmost `X-Forwarded-Proto`, `X-Forwarded-Host`, and `X-Forwarded-For` values. |
 
 `serve.mjs` replaces every forwarded header a client sends with its own. Start Rhizome trusting `serve.mjs`:
@@ -304,6 +305,22 @@ docker compose -f docker-compose.tunnel.yml up -d --build
 ```
 
 Point Tailscale or your proxy at `127.0.0.1:4450`. For Cloudflare Tunnel, set `TUNNEL_TOKEN` to the token from Cloudflare's dashboard, point the tunnel's public hostname at `http://jot:4450`, and add `--profile cloudflare` to the `up` command. Jot trusts forwarded headers from that connector alone.
+
+#### Updating Jot in Docker
+
+**Admin → Node → Update** works in Docker too. The container builds the release in its `/data` volume, tries it out, then restarts its server on the new version. The container itself is not replaced, and needs no access to Docker. Building takes a few minutes, 512 MB of memory, and 3 GB of free disk space, which the build gives back afterwards.
+
+Keep `/data` in a volume, as the compose file does with `jot_data`. With plain `docker run`, add `-v jot_data:/data`. Without a volume, recreating the container goes back to the image's version.
+
+An image from before this feature has to be rebuilt once by hand. Rebuild now and then as well, since only the image brings a newer Node and Alpine:
+
+```bash
+git pull
+cd deploy
+docker compose -f docker-compose.tunnel.yml up -d --build --pull always jot
+```
+
+The container runs whichever is newer, the image's version or the volume's. To go back to the image's version, remove the volume.
 
 ### Forwarded headers and `RHIZOME_TRUSTED_PROXY_IPS`
 

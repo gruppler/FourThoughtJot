@@ -7,6 +7,9 @@
 // before the running copy changes, so a failure leaves that copy as it was.
 // Then the checkout moves forward to the release and its build takes the
 // served one's place.
+//
+// A Docker image has no checkout. There `data`, a folder in a volume, holds
+// the history and the installed release instead, and docker.mjs starts it.
 
 import { execFile, spawn } from 'node:child_process'
 import { access, constants, cp, lstat, mkdir, readFile, readdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
@@ -23,6 +26,10 @@ const REFS = 'refs/jot-update'
 const MINUTE = 60 * 1000
 /** The files the server itself runs from: a change here needs a restart. */
 const SERVER_FILES = ['deploy/serve.mjs', 'deploy/update.mjs']
+/** What a release needs to run, as the Dockerfile copies it. */
+const RELEASE_FILES = ['deploy', 'dist/pwa']
+/** Where a copy without a checkout finds releases. */
+const REPOSITORY = 'https://github.com/gruppler/FourThoughtJot.git'
 
 const tail = (text, lines = 5) => String(text ?? '').trim().split('\n').slice(-lines).join('\n')
 
@@ -83,9 +90,13 @@ async function trial (dir, env) {
  * Finds and installs releases for the checkout at `repo`, whose build is
  * served from `root`. `env` is the server's environment; `restart` is called
  * once an update that changed the server is in place, where something will
- * start it again.
+ * start it again. With `data`, releases are kept in that folder rather than
+ * in a checkout at `repo`: `repo.git`, `releases/vX.Y.Z` and a `current` link.
  */
-export function createUpdater ({ repo, root, env = process.env, restart = null, log = console }) {
+export function createUpdater ({ repo, root, data = null, env = process.env, restart = null, log = console }) {
+  const gitDir = data ? path.join(data, 'repo.git') : repo
+  const releasesDir = data && path.join(data, 'releases')
+  const remote = data ? env.JOT_REPOSITORY || REPOSITORY : 'origin'
   const commandEnv = {
     ...Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith('JOT_') && name !== 'NODE_ENV')),
     // Yarn sits beside Node, which a service's PATH may lack.
@@ -94,7 +105,7 @@ export function createUpdater ({ repo, root, env = process.env, restart = null, 
     GIT_SSH_COMMAND: env.GIT_SSH_COMMAND || 'ssh -oBatchMode=yes',
     COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
   }
-  const git = (...args) => run('git', args, { cwd: repo, env: commandEnv, timeout: 2 * MINUTE })
+  const git = (...args) => run('git', args, { cwd: gitDir, env: commandEnv, timeout: 2 * MINUTE })
   const gitOk = (...args) => git(...args).then(() => true, () => false)
 
   let found = { latest: null, blockers: [], releases: [] }
@@ -114,7 +125,7 @@ export function createUpdater ({ repo, root, env = process.env, restart = null, 
     return top !== null && await realpath(top) === await realpath(repo)
   }
 
-  const resultFile = async () => path.resolve(repo, await git('rev-parse', '--git-common-dir'), 'jot-update.json')
+  const resultFile = async () => data ? path.join(data, 'jot-update.json') : path.resolve(repo, await git('rev-parse', '--git-common-dir'), 'jot-update.json')
   const tagRef = (tag) => `${REFS}/tags/${tag}`
 
   async function newestRelease () {
@@ -124,6 +135,14 @@ export function createUpdater ({ repo, root, env = process.env, restart = null, 
 
   /** Why the newest release could not be installed here, in the operator's terms. */
   async function findBlockers (tag) {
+    const reasons = data ? [] : await checkoutBlockers(tag)
+    if (!await run('yarn', ['--version'], { cwd: gitDir, env: commandEnv, timeout: MINUTE }).then(() => true, () => false)) {
+      reasons.push('Yarn was not found. Run "corepack enable" where Node is installed.')
+    }
+    return reasons
+  }
+
+  async function checkoutBlockers (tag) {
     const reasons = []
     const branch = await git('symbolic-ref', '--short', 'HEAD').catch(() => null)
     if (branch !== 'main') reasons.push(branch ? `Jot's folder is on the branch ${branch}, not main.` : "Jot's folder is not on the main branch.")
@@ -135,9 +154,6 @@ export function createUpdater ({ repo, root, env = process.env, restart = null, 
     const link = (await lstat(root).catch(() => null))?.isSymbolicLink()
     if (!link && path.resolve(root) !== path.resolve(repo, 'dist/pwa')) reasons.push('Jot is served from a folder it does not manage (JOT_ROOT).')
     if (!await access(path.dirname(root), constants.W_OK).then(() => true, () => false)) reasons.push('Jot may not write to the folder it is served from.')
-    if (!await run('yarn', ['--version'], { cwd: repo, env: commandEnv, timeout: MINUTE }).then(() => true, () => false)) {
-      reasons.push('Yarn was not found. Run "corepack enable" where Node is installed.')
-    }
     return reasons
   }
 
@@ -153,13 +169,24 @@ export function createUpdater ({ repo, root, env = process.env, restart = null, 
 
   async function look () {
     try {
-      if (!await isCheckout()) {
+      if (data) {
+        if (!await access(data, constants.W_OK).then(() => true, () => false)) {
+          found = { latest: null, releases: [], blockers: [`Jot may not write to ${data}, where it keeps updates. Mount a volume there that its user can write to.`] }
+          checkError = null
+          return
+        }
+        if (!await exists(path.join(gitDir, 'HEAD'))) {
+          await run('git', ['init', '--quiet', '--bare', gitDir], { cwd: data, env: commandEnv, timeout: MINUTE })
+          // Its background clean-up would outlive the command that started it.
+          await git('config', 'gc.auto', '0')
+        }
+      } else if (!await isCheckout()) {
         found = { latest: null, releases: [], blockers: ['This copy of Jot was not installed with Git, so it cannot update itself. Rebuild or redeploy it.'] }
         checkError = null
         return
       }
       // Kept apart from the checkout's own branches and tags; a withdrawn release goes.
-      await git('fetch', '--quiet', '--no-tags', '--prune', 'origin', `+refs/heads/main:${REFS}/main`, `+refs/tags/v*:${REFS}/tags/v*`)
+      await git('fetch', '--quiet', '--no-tags', '--prune', remote, `+refs/heads/main:${REFS}/main`, `+refs/tags/v*:${REFS}/tags/v*`)
       const latest = await newestRelease()
       const version = await servedVersion()
       const newer = latest !== null && compareVersions(latest, version) > 0
@@ -233,9 +260,32 @@ export function createUpdater ({ repo, root, env = process.env, restart = null, 
     }
   }
 
+  /** Copies what `tag` needs to run out of its worktree; resolves the new folder. */
+  async function assemble (tag, dir) {
+    const release = path.join(releasesDir, `${tag}.new`)
+    await rm(release, { recursive: true, force: true })
+    for (const name of RELEASE_FILES) await cp(path.join(dir, name), path.join(release, name), { recursive: true })
+    return release
+  }
+
+  /** Makes the assembled release the one docker.mjs starts next, and drops those no longer running. */
+  async function select (tag, assembled) {
+    const release = path.join(releasesDir, tag)
+    await rm(release, { recursive: true, force: true })
+    await rename(assembled, release)
+    const link = path.join(data, 'current')
+    await rm(`${link}.new`, { force: true })
+    await symlink(path.join('releases', tag), `${link}.new`)
+    await rename(`${link}.new`, link)
+    const running = path.basename(repo)
+    for (const name of await readdir(releasesDir)) {
+      if (name !== tag && name !== running) await rm(path.join(releasesDir, name), { recursive: true, force: true })
+    }
+  }
+
   async function install (tag) {
     const from = await servedVersion()
-    const dir = path.join(repo, 'dist', `.update-${tag}`)
+    const dir = data ? path.join(data, 'build') : path.join(repo, 'dist', `.update-${tag}`)
     const result = { target: tag, from, ok: false, error: null, restart_needed: false }
     let restarting = false
     const discard = async () => {
@@ -250,7 +300,9 @@ export function createUpdater ({ repo, root, env = process.env, restart = null, 
       await git('worktree', 'add', '--quiet', '--detach', dir, commit)
       // Build settings of the operator's own.
       if (await exists(path.join(repo, '.env'))) await cp(path.join(repo, '.env'), path.join(dir, '.env'))
-      const yarn = (...args) => run('yarn', args, { cwd: dir, env: commandEnv, timeout: 20 * MINUTE })
+      // A container's own cache would grow with every update, and goes with it.
+      const yarnEnv = data ? { ...commandEnv, YARN_CACHE_FOLDER: path.join(dir, 'node_modules/.yarn-cache') } : commandEnv
+      const yarn = (...args) => run('yarn', args, { cwd: dir, env: yarnEnv, timeout: 20 * MINUTE })
       await yarn('install', '--frozen-lockfile', '--network-timeout', '600000')
       step = 'building'
       await yarn('build:pwa')
@@ -258,9 +310,18 @@ export function createUpdater ({ repo, root, env = process.env, restart = null, 
       const version = (await readJson(path.join(built, 'version.json')))?.version
       if (`v${version}` !== tag) throw new Error(`The build says it is version ${version ?? 'unknown'}, not ${tag}`)
       step = 'testing'
-      await trial(dir, env)
+      const assembled = data && await assemble(tag, dir)
+      await trial(assembled || dir, env)
 
       step = 'installing'
+      if (data) {
+        await select(tag, assembled)
+        result.ok = true
+        restarting = restart !== null
+        result.restart_needed = !restarting
+        log.log(`jot: updated from ${from} to ${tag}`)
+        return result
+      }
       // Someone may have worked in the folder during the build.
       const blockers = await findBlockers(tag)
       if (blockers.length) throw new Error(blockers.join(' '))
@@ -281,12 +342,15 @@ export function createUpdater ({ repo, root, env = process.env, restart = null, 
     } catch (error) {
       result.error = error.message
       log.error(`jot: could not update to ${tag}: ${error.message}`)
+    } finally {
+      await discard().catch(() => {})
+      result.finished_at = new Date().toISOString()
+      await resultFile().then((file) => writeFile(file, JSON.stringify(result, null, 2) + '\n')).catch((error) => log.error(`jot: ${error.message}`))
+      // This server goes on serving the old release from `data` until it is
+      // replaced, so there the update is not over yet.
+      if (!(data && restarting)) step = null
+      if (restarting) restart()
     }
-    await discard().catch(() => {})
-    result.finished_at = new Date().toISOString()
-    await resultFile().then((file) => writeFile(file, JSON.stringify(result, null, 2) + '\n')).catch((error) => log.error(`jot: ${error.message}`))
-    step = null
-    if (restarting) restart()
     return result
   }
 

@@ -23,6 +23,11 @@
 //   JOT_UPDATES  "off" stops looking for new releases every 6 hours; an
 //                administrator can still check (default: notify)
 //
+//   JOT_DATA     set by the Docker image: the volume that holds updates
+//                (docker.mjs)
+//   JOT_REPOSITORY  the Git repository Docker updates come from (default:
+//                Jot's own)
+//
 // An administrator of the node can update this copy of Jot from Admin → Node
 // (update.mjs), through /jot/update/*.
 //
@@ -452,12 +457,13 @@ export function createServer (options) {
  */
 export function start ({ env = process.env, signals = process, log = console, watch = false } = {}) {
   const settings = config(env)
-  // Only the process systemd itself started is started again by it; the
-  // variable is inherited, so it must name this one.
-  const supervised = env.SYSTEMD_EXEC_PID === String(process.pid)
+  // Only the process systemd or docker.mjs itself started is started again by
+  // it; the variables are inherited, so they must name this one or its parent.
+  const supervised = env.SYSTEMD_EXEC_PID === String(process.pid) || env.JOT_LAUNCHER === String(process.ppid)
   const updater = createUpdater({
     repo: REPO,
     root: settings.root,
+    data: env.JOT_DATA || null,
     env,
     log,
     // A moment for the page to read how it went.
