@@ -203,6 +203,24 @@ export function createClient ({ transport, getCsrf, getEpoch = () => 0, refreshC
     noteProposalEdits: (id, edits) => post(`/api/chat/proposals/${encodeURIComponent(id)}`, { action: 'edit', edits }),
     // Makes run `show`'s set-aside proposals wait again and sets aside those of runs `aside` (feature `proposal_set_aside`).
     showProposalRun: (show, aside) => post('/api/chat/proposal-runs', { show: show ?? null, aside }),
+    // Rhizome 0.1.8's review queue: `{ conversation_id, review, entries }`, each entry `{ id, status, payload }`.
+    // Only a waiting entry's text and scores can change; a write names what it was made from, and is refused (400) if that changed.
+    stakeQueue: () => get('/api/chat/stakes'),
+    clearStakeQueue: () => post('/api/chat/stakes/clear', {}),
+    setStakeReview: (review) => put('/api/chat/stakes/review', { review }),
+    editQueuedStake: (id, { conversation_id, thought, verity, valence, original }) => put(`/api/chat/stakes/${encodeURIComponent(id)}/text`, {
+      conversation_id,
+      thought,
+      verity,
+      valence,
+      original: original.thought,
+      original_scores: [original.verity, original.valence]
+    }),
+    approveQueuedStake: (id, { conversation_id, thought, verity, valence }) => post(`/api/chat/stakes/${encodeURIComponent(id)}/approve`, {
+      conversation_id,
+      expected_thought: thought,
+      expected_scores: [verity, valence]
+    }),
     // Prepares the thread of `id` for the conversation at `revision`; resolves
     // `{ prompt, private, preparation_token }`. The prompt must be saved as the
     // next user message before the run that carries the token.

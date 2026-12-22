@@ -30,6 +30,23 @@ export const linkedProposal = (link) => PROPOSAL_LINK.exec(String(link ?? ''))?.
 const linksTo = (proposal, id) =>
   linkedProposal(proposal.reply_to) === id || (proposal.references ?? []).some((ref) => linkedProposal(ref) === id)
 
+// What can change in a proposal from the review queue.
+export const QUEUE_EDITABLE = ['thought', 'verity', 'valence']
+/**
+ * An entry of the node's review queue as a proposal: `queued`, with the
+ * conversation it is staked in, and `unverified` when an earlier try to stake
+ * it may have gone through.
+ */
+const fromQueue = ({ id, status, payload, created_at }, conversation_id) => ({
+  ...payload,
+  id,
+  created_at,
+  reply_to: payload.parent_proposal ? `proposal:${payload.parent_proposal}` : payload.reply_to ?? null,
+  queued: true,
+  conversation_id,
+  unverified: status === 'submitting'
+})
+
 const failure = (err) => ({ kind: err?.kind ?? 'server', status: err?.status ?? 0, message: err?.message ?? String(err) })
 
 /** The run's answer text from a `completed` result. */
@@ -87,6 +104,8 @@ export const useChatStore = defineStore('chat', () => {
   // the node asks at all: null until known, false where it stakes at once.
   const proposals = ref([])
   const confirmsStakes = ref(null)
+  // Whether the node's review queue (0.1.8) holds what Iris stakes for the speaker; null on a node without one.
+  const review = ref(null)
   // A proposal being staked or discarded, and the last failure, by id.
   const deciding = ref({})
   const proposalErrors = ref({})
@@ -177,19 +196,44 @@ export const useChatStore = defineStore('chat', () => {
     } catch {}
   }
 
-  /** Reads the stakes awaiting the speaker, where the node proposes them. Never rejects. */
+  // Whether the node has no review queue, so it is not asked for one again.
+  let noQueue = false
+  /** The review queue's setting and waiting proposals, null on a node without one, or undefined when it could not be read. */
+  async function readQueue () {
+    if (noQueue) return null
+    try {
+      const { conversation_id, review: on, entries } = await useRhizome().stakeQueue()
+      const waiting = (Array.isArray(entries) ? entries : []).filter((e) => e.status !== 'staked')
+      return { review: Boolean(on), proposals: waiting.map((e) => fromQueue(e, conversation_id)) }
+    } catch (err) {
+      if (err?.kind === 'auth') throw err
+      return err?.status === 404 ? null : undefined
+    }
+  }
+
+  /**
+   * Reads the stakes awaiting the speaker, where the node proposes them: those
+   * of runs with `confirm_stakes`, then those of the review queue, which also
+   * takes a recording's on a node with both. Never rejects.
+   */
   async function loadProposals () {
     const started = epoch
     const known = await chatFeatures()
     if (started !== epoch) return
     thinks.value = known.has('thinking')
     keepsChats.value = known.has('conversations')
-    confirmsStakes.value = known.has('stake_confirmation')
-    if (!confirmsStakes.value) return
+    const confirms = known.has('stake_confirmation')
+    if (confirms) confirmsStakes.value = true
     try {
-      const data = await useRhizome().chatProposals()
+      const [data, queue] = await Promise.all([confirms ? useRhizome().chatProposals() : null, readQueue()])
       if (started === epoch) {
-        proposals.value = Array.isArray(data?.proposals) ? data.proposals : []
+        const queued = queue === undefined ? proposals.value.filter((p) => p.queued) : queue?.proposals ?? []
+        proposals.value = [...(Array.isArray(data?.proposals) ? data.proposals : []), ...queued]
+        if (queue !== undefined) {
+          noQueue = !queue
+          review.value = queue?.review ?? null
+          confirmsStakes.value = confirms || Boolean(queue?.review)
+        }
         // Edits kept for proposals no longer waiting (staked or discarded elsewhere) go.
         keepOnly(proposals.value.map((p) => p.id))
       }
@@ -263,6 +307,9 @@ export const useChatStore = defineStore('chat', () => {
       if (!still && (err?.status === 404 || err?.status === 409)) proposals.value = proposals.value.filter((p) => p.id !== id)
       else {
         if (still) revised(still)
+        // The queue refuses one changed or gone elsewhere: show it as it is now.
+        else if (err?.status === 400 && proposals.value.find((p) => p.id === id)?.queued) await loadProposals()
+        if (started !== epoch) return null
         proposalErrors.value = { ...proposalErrors.value, [id]: err?.message || 'Could not save' }
       }
       return null
@@ -309,9 +356,62 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /** Stakes proposal `id`, with `edits` to its fields. Resolves the saved entry, or null. */
-  const stakeProposal = async (id, edits) => (await decide(id, () => useRhizome().stakeProposal(id, edits)))?.entry ?? null
+  const stakeProposal = async (id, edits) => {
+    const proposal = proposals.value.find((p) => p.id === id)
+    const act = proposal?.queued ? () => stakeQueued(proposal, edits) : () => useRhizome().stakeProposal(id, edits)
+    return (await decide(id, act))?.entry ?? null
+  }
+
+  /** Saves `edits` to a proposal of the review queue, then stakes it as it then reads. */
+  async function stakeQueued (proposal, edits) {
+    const { id, conversation_id } = proposal
+    let now = proposal
+    if (edits) {
+      now = { ...proposal, ...edits }
+      const saved = await useRhizome().editQueuedStake(id, { ...now, original: proposal })
+      now = { ...now, thought: saved.thought, verity: saved.verity, valence: saved.valence }
+      revised(now)
+    }
+    const { result } = await useRhizome().approveQueuedStake(id, { ...now, conversation_id })
+    return { entry: { id: result.record_ids[0] } }
+  }
+
   /** Discards proposal `id`. Resolves whether it was. */
   const discardProposal = async (id) => Boolean(await decide(id, () => useRhizome().discardProposal(id)))
+
+  /**
+   * Discards every waiting proposal. The review queue discards only all of
+   * its own at once. Resolves whether all went.
+   */
+  async function discardAll () {
+    const started = epoch
+    const own = proposals.value.filter((p) => !p.queued)
+    const gone = await Promise.all(own.map((p) => discardProposal(p.id)))
+    if (started !== epoch) return false
+    if (proposals.value.some((p) => p.queued)) {
+      try {
+        await useRhizome().clearStakeQueue()
+      } catch (err) {
+        if (started === epoch) fail(err)
+        return false
+      }
+      if (started !== epoch) return false
+      proposals.value = proposals.value.filter((p) => !p.queued)
+      keepOnly(proposals.value.map((p) => p.id))
+    }
+    return gone.every(Boolean)
+  }
+
+  /** Has the node ask before staking what Iris proposes, where it has a review queue. */
+  async function askFirst () {
+    const started = epoch
+    try {
+      await useRhizome().setStakeReview(true)
+      if (started === epoch) await loadProposals()
+    } catch (err) {
+      if (started === epoch) fail(err)
+    }
+  }
 
   /** Resolves the answer of run `id`, polling its status. */
   async function poll (id, valid) {
@@ -435,7 +535,7 @@ export const useChatStore = defineStore('chat', () => {
    * that cannot keep them leaves them here only.
    */
   async function shareEdits () {
-    await Promise.all(proposals.value.map(async (p) => {
+    await Promise.all(proposals.value.filter((p) => !p.queued).map(async (p) => {
       const edits = keptEdits(p.id)?.edits ?? {}
       const known = p.speaker_edits ?? {}
       if (JSON.stringify(edits) === JSON.stringify(known)) return
@@ -550,7 +650,9 @@ export const useChatStore = defineStore('chat', () => {
     try {
       if (!(await chatFeatures()).has('proposal_set_aside')) return false
       const data = await useRhizome().showProposalRun(show, aside)
-      if (started === epoch && Array.isArray(data?.proposals)) proposals.value = data.proposals
+      if (started === epoch && Array.isArray(data?.proposals)) {
+        proposals.value = [...data.proposals, ...proposals.value.filter((p) => p.queued)]
+      }
       return true
     } catch (err) {
       if (err?.kind === 'auth') useSessionStore().expire()
@@ -708,6 +810,8 @@ export const useChatStore = defineStore('chat', () => {
     thinking.value = ''
     proposals.value = []
     confirmsStakes.value = null
+    review.value = null
+    noQueue = false
     deciding.value = {}
     proposalErrors.value = {}
     stakingAll.value = false
@@ -729,7 +833,7 @@ export const useChatStore = defineStore('chat', () => {
   return {
     messages, revision, loaded, loading, running, steps, streaming, thinking, thinks, keepsChats, error, attached, attach, detach,
     proposals, proposalTree, confirmsStakes, registerStaker, stakeAll, stakingAll, deciding, proposalErrors,
-    load, send, discuss, retry, stop, clear, reset, loadProposals, stakeProposal, discardProposal,
+    load, send, discuss, retry, stop, clear, reset, loadProposals, stakeProposal, discardProposal, discardAll, review, askFirst,
     removed, regenerate, showVersion, edit, remove, undoRemove
   }
 })

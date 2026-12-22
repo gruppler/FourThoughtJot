@@ -113,6 +113,17 @@ describe('RequestFeedbackDialog', () => {
     await vi.waitFor(() => expect(inBody('request-message')[0]?.textContent).toContain('staking access is required to request feedback'))
   })
 
+  it('leaves out speakers the node says cannot be asked', async () => {
+    rhizome.state.accessibleSpeakers = {
+      speakers: [
+        { serving_node_id: 'peer-1', source_id: 'src-iris', username: 'Iris', feedback_eligible: false },
+        { serving_node_id: 'peer-1', source_id: 'src-carol', username: 'Carol', feedback_eligible: true }
+      ]
+    }
+    await mountDialog()
+    expect(inBody('speaker-option').map((el) => el.textContent.trim())).toEqual(['Carol · peer-1'])
+  })
+
   it('names speakers and nodes it has no names for', async () => {
     rhizome.state.accessibleSpeakers = {
       speakers: [

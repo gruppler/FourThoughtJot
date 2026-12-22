@@ -116,7 +116,8 @@ export default defineComponent({
       try {
         const data = await useRhizome().accessibleSpeakers();
         nodes.value = data.nodes ?? [];
-        speakers.value = (data.speakers ?? []).map((s) => {
+        // Rhizome 0.1.8 marks speakers who cannot be asked, such as Iris or one without an active account.
+        speakers.value = (data.speakers ?? []).filter((s) => s.feedback_eligible !== false).map((s) => {
           const node = s.source_node_id || s.serving_node_id;
           return {
             key: `${node}:${s.source_id ?? s.speaker_key}`,

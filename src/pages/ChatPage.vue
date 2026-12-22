@@ -26,6 +26,17 @@
       </q-card>
     </q-dialog>
 
+    <q-dialog :model-value="discarding" data-test="discard-all-dialog" @update:model-value="setDiscarding">
+      <q-card>
+        <q-card-section class="text-h6">{{ t("Discard all") }}</q-card-section>
+        <q-card-section class="q-pt-none">{{ t("discardAllConfirm", { name: irisName }) }}</q-card-section>
+        <q-card-actions align="right">
+          <q-btn v-close-popup flat :label="t('Cancel')" />
+          <q-btn v-close-popup data-test="discard-all-confirm" flat color="negative" :label="t('Discard')" @click="chat.discardAll()" />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
+
     <div v-if="!allowed" data-test="not-allowed" class="q-pa-md text-grey">
       {{ t("irisNotEnabled", { name: irisName }) }}
     </div>
@@ -298,6 +309,17 @@
         <div v-if="chat.proposals.length" data-test="proposals" class="chat-page__proposals column q-gutter-y-sm">
           <div class="row items-center no-wrap q-gutter-x-sm">
             <div class="col text-caption text-grey">{{ t("proposalsWaiting", { name: irisName, count: chat.proposals.length }, chat.proposals.length) }}</div>
+            <!-- The node's review queue discards only all of its proposals at once. -->
+            <q-btn
+              v-if="chat.proposals.some((p) => p.queued)"
+              data-test="proposals-discard-all"
+              flat
+              dense
+              no-caps
+              :label="t('Discard all')"
+              :disable="chat.running || chat.stakingAll"
+              @click="setDiscarding(true)"
+            />
             <q-btn
               v-if="chat.proposals.length > 1"
               data-test="proposals-stake-all"
@@ -351,7 +373,10 @@
           role="status"
         >
           <template #avatar><q-icon :name="icons.info" /></template>
-          {{ t("irisStakesUnconfirmed", { name: irisName }) }}
+          {{ t(chat.review === false ? "irisStakesUnreviewed" : "irisStakesUnconfirmed", { name: irisName }) }}
+          <template v-if="chat.review === false" #action>
+            <q-btn data-test="ask-first" flat dense no-caps :label="t('Ask me first')" @click="chat.askFirst()" />
+          </template>
         </q-banner>
 
 
@@ -850,6 +875,7 @@ export default defineComponent({
     }
 
     const { open: confirming, setOpen: setConfirming } = useRouteDialog("clear-chat");
+    const { open: discarding, setOpen: setDiscarding } = useRouteDialog("discard-proposals");
     // The page is exactly the viewport's height, so only the messages scroll
     // and the composer stays at the bottom.
     // At least the window's height, so a short conversation keeps the composer at the bottom.
@@ -944,6 +970,8 @@ export default defineComponent({
       stop,
       confirming,
       setConfirming,
+      discarding,
+      setDiscarding,
       fill,
     };
   },

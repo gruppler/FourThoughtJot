@@ -58,8 +58,9 @@
     </template>
 
     <div v-else class="jot-stack stake-proposal__editor q-mt-xs" data-test="proposal-editor">
-      <type-picker data-test="proposal-type" :model-value="current.type" @update:model-value="(type) => set({ type })" />
+      <type-picker v-if="!proposal.queued" data-test="proposal-type" :model-value="current.type" @update:model-value="(type) => set({ type })" />
       <domain-tier-picker
+        v-if="!proposal.queued"
         data-test="proposal-domain-tier"
         :domain="current.domain"
         :tier="current.tier"
@@ -93,12 +94,17 @@
       {{ t("Stake the proposal it replies to first") }}
     </div>
 
+    <div v-if="proposal.unverified" data-test="proposal-unverified" class="text-caption text-grey-7 q-mt-xs">
+      {{ t("An earlier try to stake this may have worked. Check your thoughts before proposing it again.") }}
+    </div>
+
     <div v-if="failure" data-test="proposal-error" class="text-negative text-caption q-mt-xs jot-selectable" role="alert">
       {{ failure }}
     </div>
 
     <div class="row items-center justify-end no-wrap q-gutter-x-sm q-mt-sm">
       <q-btn
+        v-if="!proposal.queued"
         data-test="proposal-discard"
         flat
         no-caps
@@ -111,7 +117,7 @@
         flat
         no-caps
         :label="editing ? t('Done') : t('Edit')"
-        :disable="busy"
+        :disable="busy || proposal.unverified"
         @click="editing = !editing"
       />
       <q-btn
@@ -123,7 +129,7 @@
         :text-color="colors.textColor"
         :label="t('Stake')"
         :loading="busy"
-        :disable="!current.thought.trim() || Boolean(waitsFor)"
+        :disable="!stakeable"
         @click="stake"
       />
     </div>
@@ -135,7 +141,7 @@ import { computed, defineComponent, nextTick, onBeforeUnmount, ref, watch } from
 import { useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 import { useIrisName } from "src/composables/iris-name.js";
-import { linkedProposal, useChatStore } from "stores/chat";
+import { linkedProposal, QUEUE_EDITABLE, useChatStore } from "stores/chat";
 import { useRhizome } from "src/services/rhizome/index.js";
 import { ALLOWED_TYPES } from "src/constants/fourthought.js";
 import { TYPE_HEX, typeColor } from "src/utils/type-color.js";
@@ -160,7 +166,8 @@ const number = (value, fallback) => (typeof value === "number" && Number.isFinit
  * type, domain, tier, text and scores before staking, a reply's tier held to
  * its parent's; Stake saves it through the node, Discard drops it. A reply
  * to another proposal waits until that one is staked. Nothing is saved until
- * Stake.
+ * Stake. One from the node's review queue (`queued`) changes only in its text
+ * and scores, and is discarded only with the rest of the queue.
  */
 export default defineComponent({
   name: "StakeProposal",
@@ -193,13 +200,14 @@ export default defineComponent({
       if (Object.keys(left).length !== Object.keys(edits.value).length) edits.value = left;
     });
 
+    const editable = props.proposal.queued ? QUEUE_EDITABLE : EDITABLE;
     const current = computed(() => ({
       thought: props.proposal.thought ?? "",
       type: props.proposal.type,
       domain: props.proposal.domain,
       // Made after private reads it starts private; a reply starts at the tier of the
       // thought it replies to. A tier chosen here wins.
-      tier: privateOnly.value ? "private" : tierLimit.value ?? props.proposal.tier,
+      tier: props.proposal.queued ? props.proposal.tier : privateOnly.value ? "private" : tierLimit.value ?? props.proposal.tier,
       verity: number(props.proposal.verity, 0.5),
       valence: number(props.proposal.valence, 0),
       ...edits.value,
@@ -270,7 +278,7 @@ export default defineComponent({
     watch(
       tierLimit,
       (limit) => {
-        if (limit && !tierAllowed(current.value.tier, limit)) set({ tier: limit });
+        if (limit && !props.proposal.queued && !tierAllowed(current.value.tier, limit)) set({ tier: limit });
       },
       { immediate: true }
     );
@@ -290,11 +298,13 @@ export default defineComponent({
       ];
     });
 
+    const stakeable = computed(() => Boolean(current.value.thought.trim()) && !waitsFor.value && !props.proposal.unverified);
+
     // Only the fields that differ from the proposal go to the node (a reply's tier taken from its parent too).
     async function stake() {
       const shown = current.value;
       const changed = Object.fromEntries(
-        EDITABLE.filter(
+        editable.filter(
           (field) => (field in edits.value || field === "tier") && (shown[field] !== props.proposal[field] || (field === "tier" && privateOnly.value))
         ).map((field) => [
           field,
@@ -304,7 +314,7 @@ export default defineComponent({
       return chat.stakeProposal(props.proposal.id, Object.keys(changed).length ? changed : undefined);
     }
     // Stake all stakes this one as shown here, with its edits; never one left without words.
-    const unregister = chat.registerStaker(props.proposal.id, () => (current.value.thought.trim() ? stake() : null));
+    const unregister = chat.registerStaker(props.proposal.id, () => (stakeable.value ? stake() : null));
     onBeforeUnmount(unregister);
 
     return {
@@ -329,6 +339,7 @@ export default defineComponent({
       referenceIds,
       referencedProposals,
       waitsFor,
+      stakeable,
       tierLimit,
       privateOnly,
       entryOf,

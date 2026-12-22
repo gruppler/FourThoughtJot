@@ -90,6 +90,11 @@ function createState () {
     proposals: [],
     /** Set to answer the `edit` action as a node from before it does. */
     proposalEditsUnsupported: false,
+    /**
+     * Rhizome 0.1.8's review queue, `/api/chat/stakes`, for its one owner: `{ conversation_id, review, entries }`,
+     * each entry `{ id, status, payload }`; null is a node without it.
+     */
+    stakeQueue: null,
     // Each run's `agent_kwargs`, in order.
     runKwargs: [],
     accounts,
@@ -383,6 +388,21 @@ const voteRows = (parent) => rhizome.state.votes
   }))
 
 const has = (feature) => Boolean(rhizome.state.features?.includes(feature))
+
+const queueState = () => {
+  const { conversation_id, review, entries } = rhizome.state.stakeQueue
+  return { owner: currentAccount().speaker.speaker_id, conversation_id, review, entries: entries.map((e) => ({ kind: 'thought', record_id: null, created_at: '2026-12-22T11:00:00', ...e })) }
+}
+/** A write to the review queue: `act(data, account)` answers the body, or the words of a 400. */
+async function queueWrite (request, act) {
+  if (!rhizome.state.stakeQueue) return error(404, 'Not Found')
+  const acct = currentAccount()
+  if (!acct?.access.use_agents) return error(403, 'Agent access is required')
+  if (!csrfOk(request)) return error(403, 'Invalid CSRF token')
+  if (!acct.access.stake) return error(403, 'Staking is not enabled for this account')
+  const answer = act(await body(request), acct)
+  return typeof answer === 'string' ? error(400, answer) : HttpResponse.json(answer)
+}
 
 // Word families standing in for meaning in the fake search.
 const MEANINGS = [
@@ -891,6 +911,62 @@ const defaults = {
       .map(({ owner, ...p }) => p)
     return HttpResponse.json({ proposals })
   },
+
+  'GET /api/chat/stakes': () => {
+    if (!rhizome.state.stakeQueue) return error(404, 'Not Found')
+    if (!currentAccount()?.access.use_agents) return error(403, 'Agent access is required')
+    return HttpResponse.json(queueState())
+  },
+
+  'POST /api/chat/stakes/clear': ({ request }) => queueWrite(request, () => {
+    const queue = rhizome.state.stakeQueue
+    Object.assign(queue, { conversation_id: `${queue.conversation_id}+`, entries: [] })
+    return queueState()
+  }),
+
+  'PUT /api/chat/stakes/review': ({ request }) => queueWrite(request, ({ review }) => {
+    if (typeof review !== 'boolean') return 'review must be a boolean'
+    rhizome.state.stakeQueue.review = review
+    return { review }
+  }),
+
+  'PUT /api/chat/stakes/:id/text': ({ request, params }) => queueWrite(request, (data) => {
+    const { conversation_id, entries } = rhizome.state.stakeQueue
+    const found = entries.find((e) => e.id === params.id && e.status === 'pending')
+    if (!found || data.conversation_id !== conversation_id) return 'Pending thought not found in this conversation.'
+    const { payload } = found
+    if (payload.thought !== data.original) return 'Draft changed elsewhere. Copy your edits before refreshing.'
+    if (('verity' in data || 'valence' in data) && JSON.stringify(data.original_scores) !== JSON.stringify([payload.verity, payload.valence])) {
+      return 'Scores changed elsewhere. Refresh before editing again.'
+    }
+    const { thought, verity = payload.verity, valence = payload.valence } = data
+    return Object.assign(payload, { thought: thought.trim(), verity, valence })
+  }),
+
+  'POST /api/chat/stakes/:id/approve': ({ request, params }) => queueWrite(request, (data, acct) => {
+    const { conversation_id, entries } = rhizome.state.stakeQueue
+    const found = entries.find((e) => e.id === params.id)
+    if (!found || data.conversation_id !== conversation_id) return 'Proposal not found in this conversation'
+    if (found.status === 'staked') return { result: { logged: 1, record_ids: [found.record_id] } }
+    if (found.status !== 'pending') return 'Previous approval needs verification before another write can be attempted'
+    const { author, parent_proposal: parent, ...payload } = found.payload
+    if (data.expected_scores && JSON.stringify(data.expected_scores) !== JSON.stringify([payload.verity, payload.valence])) return 'Scores changed. Review the updated draft before staking.'
+    if (data.expected_thought !== undefined && data.expected_thought !== payload.thought) return 'Draft changed. Review the updated text before staking.'
+    const staked = parent && entries.find((e) => e.id === parent)
+    if (parent && staked?.status !== 'staked') return 'Approve the parent proposal first'
+    const entry = {
+      ...payload,
+      id: rhizome.state.nextId++,
+      reply_to: staked ? staked.record_id : payload.reply_to ?? null,
+      references: payload.references ?? [],
+      timestamp: '2026-12-22T12:00:00',
+      speaker_id: author === 'speaker' ? acct.speaker.speaker_id : 'spk-iris',
+      username: author === 'speaker' ? acct.speaker.display_name : 'Iris'
+    }
+    rhizome.state.entries.push(entry)
+    Object.assign(found, { status: 'staked', record_id: entry.id })
+    return { result: { logged: 1, record_ids: [entry.id] } }
+  }),
 
   // Like Rhizome: the answer shown is the one whose proposals wait; the others' are set aside.
   'POST /api/chat/proposal-runs': async ({ request }) => {

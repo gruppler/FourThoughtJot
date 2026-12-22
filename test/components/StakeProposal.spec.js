@@ -375,3 +375,45 @@ describe('StakeProposal', () => {
     }
   })
 })
+
+describe("a proposal from the node's review queue", () => {
+  const queue = (fields = {}, status = 'pending') => {
+    const { id, thought, type, domain, tier, verity, valence, author, reply_to, references } = proposal(fields)
+    rhizome.state.features = []
+    rhizome.state.stakeQueue = { conversation_id: 'c1', review: true, entries: [{ id, status, payload: { thought, type, domain, tier, verity, valence, author, reply_to, references } }] }
+  }
+  async function mountQueued (fields, status) {
+    queue(fields, status)
+    const { chat, router } = await signedIn()
+    const wrapper = mountOne(chat, router)
+    await flushPromises()
+    return { wrapper, chat }
+  }
+
+  it('changes only in its text and scores, and is not discarded alone', async () => {
+    const { wrapper } = await mountQueued()
+    expect(find(wrapper, 'proposal-discard').exists()).toBe(false)
+    await find(wrapper, 'proposal-edit').trigger('click')
+    expect(find(wrapper, 'proposal-type').exists()).toBe(false)
+    expect(find(wrapper, 'proposal-domain-tier').exists()).toBe(false)
+    await find(wrapper, 'proposal-input').setValue('  The river crests Friday.  ')
+    await find(wrapper, 'proposal-stake').trigger('click')
+    await vi.waitFor(() => expect(rhizome.state.entries.at(-1)).toMatchObject({ thought: 'The river crests Friday.', type: 'prediction', tier: 'local' }))
+  })
+
+  it('keeps its own tier under a narrower thought', async () => {
+    rhizome.state.entries[0].tier = 'private'
+    const { wrapper } = await mountQueued({ reply_to: 1, tier: 'local' })
+    await vi.waitFor(() => expect(find(wrapper, 'proposal-parent').text()).toContain('The river is rising.'))
+    expect(heading(wrapper)).toContain('Local')
+  })
+
+  it('that may already be staked is not staked again', async () => {
+    const { wrapper, chat } = await mountQueued({}, 'submitting')
+    expect(find(wrapper, 'proposal-unverified').text()).toContain('may have worked')
+    expect(find(wrapper, 'proposal-stake').attributes('disabled')).toBeDefined()
+    expect(find(wrapper, 'proposal-edit').attributes('disabled')).toBeDefined()
+    await chat.stakeAll()
+    expect(rhizome.state.entries).toHaveLength(3)
+  })
+})

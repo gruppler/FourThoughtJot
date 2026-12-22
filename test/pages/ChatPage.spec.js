@@ -1622,3 +1622,29 @@ describe('ChatPage details', () => {
   })
 
 })
+
+describe("ChatPage with the node's review queue", () => {
+  const entry = (id) => ({ id, status: 'pending', payload: { thought: `Proposed ${id}.`, type: 'statement', domain: 'cognicism', tier: 'local', verity: 0.7, valence: 0.1, reply_to: null, references: [], author: 'agent' } })
+
+  it('discards all it holds once that is confirmed', async () => {
+    rhizome.state.stakeQueue = { conversation_id: 'c1', review: true, entries: [entry('a'), entry('b')] }
+    const { wrapper } = await mountChat()
+    await vi.waitFor(() => expect(findAll(wrapper, 'proposal')).toHaveLength(2))
+    expect(find(wrapper, 'unconfirmed').exists()).toBe(false)
+    await find(wrapper, 'proposals-discard-all').trigger('click')
+    await vi.waitFor(() => expect(document.querySelector('[data-test="discard-all-confirm"]')).not.toBeNull())
+    expect(rhizome.state.stakeQueue.entries).toHaveLength(2)
+    document.querySelector('[data-test="discard-all-confirm"]').click()
+    await vi.waitFor(() => expect(find(wrapper, 'proposals').exists()).toBe(false))
+    expect(rhizome.state.stakeQueue.entries).toEqual([])
+  })
+
+  it('offers to be asked first where Iris stakes at once', async () => {
+    rhizome.state.stakeQueue = { conversation_id: 'c1', review: false, entries: [] }
+    const { wrapper } = await mountChat()
+    await vi.waitFor(() => expect(find(wrapper, 'unconfirmed').text()).toContain('Iris stakes without asking you first.'))
+    await find(wrapper, 'ask-first').trigger('click')
+    await vi.waitFor(() => expect(find(wrapper, 'unconfirmed').exists()).toBe(false))
+    expect(rhizome.state.stakeQueue.review).toBe(true)
+  })
+})

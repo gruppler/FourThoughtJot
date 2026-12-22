@@ -1,0 +1,13 @@
+{
+  "bump": "patch",
+  "changes": [
+    {
+      "type": "fixed",
+      "description": "Stakes Iris proposes on nodes running Rhizome 0.1.8 show up in chat, to edit, stake, or discard."
+    },
+    {
+      "type": "changed",
+      "description": "Requesting feedback lists only the speakers who can be asked, leaving out Iris and inactive accounts."
+    }
+  ]
+}

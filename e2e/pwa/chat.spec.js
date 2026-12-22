@@ -9,9 +9,10 @@ test('a chat message is kept on the node, and the run reports its steps live', a
   await login(page, 'admin')
   await page.goto(`${node().appUrl}/chat`)
   await expect(byTest(page, 'empty')).toBeVisible()
-  // The node proposes Iris's stakes for confirmation, so there is nothing to warn about.
-  const runs = await page.request.get(`${node().url}/api/chat/runs`, { headers: { cookie: (await page.context().cookies()).map((c) => `${c.name}=${c.value}`).join('; ') } })
-  expect((await runs.json()).features).toContain('stake_confirmation')
+  // The node proposes Iris's stakes for confirmation (or, stock 0.1.8, holds them for review), so there is nothing to warn about.
+  const runs = await (await page.request.get(`${node().appUrl}/api/chat/runs`)).json()
+  const queue = await page.request.get(`${node().appUrl}/api/chat/stakes`)
+  expect(Boolean(runs.features?.includes('stake_confirmation')) || (queue.ok() && (await queue.json()).review)).toBe(true)
   await expect(byTest(page, 'unconfirmed')).toHaveCount(0)
 
   const input = page.locator('textarea')
