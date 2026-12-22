@@ -1287,7 +1287,7 @@ describe('ChatPage details', () => {
       await input.trigger('keydown', { key: 'Tab' })
       await flushPromises()
       expect(names(wrapper)).toEqual([])
-      expect(input.element.value).toBe('Find thoughts on this node that support, contradict or extend my recent thoughts, and link them.')
+      expect(input.element.value).toBe('Find thoughts on this node that support, contradict, or extend my recent thoughts, and link them.')
     })
 
     it('takes nothing on Enter when the command marked has just left the list', async () => {

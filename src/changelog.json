@@ -6,7 +6,7 @@
       "changes": [
         {
           "type": "changed",
-          "description": "On the admin Usage page, recent calls sort by any column, keep their headers in view and fit without scrolling sideways."
+          "description": "On the admin Usage page, recent calls sort by any column, keep their headers in view, and fit without scrolling sideways."
         },
         {
           "type": "changed",
@@ -24,7 +24,7 @@
       "changes": [
         {
           "type": "added",
-          "description": "Search finds thoughts by meaning, not only by their words, on nodes that offer it: in the feed, the chat and the composer."
+          "description": "Search finds thoughts by meaning, not only by their words, on nodes that offer it: in the feed, the chat, and the composer."
         },
         {
           "type": "added",

@@ -153,7 +153,7 @@ Send people the address from step 5. On it they can:
 
 ### Updating Jot
 
-When a new version comes out, an administrator sees a badge on **Admin → Node**. Under **Jot**, choose **Update**: the page lists what is new, then Jot downloads the release, builds it and tries it out while the running copy keeps working. This takes a few minutes. If anything fails, Jot stays as it was and the page says why. Nothing installs by itself.
+When a new version comes out, an administrator sees a badge on **Admin → Node**. Under **Jot**, choose **Update**: the page lists what is new, then Jot downloads the release, builds it, and tries it out while the running copy keeps working. This takes a few minutes. If anything fails, Jot stays as it was and the page says why. Nothing installs by itself.
 
 The first version with this button has to be installed by hand, and so does any update the page says it cannot make:
 

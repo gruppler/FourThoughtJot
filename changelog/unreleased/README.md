@@ -23,8 +23,8 @@ Name the file after the change or its branch, such as `reference-search.json`:
 
 - `bump`: `patch` for fixes and small refinements (the default when unsure), `minor` for a capability people will notice as new, `major` for breaking changes. The release takes the largest bump among its entries.
 - `changes`: one item per line people will read in What's new.
-  - `type`: `added`, `changed`, `fixed` or `removed`.
-  - `description`: the change in plain language, not code. No raw double quotes: use 'single' or “curly” quotes. What's new shows inline Markdown: `code`, `**bold**`, `*italic*`. No links, headings or lists.
+  - `type`: `added`, `changed`, `fixed`, or `removed`.
+  - `description`: the change in plain language, not code. No raw double quotes: use 'single' or “curly” quotes. What's new shows inline Markdown: `code`, `**bold**`, `*italic*`. No links, headings, or lists.
   - **Keep it short:** one sentence, about 20 words, saying what people will notice. Leave out how it works and why it changed, and give one example at most.
 - `deploy` (optional): a sentence, or a list of them, for whoever deploys, naming steps beyond `yarn deploy:pwa`. Printed at collect time, never shown to people.
 

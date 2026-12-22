@@ -16,7 +16,7 @@
         <div v-if="!notifications.visible.length" data-test="notifications-empty" class="notifications-menu__empty column items-center text-center">
           <q-icon :name="icons.notificationsNone" size="40px" class="notifications-menu__empty-icon" />
           <div class="text-body2 text-weight-medium">{{ t("No notifications yet.") }}</div>
-          <div class="text-caption notifications-menu__hint">{{ t("Replies, mentions and feedback requests will show up here.") }}</div>
+          <div class="text-caption notifications-menu__hint">{{ t("Replies, mentions, and feedback requests will show up here.") }}</div>
         </div>
         <q-item
           v-for="item in notifications.visible"
