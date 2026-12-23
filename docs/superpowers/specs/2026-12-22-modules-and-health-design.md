@@ -26,7 +26,7 @@ Jot will host a better interface for it, through a seam other Rhizome applicatio
 
 - Loading third-party module code at runtime. Modules ship in Jot's build.
 - Changing Self-Health or Rhizome.
-- Reproducing Self-Health's model settings, chart definition editor, or evidence browser.
+- Reproducing Self-Health's chart definition editor or evidence browser.
 - Self-Health without accounts. It accepts only local requests, which a proxied request is not.
 - Automatic or scheduled agent runs.
 
@@ -173,7 +173,9 @@ The page is the "How are you feeling today?" field, three suggestions that fill 
 `account-state` reports whether a model is available and why not. Records, trends, reports, and the story stay readable. In place of the Nurse's field, the page states the reason and offers what fixes it:
 
 - **Private processing is off:** Jot's existing switch, inline, with its existing explanation. It is never turned on for the person.
-- **No agent access or no model:** "Ask your node's administrator", or for an administrator, a link to Self-Health's own Settings.
+- **No agent access or no model:** "Ask your node's administrator", or for an administrator, a link to Health settings.
+
+**Health settings** (`/health/settings`, at the gear on the Health page, added 2026-12-23): Self-Health's own pages can't open under `/apps/self-health`, so its settings are here. Everyone eligible has the private content switch. An administrator has the models, by the same component as **Admin › Models** (`ModelSettings.vue`), over Self-Health's own `/api/inference`; a member reads who chooses them. Passwords stay in Jot's Settings.
 
 ## Sharing the chat
 

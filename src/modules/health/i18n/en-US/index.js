@@ -159,7 +159,17 @@ export default {
   agentsOff: "The Nurse can't answer right now",
   agentsNeedPrivate: "What you tell the Nurse is private, and the model it uses runs elsewhere. It can only answer if you allow this:",
   agentsAskAdmin: "Ask your node's administrator about it. What you have recorded is still here.",
-  agentsConfigure: "You can choose a model in Self-Health's own settings, at the address it runs on.",
+  agentsConfigure: "You can choose the model, or connect one, in Health's settings.",
+
+  // Settings
+  settings: "Health settings",
+  privateContent: "Private content",
+  modelsIntro: "The Nurse, the Doctor, and the Specialist use the models chosen here, for everyone on this node. The ones {name} uses are chosen separately, under Admin.",
+  agentsRun: "How Health's agents run",
+  keysHelp: "Self-Health reads its keys from the OPENAI_API_KEY and ANTHROPIC_API_KEY environment variables of its own process on the server. GPT models need the first; Claude models need the second.",
+  chatModelHint: "The Nurse, the Doctor, and the Specialist use this model.",
+  modelsExcluded: "{names} can't use this mode, so Health's agents won't work for them. | {names} can't use this mode, so Health's agents won't work for them.",
+  modelsByAdmin: "Your node's administrator chooses the models that the Nurse, the Doctor, and the Specialist use.",
   sectionFailed: "This couldn't be loaded.",
   unreachable: "Self-Health can't be reached right now. Try again in a moment.",
   offline: "You're offline. This shows what was already loaded.",

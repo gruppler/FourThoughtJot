@@ -1,4 +1,5 @@
 import { useRequester } from 'src/services/rhizome/index.js'
+import { inferenceCalls } from 'src/services/rhizome/inference.js'
 import { PREFIX } from './prefix.js'
 
 /**
@@ -20,6 +21,8 @@ const answering = (requester) => Object.fromEntries(['get', 'post', 'put', 'del'
 export function useHealthApi () {
   const { get, post, put, del, upload } = answering(useRequester(PREFIX))
   return {
+    // Self-Health's own model settings, apart from Iris's.
+    ...inferenceCalls({ get, put, post }),
     account: () => get('/api/account'),
     // `{ account_id, inference: { available, reason, can_configure }, models, account }`. Makes the account's workspace.
     state: () => get('/api/self-health/account-state'),

@@ -9,7 +9,8 @@ import { server } from '../../msw/server.js'
 import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { useRhizome } from 'src/services/rhizome/index.js'
-import AdminModelsPage, { SIGNIN_POLL_MS } from 'src/pages/admin/AdminModelsPage.vue'
+import AdminModelsPage from 'src/pages/admin/AdminModelsPage.vue'
+import { SIGNIN_POLL_MS } from 'src/components/ModelSettings.vue'
 
 installQuasarPlugin()
 beforeEach(() => atNodeOrigin())

@@ -9,6 +9,7 @@
       <template v-else>
         <div data-test="agents-reason" class="jot-selectable">{{ inference.reason }}</div>
         <div class="text-grey-7">{{ t(inference.can_configure ? "health.agentsConfigure" : "health.agentsAskAdmin") }}</div>
+        <q-btn v-if="inference.can_configure" data-test="agents-settings" class="jot-h44 self-start" outline no-caps color="primary" :label="t('health.settings')" to="/health/settings" />
       </template>
     </q-card-section>
   </q-card>

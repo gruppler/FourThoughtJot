@@ -16,6 +16,7 @@ export default {
     { path: 'health/chat', component: () => import('./pages/NursePage.vue'), meta: { ...meta, placesItself: true } },
     { path: 'health/reports', component: () => import('./pages/ReportsPage.vue'), meta },
     { path: 'health/story', component: () => import('./pages/StoryPage.vue'), meta },
+    { path: 'health/settings', component: () => import('./pages/HealthSettingsPage.vue'), meta },
     { path: 'health/trends', component: () => import('./pages/TrendsPage.vue'), meta },
     { path: 'health/trends/:tag', component: () => import('./pages/TrendPage.vue'), meta }
   ],

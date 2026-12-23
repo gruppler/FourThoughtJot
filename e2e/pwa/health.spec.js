@@ -83,7 +83,7 @@ test('the trend, reports, and conversation pages open on their own', async ({ pa
 test('everything to tap is large enough on a phone, and nothing runs off the side', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 760 })
   await login(page)
-  for (const [path, ready] of [['/health', '[data-test="trend"]'], ['/health/reports', '[data-test="report-summary"]'], ['/health/story', '[data-test="draft"], [data-test="story-text"]'], ['/health/trends/weight', '[data-test="trend-chart"]']]) {
+  for (const [path, ready] of [['/health', '[data-test="trend"]'], ['/health/reports', '[data-test="report-summary"]'], ['/health/settings', '[data-test="settings-member"]'], ['/health/story', '[data-test="draft"], [data-test="story-text"]'], ['/health/trends/weight', '[data-test="trend-chart"]']]) {
     await page.goto(node().appUrl + path)
     await expect(page.locator(ready).first()).toBeVisible()
     const small = await page.locator('.q-page').evaluate((el) => [...el.querySelectorAll('button, a.q-btn, [role="button"]')]
@@ -96,4 +96,29 @@ test('everything to tap is large enough on a phone, and nothing runs off the sid
     expect(small, path).toEqual([])
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), path).toBeLessThanOrEqual(0)
   }
+})
+
+// Last: it changes the models for the tests after it.
+test('an administrator chooses Self-Health’s models here, and a member only learns who does', async ({ page, browser }) => {
+  await login(page, 'admin')
+  await page.goto(`${node().appUrl}/health`)
+  await byTest(page, 'health-settings').click()
+  await byTest(page, 'admin-models-mode-api').click()
+  await byTest(page, 'admin-models-chat').click()
+  await page.getByRole('option', { name: 'Opus 5.5' }).click()
+  await byTest(page, 'admin-models-save').click()
+  await expect(byTest(page, 'admin-status')).toHaveText('Saved')
+  await page.reload()
+  await expect(page.getByText('Opus 5.5')).toBeVisible()
+  await expect(byTest(page, 'admin-models-save')).toBeDisabled()
+  // Iris's own are as they were.
+  const modes = await page.evaluate(async () => Promise.all(['', '/apps/self-health'].map(async (at) => (await (await fetch(`${at}/api/inference/settings`)).json()).mode)))
+  expect(modes).toEqual([expect.not.stringMatching(/^api$/), 'api'])
+
+  const other = await (await browser.newContext()).newPage()
+  await login(other)
+  await other.goto(`${node().appUrl}/health/settings`)
+  await expect(byTest(other, 'settings-member')).toBeVisible()
+  await expect(byTest(other, 'allow-external')).toBeVisible()
+  await expect(byTest(other, 'admin-models-mode')).toHaveCount(0)
 })

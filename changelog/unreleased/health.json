@@ -8,6 +8,10 @@
     {
       "type": "added",
       "description": "Health suggests the next useful step, such as asking the Doctor for a report, checking a prediction, or having your story written."
+    },
+    {
+      "type": "added",
+      "description": "Health has its own settings: what may read your private content and, for administrators, which models its agents use."
     }
   ],
   "deploy": "To show Health, serve Self-Health under /apps/self-health, as the README describes."

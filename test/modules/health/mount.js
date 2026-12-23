@@ -10,9 +10,9 @@ import health from 'src/modules/health/index.js'
 
 const Stub = { name: 'Stub', render: () => null }
 
-/** Opens a Health page at `path` for alice, with a fake Self-Health holding `changes`. */
-export async function openHealth (path = '/health', changes = {}, { prepare } = {}) {
-  rhizome.signIn('alice')
+/** Opens a Health page at `path` for alice (or `login`), with a fake Self-Health holding `changes`. */
+export async function openHealth (path = '/health', changes = {}, { prepare, login = 'alice' } = {}) {
+  rhizome.signIn(login)
   prepare?.()
   await useSessionStore().init()
   const fake = selfHealth(changes)
@@ -24,7 +24,8 @@ export async function openHealth (path = '/health', changes = {}, { prepare } = 
   await router.push(path)
   const wrapper = mount({ render: () => h(RouterView) }, { attachTo: document.body, global: { plugins: plugins(router) } })
   const store = useHealthStore()
-  await until(() => store.sections.state && Object.values(store.sections).every((s) => !s.loading))
+  // The settings page reads nothing of the person's health.
+  if (path !== '/health/settings') await until(() => store.sections.state && Object.values(store.sections).every((s) => !s.loading))
   await flushPromises()
   const find = (name) => wrapper.find(`[data-test="${name}"]`)
   return { ...fake, router, wrapper, health: store, find, all: (name) => wrapper.findAll(`[data-test="${name}"]`) }

@@ -39,6 +39,11 @@ export function selfHealth (changes = {}) {
     messages: [],
     revision: 0,
     nurse: () => [],
+    // Self-Health's own model settings, as `/api/inference` keeps them.
+    models: {
+      settings: { revision: 0, mode: 'legacy', selected_profile: null, profiles: {}, providers: [{ id: 'chatgpt', name: 'ChatGPT', connections: [] }], browser_signin_available: false },
+      catalog: [{ id: 'gpt-6-sol', name: 'GPT-6 Sol', tools: true }, { id: 'claude-opus-5-5', name: 'Opus 5.5', tools: true }]
+    },
     // The run's status for the Doctor and the Specialist.
     result: (agent) => ({ status: 'completed', result: agent === 'doctor' ? { report: {} } : { submission: { outcome: 'updated' } } }),
     failing: {},
@@ -102,6 +107,16 @@ export function selfHealth (changes = {}) {
       const { messages } = await wrote(request)
       state.messages = messages
       return { speaker_id: 'spk-alice', revision: ++state.revision }
+    },
+    'GET /api/inference/settings': () => state.models.settings,
+    'GET /api/inference/models': () => ({ models: state.models.catalog }),
+    'PUT /api/inference/settings': async ({ request }) => {
+      const { revision, mode, ...profile } = await wrote(request)
+      const { settings } = state.models
+      if (revision !== settings.revision) return HttpResponse.json({ error: 'Settings changed in another tab. Reload and try again.' }, { status: 409 })
+      state.models.settings = { ...settings, revision: revision + 1, mode, selected_profile: mode, profiles: { ...settings.profiles, [mode]: profile } }
+      state.inference = { available: true, reason: '', can_configure: true }
+      return state.models.settings
     },
     'GET /api/nurse/documents': () => ({ documents: [] })
   }
