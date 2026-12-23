@@ -55,11 +55,8 @@ async function mountChat (login = 'alice') {
   return { router, wrapper }
 }
 
-// The command menu is teleported to the body; only it is looked for there.
-const MENU = new Set(['chat-commands', 'chat-command', 'chat-command-none'])
-const scope = (wrapper, name) => (MENU.has(name) ? new DOMWrapper(document.body) : wrapper)
-const find = (wrapper, name) => scope(wrapper, name).find(`[data-test="${name}"]`)
-const findAll = (wrapper, name) => scope(wrapper, name).findAll(`[data-test="${name}"]`)
+const find = (wrapper, name) => wrapper.find(`[data-test="${name}"]`)
+const findAll = (wrapper, name) => wrapper.findAll(`[data-test="${name}"]`)
 
 /** The text of the tooltip of `el`, once shown. */
 async function tooltip (el) {
@@ -1306,18 +1303,19 @@ describe('ChatPage details', () => {
       expect(names(wrapper)).toEqual(['/clear'])
     })
 
-    it('puts the list away when its menu closes, and stays shut when the menu asks to open', async () => {
+    it('puts the list away with its close button, and the slash with it', async () => {
       const { wrapper } = await mountChat()
       const input = wrapper.find('textarea')
       await input.setValue('/')
-      const menu = wrapper.findComponent(QMenu)
-      menu.vm.hide()
+      await find(wrapper, 'chat-commands-panel-close').trigger('click')
       await flushPromises()
       expect(input.element.value).toBe('')
-      expect(find(wrapper, 'chat-commands').exists()).toBe(false)
-      menu.vm.show()
-      await flushPromises()
-      expect(find(wrapper, 'chat-commands').exists()).toBe(false)
+      await vi.waitFor(() => expect(find(wrapper, 'chat-commands').exists()).toBe(false))
+      // With nothing open, Escape in the box is left to the page.
+      const escape = new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true })
+      const left = vi.spyOn(escape, 'stopPropagation')
+      input.element.dispatchEvent(escape)
+      expect(left).not.toHaveBeenCalled()
     })
 
     it('integrates nothing while Iris answers, and keeps the thought when the node refuses its thread', async () => {
@@ -1695,20 +1693,33 @@ describe('ChatPage with documents', () => {
     await vi.waitFor(() => expect(find(wrapper, 'chat-documents').exists()).toBe(false))
   })
 
-  it('shows one of the documents, the thought search, and the commands at a time', async () => {
+  it('shows one of the documents, the thought search, the commands, and the recording at a time', async () => {
+    fakeSpeech()
     const { wrapper } = await mountChat()
     await vi.waitFor(() => expect(find(wrapper, 'chat-documents-open').exists()).toBe(true))
-    const shown = () => ['chat-documents-open', 'chat-reference-open', 'chat-commands-open'].map((name) => find(wrapper, name).attributes('aria-expanded'))
+    const shown = () => ['chat-documents-open', 'chat-reference-open', 'chat-commands-open', 'chat-record'].map((name) => find(wrapper, name).attributes('aria-expanded'))
     for (const [name, expected] of [
-      ['chat-documents-open', ['true', 'false', 'false']],
-      ['chat-reference-open', ['false', 'true', 'false']],
-      ['chat-documents-open', ['true', 'false', 'false']],
-      ['chat-commands-open', ['false', 'false', 'true']],
-      ['chat-documents-open', ['true', 'false', 'false']]
+      ['chat-documents-open', ['true', 'false', 'false', 'false']],
+      ['chat-reference-open', ['false', 'true', 'false', 'false']],
+      ['chat-record', ['false', 'false', 'false', 'true']],
+      // It records on beneath another.
+      ['chat-documents-open', ['true', 'false', 'false', 'false']],
+      ['chat-commands-open', ['false', 'false', 'true', 'false']],
+      ['chat-documents-open', ['true', 'false', 'false', 'false']],
+      ['chat-documents-open', ['false', 'false', 'false', 'false']]
     ]) {
       await find(wrapper, name).trigger('click')
       await flushPromises()
       expect(shown()).toEqual(expected)
+    }
+    expect(find(wrapper, 'chat-record').attributes('aria-label')).toBe('Stop recording')
+    // Each closes with its button and with Escape, alike.
+    for (const [name, panel] of [['chat-documents-open', 'chat-documents'], ['chat-reference-open', 'chat-reference-picker'], ['chat-commands-open', 'chat-commands-panel']]) {
+      for (const close of [() => find(wrapper, `${panel}-close`).trigger('click'), () => find(wrapper, panel).trigger('keydown', { key: 'Escape' })]) {
+        await find(wrapper, name).trigger('click')
+        await close()
+        await vi.waitFor(() => expect(find(wrapper, panel).exists()).toBe(false))
+      }
     }
   })
 
@@ -1787,6 +1798,15 @@ describe('ChatPage with documents', () => {
       await vi.waitFor(() => expect(find(wrapper, 'chat-recorder').exists()).toBe(false))
     })
 
+    it('stops from its panel, too', async () => {
+      const { wrapper } = await ready()
+      await record(wrapper)
+      speech.hear(['The river rose.', true])
+      await flushPromises()
+      await find(wrapper, 'recorder-stop').trigger('click')
+      await vi.waitFor(() => expect(rhizome.state.recordings).toHaveLength(1))
+    })
+
     it('waits among the documents while Iris is answering', async () => {
       rhizome.state.chatAnswer = null
       const { wrapper } = await ready()
@@ -1806,7 +1826,11 @@ describe('ChatPage with documents', () => {
       speech.hear(['The river rose.', true])
       await find(wrapper, 'chat-record').trigger('click')
       await vi.waitFor(() => expect(find(wrapper, 'recorder-hint').text()).toBe("This recording isn't saved yet."))
-      expect(find(wrapper, 'chat-document-problem').text()).toContain('full')
+      expect(find(wrapper, 'recorder-unsaved').text()).toContain('full')
+      // Put aside and taken up again, it is still there.
+      await find(wrapper, 'chat-recorder-close').trigger('click')
+      await vi.waitFor(() => expect(find(wrapper, 'chat-recorder').exists()).toBe(false))
+      await find(wrapper, 'chat-record').trigger('click')
       await find(wrapper, 'recorder-words').setValue('It rose.')
       server.resetHandlers()
       await find(wrapper, 'recorder-save').trigger('click')
@@ -1820,7 +1844,7 @@ describe('ChatPage with documents', () => {
       await vi.waitFor(() => expect(find(wrapper, 'recorder-hint').text()).toContain('speech pack'))
       await find(wrapper, 'recorder-install').trigger('click')
       await vi.waitFor(() => expect(find(wrapper, 'recorder-problem').text()).toContain("can't turn speech in your language"))
-      await find(wrapper, 'recorder-dismiss').trigger('click')
+      await find(wrapper, 'chat-recorder-close').trigger('click')
       await vi.waitFor(() => expect(find(wrapper, 'chat-recorder').exists()).toBe(false))
     })
   })

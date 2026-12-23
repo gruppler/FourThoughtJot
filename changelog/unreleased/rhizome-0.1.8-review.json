@@ -3,7 +3,7 @@
   "changes": [
     {
       "type": "fixed",
-      "description": "Stakes Iris proposes on nodes running Rhizome 0.1.8 show up in chat, to edit, stake, or discard."
+      "description": "On nodes that use Rhizome 0.1.8's own review queue, the stakes Iris proposes show up in chat to approve."
     },
     {
       "type": "changed",

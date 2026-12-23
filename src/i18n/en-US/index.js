@@ -517,6 +517,7 @@ export default {
   recordingUnavailable: "This browser can't turn speech in your language into text on this device.",
   recordingPackFailed: "The speech pack could not be downloaded.",
   Transcript: "Transcript",
+  Recording: "Recording",
   Download: "Download",
   discardAllConfirm: "Discard every stake {name} proposed here? This can't be undone.",
   "An earlier try to stake this may have worked. Check your thoughts before proposing it again.": "An earlier try to stake this may have worked. Check your thoughts before proposing it again.",

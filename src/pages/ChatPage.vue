@@ -9,6 +9,20 @@
   >
     <div ref="headerEl" class="chat-page__header row items-center no-wrap q-px-md">
       <div class="col text-h6">{{ t("askIris", { name: irisName }) }}</div>
+      <!-- A setting, kept: it opens nothing, as the message box's tools do. -->
+      <q-btn
+        v-if="allowed && chat.thinks"
+        data-test="chat-think"
+        round
+        flat
+        :color="settings.thinkFirst ? 'primary' : undefined"
+        :icon="icons.think"
+        :aria-label="t('thinkFirst', { name: irisName })"
+        :aria-pressed="String(settings.thinkFirst)"
+        @click="settings.setThinkFirst(!settings.thinkFirst)"
+      >
+        <q-tooltip>{{ t(settings.thinkFirst ? "thinkFirstOn" : "thinkFirstOff", { name: irisName }) }}</q-tooltip>
+      </q-btn>
       <q-btn
         v-if="allowed && chat.messages.length"
         data-test="clear"
@@ -391,91 +405,78 @@
              the form being edited has the room above the keyboard. -->
         <q-slide-transition>
         <div v-show="!composerFolded" class="chat-page__composer-fold">
-        <chat-references v-model:open="finding" class="q-px-md" :class="{ 'q-pt-sm': chat.attached.length || finding }" />
-        <chat-documents v-model:open="showingDocuments" class="q-px-md q-pt-sm" />
-        <chat-recorder v-if="recorder" :recorder="recorder" class="q-px-md q-pt-sm" />
+        <!-- One panel at a time, each over the same spot. -->
+        <chat-references :open="shown === 'references'" class="chat-page__attached" @update:open="closePanel()" />
+        <chat-documents :open="shown === 'documents'" @update:open="closePanel()" />
+        <chat-recorder v-if="recorder" :open="shown === 'recording'" :recorder="recorder" @close="closePanel()" />
+        <!-- Typing `/` keeps the input focused; the `/` button puts the focus in the list instead. -->
+        <chat-panel :open="shown === 'commands'" name="chat-commands-panel" :title="t('Commands')" @close="closePanel()">
+          <q-list
+            ref="commandsEl"
+            data-test="chat-commands"
+            class="chat-page__commands"
+            role="listbox"
+            :aria-label="t('Commands')"
+            :tabindex="menuOpen ? 0 : -1"
+            @keydown.down="moveCommand($event, 1)"
+            @keydown.up="moveCommand($event, -1)"
+            @keydown.enter.prevent="pickCommand"
+            @keydown.tab.exact="pickCommand"
+            @keydown.esc="closePanel"
+          >
+            <q-item
+              v-for="(command, index) in commandList"
+              :key="command.name"
+              data-test="chat-command"
+              class="chat-page__command"
+              :dense="!narrow"
+              clickable
+              tabindex="-1"
+              role="option"
+              :active="index === commandIndex"
+              active-class="chat-page__command--active"
+              :aria-selected="String(index === commandIndex)"
+              @mousedown.prevent
+              @mouseenter="commandIndex = index"
+              @click="runCommand(command)"
+            >
+              <q-item-section avatar class="chat-page__command-icon"><q-icon :name="command.icon" size="20px" /></q-item-section>
+              <q-item-section>
+                <!-- On a phone, roomy items with the help on its own line. -->
+                <template v-if="narrow">
+                  <q-item-label class="text-weight-medium">/{{ command.name }}</q-item-label>
+                  <q-item-label caption>{{ commandHelp(command) }}</q-item-label>
+                </template>
+                <q-item-label v-else class="row no-wrap items-baseline">
+                  <span class="text-weight-medium q-mr-sm">/{{ command.name }}</span>
+                  <span class="text-caption text-grey-7 ellipsis">{{ commandHelp(command) }}</span>
+                </q-item-label>
+              </q-item-section>
+            </q-item>
+            <q-item v-if="commandList && !commandList.length" data-test="chat-command-none" :dense="!narrow">
+              <q-item-section class="text-caption text-grey-7">{{ t("No commands match") }}</q-item-section>
+            </q-item>
+          </q-list>
+        </chat-panel>
         <!-- On a phone the message gets the full width, and the tools and Send
              share a row beneath it, each still a full-size target. -->
         <form
-          ref="composerEl"
           class="chat-page__composer row items-end no-wrap q-pa-md"
           :class="{ 'chat-page__composer--stacked': narrow }"
           data-test="composer"
           @submit.prevent="send"
         >
-          <!-- Above the box, as wide as it: typing `/` keeps the input focused;
-               the `/` button puts the focus in the list instead. -->
-          <q-menu
-            v-if="composerEl"
-            :model-value="Boolean(commandList)"
-            :target="composerEl"
-            no-parent-event
-            :no-focus="!menuOpen"
-            :no-refocus="!menuOpen"
-            anchor="top left"
-            self="bottom left"
-            fit
-            :offset="[0, 4]"
-            max-height="40vh"
-            class="chat-page__commands"
-            @update:model-value="(shown) => shown || closeCommands()"
-          >
-            <q-list
-              ref="commandsEl"
-              data-test="chat-commands"
-              role="listbox"
-              :aria-label="t('Commands')"
-              :tabindex="menuOpen ? 0 : -1"
-              @keydown.down="moveCommand($event, 1)"
-              @keydown.up="moveCommand($event, -1)"
-              @keydown.enter.prevent="pickCommand"
-              @keydown.tab.exact="pickCommand"
-              @keydown.esc="closeCommands"
-            >
-              <q-item
-                v-for="(command, index) in commandList"
-                :key="command.name"
-                data-test="chat-command"
-                :dense="!narrow"
-                clickable
-                tabindex="-1"
-                role="option"
-                :active="index === commandIndex"
-                active-class="chat-page__command--active"
-                :aria-selected="String(index === commandIndex)"
-                @mousedown.prevent
-                @mouseenter="commandIndex = index"
-                @click="runCommand(command)"
-              >
-                <q-item-section avatar class="chat-page__command-icon"><q-icon :name="command.icon" size="20px" /></q-item-section>
-                <q-item-section>
-                  <!-- On a phone, roomy items with the help on its own line. -->
-                  <template v-if="narrow">
-                    <q-item-label class="text-weight-medium">/{{ command.name }}</q-item-label>
-                    <q-item-label caption>{{ commandHelp(command) }}</q-item-label>
-                  </template>
-                  <q-item-label v-else class="row no-wrap items-baseline">
-                    <span class="text-weight-medium q-mr-sm">/{{ command.name }}</span>
-                    <span class="text-caption text-grey-7 ellipsis">{{ commandHelp(command) }}</span>
-                  </q-item-label>
-                </q-item-section>
-              </q-item>
-              <q-item v-if="commandList && !commandList.length" data-test="chat-command-none" :dense="!narrow">
-                <q-item-section class="text-caption text-grey-7">{{ t("No commands match") }}</q-item-section>
-              </q-item>
-            </q-list>
-          </q-menu>
           <div class="chat-page__tools row no-wrap items-center" data-test="chat-tools">
             <q-btn
               data-test="chat-reference-open"
               round
               flat
-              :color="finding ? 'primary' : undefined"
+              :color="shown === 'references' ? 'primary' : undefined"
               :icon="icons.reference"
               :aria-label="t('referToThought', { name: irisName })"
-              :aria-expanded="String(finding)"
+              :aria-expanded="String(shown === 'references')"
               :disable="!chat.loaded"
-              @click="finding = !finding"
+              @click="togglePanel('references')"
             >
               <q-tooltip>{{ t("referToThought", { name: irisName }) }}</q-tooltip>
             </q-btn>
@@ -483,10 +484,10 @@
               data-test="chat-commands-open"
               round
               flat
-              :color="commandList ? 'primary' : undefined"
+              :color="shown === 'commands' ? 'primary' : undefined"
               :icon="icons.commands"
               :aria-label="t('Commands')"
-              :aria-expanded="String(Boolean(commandList))"
+              :aria-expanded="String(shown === 'commands')"
               :disable="!chat.loaded"
               @click="toggleCommands"
             >
@@ -497,11 +498,11 @@
               data-test="chat-documents-open"
               round
               flat
-              :color="showingDocuments ? 'primary' : undefined"
+              :color="shown === 'documents' ? 'primary' : undefined"
               :icon="icons.attach"
               :aria-label="t('documentsFor', { name: irisName })"
-              :aria-expanded="String(showingDocuments)"
-              @click="showingDocuments = !showingDocuments"
+              :aria-expanded="String(shown === 'documents')"
+              @click="togglePanel('documents')"
             >
               <q-badge v-if="documents.documents.length" data-test="chat-documents-count" floating color="primary" text-color="on-primary">{{ documents.documents.length }}</q-badge>
               <q-tooltip>{{ t("documentsFor", { name: irisName }) }}</q-tooltip>
@@ -511,26 +512,14 @@
               data-test="chat-record"
               round
               flat
-              :color="recording ? 'negative' : undefined"
+              :color="recording ? 'negative' : shown === 'recording' ? 'primary' : undefined"
               :icon="recording ? icons.stop : icons.record"
               :aria-label="recording ? t('Stop recording') : t('Record what you say')"
-              :disable="!recording && (recorder.state.value !== 'idle' || chat.running)"
-              @click="recording ? recorder.stop() : recorder.start()"
+              :aria-expanded="String(shown === 'recording')"
+              :disable="recorder.state.value === 'idle' && chat.running"
+              @click="record"
             >
               <q-tooltip>{{ recording ? t("Stop recording") : t("Record what you say") }}</q-tooltip>
-            </q-btn>
-            <q-btn
-              v-if="chat.thinks"
-              data-test="chat-think"
-              round
-              flat
-              :color="settings.thinkFirst ? 'primary' : undefined"
-              :icon="icons.think"
-              :aria-label="t('thinkFirst', { name: irisName })"
-              :aria-pressed="String(settings.thinkFirst)"
-              @click="settings.setThinkFirst(!settings.thinkFirst)"
-            >
-              <q-tooltip>{{ t(settings.thinkFirst ? "thinkFirstOn" : "thinkFirstOff", { name: irisName }) }}</q-tooltip>
             </q-btn>
           </div>
           <q-input
@@ -548,7 +537,7 @@
             @keydown.down="moveCommand($event, 1)"
             @keydown.up="moveCommand($event, -1)"
             @keydown.tab.exact="pickCommand"
-            @keydown.esc="closeCommands"
+            @keydown.esc="closePanel"
           />
           <q-btn
             v-if="chat.running"
@@ -614,6 +603,7 @@ import StakeProposal from "components/StakeProposal.vue";
 import ChatReferences from "components/ChatReferences.vue";
 import ChatDocuments from "components/ChatDocuments.vue";
 import ChatRecorder from "components/ChatRecorder.vue";
+import ChatPanel from "components/ChatPanel.vue";
 import { useChatDocumentsStore } from "stores/chat-documents";
 import { canRecord, useRecorder } from "src/composables/recorder.js";
 import UndoToast from "components/UndoToast.vue";
@@ -642,7 +632,7 @@ const REGENERATE_HINTS = [
 
 export default defineComponent({
   name: "ChatPage",
-  components: { StakeProposal, ChatReferences, ChatDocuments, ChatRecorder, ThoughtReference, UndoToast },
+  components: { StakeProposal, ChatReferences, ChatDocuments, ChatRecorder, ChatPanel, ThoughtReference, UndoToast },
   setup() {
     const { t } = useI18n();
     const irisName = useIrisName();
@@ -662,7 +652,6 @@ export default defineComponent({
     // draft or raising a keyboard; the input takes focus once one is picked.
     const menuOpen = ref(false);
     const commandsEl = ref(null);
-    const composerEl = ref(null);
     const narrow = computed(() => $q.screen.lt.sm);
     const commandList = computed(() => {
       const typed = commandQuery(draft.value);
@@ -688,9 +677,8 @@ export default defineComponent({
       await nextTick();
       commandsEl.value?.$el?.focus();
     }
-    function closeCommands(event) {
+    function closeCommands() {
       if (!commandList.value) return;
-      event?.stopPropagation();
       if (commandQuery(draft.value) !== null) draft.value = "";
       menuOpen.value = false;
     }
@@ -735,23 +723,23 @@ export default defineComponent({
       draft.value = t(promptKey(command, chat.attached.length > 0), { name: irisName.value });
       focusInput();
     }
-    // Whether the search for a thought to refer to is open.
-    const finding = ref(false);
-    // The search and the command list open over the same spot, so one at a time.
-    const showingDocuments = ref(false);
-    watch(finding, (open) => {
-      if (!open) return;
-      closeCommands();
-      showingDocuments.value = false;
-    });
+    // The panel open above the message box. The commands show while a `/` is typed, too.
+    const panel = ref(null);
+    const shown = computed(() => (commandList.value ? "commands" : panel.value));
     watch(() => Boolean(commandList.value), (open) => {
-      if (open) finding.value = showingDocuments.value = false;
+      if (open) panel.value = null;
     });
-    watch(showingDocuments, (open) => {
-      if (!open) return;
+    function openPanel(name) {
       closeCommands();
-      finding.value = false;
-    });
+      panel.value = name;
+    }
+    function closePanel(event) {
+      if (!shown.value) return;
+      event?.stopPropagation();
+      closeCommands();
+      panel.value = null;
+    }
+    const togglePanel = (name) => (shown.value === name ? closePanel() : openPanel(name));
 
     const documents = useChatDocumentsStore();
     // Files dragged onto the page are added to the documents.
@@ -765,7 +753,7 @@ export default defineComponent({
       if (!dropping.value) return;
       event.preventDefault();
       dropping.value = false;
-      showingDocuments.value = true;
+      openPanel("documents");
       documents.add([...event.dataTransfer.files]);
     }
 
@@ -773,16 +761,34 @@ export default defineComponent({
     async function saveTranscript(text) {
       const name = `Transcript-${new Date().toISOString().replace(/[:.]/g, "-")}.txt`;
       const [saved] = await documents.add([new File([text], name, { type: "text/plain" })]);
-      // What went wrong shows among the documents, as does one to review once Iris is free.
-      if (!saved || chat.running) showingDocuments.value = true;
+      if (!saved) return false;
+      // One to review once Iris is free waits among the documents.
+      if (chat.running) openPanel("documents");
       else {
         chat.reviewRecording(saved);
         scrollDown();
       }
-      return Boolean(saved);
+      return true;
     }
     const recorder = canRecord() ? useRecorder({ save: saveTranscript }) : null;
     const recording = computed(() => recorder?.state.value === "recording");
+    // Its panel can be closed, or make way for another, while it records on.
+    function record() {
+      if (recording.value) {
+        openPanel("recording");
+        recorder.stop();
+      } else if (recorder.state.value === "idle") {
+        openPanel("recording");
+        recorder.start();
+      } else togglePanel("recording");
+    }
+    if (recorder) {
+      watch(recorder.state, (state) => {
+        // Words not saved ask for attention; those saved are done with.
+        if (state === "draft") openPanel("recording");
+        else if (state === "idle" && !recorder.problem.value && panel.value === "recording") panel.value = null;
+      }, { immediate: true });
+    }
 
     async function clear() {
       if (await chat.clear()) await documents.clear();
@@ -1022,14 +1028,14 @@ export default defineComponent({
       toggleCommands,
       menuOpen,
       commandsEl,
-      composerEl,
       narrow,
-      closeCommands,
+      shown,
+      togglePanel,
+      closePanel,
+      record,
       moveCommand,
       pickCommand,
       runCommand,
-      finding,
-      showingDocuments,
       documents,
       session,
       dropping,
@@ -1105,9 +1111,10 @@ export default defineComponent({
   position: sticky;
   top: var(--jot-header-height, 50px);
   z-index: 2;
+  /* The same height whether or not its buttons, some known only later, show. */
   min-height: 56px;
-  padding-top: 8px;
-  padding-bottom: 8px;
+  padding-top: 4px;
+  padding-bottom: 4px;
   gap: 8px;
   background: var(--jot-surface);
   box-shadow: 0 4px 6px -2px rgba(0, 0, 0, 0.35);
@@ -1339,6 +1346,23 @@ export default defineComponent({
 .body--dark .chat-page__composer {
   box-shadow: 0 -4px 6px -2px rgba(0, 0, 0, 0.6);
 }
+.chat-page__attached :deep(.chat-references__list) {
+  padding: 8px 16px 0;
+}
+.chat-page__commands:focus {
+  outline: none;
+}
+.chat-page__command {
+  padding: 4px 8px;
+  border-radius: 4px;
+}
+.chat-page__command--active {
+  color: inherit;
+  background: var(--jot-surface-hover);
+}
+.chat-page__command-icon {
+  min-width: 36px;
+}
 .chat-page__tools {
   gap: 8px;
 }
@@ -1383,19 +1407,5 @@ export default defineComponent({
 }
 .chat-page__message--user .thought-strip.thought-reference:hover {
   background: color-mix(in srgb, var(--jot-surface) 90%, #7f7f7f);
-}
-/* The command menu is teleported to the body, out of reach of scoped styles. */
-.chat-page__commands {
-  border-radius: 8px;
-}
-.chat-page__command--active {
-  color: inherit;
-  background: rgba(127, 127, 127, 0.18); /* translucent-ok: on the command menu */
-}
-.chat-page__command-icon {
-  min-width: 36px;
-}
-.chat-page__commands .q-list:focus {
-  outline: none;
 }
 </style>

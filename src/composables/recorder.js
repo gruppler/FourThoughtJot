@@ -5,6 +5,8 @@ import { holdUpdate } from 'src/services/app-update.js'
 const PREFIX = 'fourthought-transcript:'
 // A browser ends a recognition in silence, or after a while; it starts again this much later.
 const AGAIN_MS = 250
+/** How long Stop waits for the browser's last words. Not every browser says when it has ended. */
+export const STOP_WAIT_MS = 1500
 
 const recognizer = () => globalThis.SpeechRecognition ?? globalThis.webkitSpeechRecognition
 
@@ -22,8 +24,8 @@ export function canRecord () {
  * - `starting` (also while downloading), `recording`, `saving`;
  * - `draft`: words not saved yet, kept in this tab through a refresh.
  *
- * `words` are those recognised so far. `stop()` ends the recording and saves
- * its words with `save(text)`, which resolves whether they were; `keep()`
+ * `words` are those recognised so far. `stop()` ends the recording, whether or
+ * not the browser says it has, and saves its words with `save(text)`, which resolves whether they were; `keep()`
  * tries that again and `discard()` drops them. `problem` is an i18n key, or
  * null.
  */
@@ -35,8 +37,10 @@ export function useRecorder ({ save, lang = globalThis.navigator.language || 'en
   const options = { langs: [lang], processLocally: true }
   let engine = null
   let again = null
+  let ending = null
   // What is settled of the words; the rest may still change.
   let settled = ''
+  let rest = ''
   let stopping = false
 
   const key = () => `${PREFIX}${session.nodeUrl}\n${session.speakerId}`
@@ -51,6 +55,8 @@ export function useRecorder ({ save, lang = globalThis.navigator.language || 'en
 
   function release () {
     clearTimeout(again)
+    clearTimeout(ending)
+    again = ending = null
     if (engine) {
       engine.onend = engine.onresult = engine.onerror = null
       engine.abort()
@@ -73,11 +79,26 @@ export function useRecorder ({ save, lang = globalThis.navigator.language || 'en
 
   function discard () {
     release()
-    settled = ''
+    settled = rest = ''
     words.value = ''
     problem.value = null
     keepDraft('')
     state.value = 'idle'
+  }
+
+  /** Takes the words that might still have changed as they are: no more will come of them. */
+  function settle () {
+    if (rest.trim()) settled += `${rest.trim()}\n`
+    rest = ''
+    words.value = settled
+  }
+
+  function finish () {
+    release()
+    settle()
+    // One that broke off is kept to look over, not sent on.
+    if (stopping) keep()
+    else state.value = settled ? 'draft' : 'idle'
   }
 
   function listen () {
@@ -86,13 +107,13 @@ export function useRecorder ({ save, lang = globalThis.navigator.language || 'en
     Object.assign(engine, { processLocally: true, lang, continuous: true, interimResults: true })
     let failed = false
     engine.onresult = (event) => {
-      let rest = ''
+      rest = ''
       for (const result of [...event.results].slice(event.resultIndex)) {
         if (result.isFinal) settled += `${result[0].transcript.trim()}\n`
         else rest += result[0].transcript
       }
-      keepDraft(settled)
       words.value = settled + rest
+      keepDraft(words.value)
     }
     engine.onerror = ({ error }) => {
       if (error === 'no-speech') return
@@ -100,18 +121,17 @@ export function useRecorder ({ save, lang = globalThis.navigator.language || 'en
       problem.value = error === 'not-allowed' ? 'recordingNotAllowed' : 'recordingStopped'
     }
     engine.onend = () => {
-      if (!stopping && !failed) {
-        again = setTimeout(() => {
-          again = null
+      settle()
+      if (stopping || failed) return finish()
+      again = setTimeout(() => {
+        again = null
+        try {
           engine.start()
-        }, AGAIN_MS)
-        return
-      }
-      release()
-      words.value = settled
-      // One that broke off is kept to look over, not sent on.
-      if (stopping) keep()
-      else state.value = settled ? 'draft' : 'idle'
+        } catch {
+          problem.value = 'recordingStopped'
+          finish()
+        }
+      }, AGAIN_MS)
     }
     engine.start()
     state.value = 'recording'
@@ -122,7 +142,7 @@ export function useRecorder ({ save, lang = globalThis.navigator.language || 'en
     state.value = 'starting'
     problem.value = null
     stopping = false
-    settled = ''
+    settled = rest = ''
     words.value = ''
     try {
       const found = await recognizer().available(options)
@@ -152,12 +172,11 @@ export function useRecorder ({ save, lang = globalThis.navigator.language || 'en
 
   function stop () {
     stopping = true
+    state.value = 'saving'
     // Between two recognitions there is none to end.
-    if (again) {
-      clearTimeout(again)
-      again = null
-      engine.onend()
-    } else engine.stop()
+    if (again) return finish()
+    ending = setTimeout(finish, STOP_WAIT_MS)
+    engine.stop()
   }
 
   /** The speaker's own changes to a draft. */

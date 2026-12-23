@@ -4,7 +4,7 @@ import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, resetApp } from '../helpers/app.js'
 import { fakeSpeech } from '../fakes/speech.js'
 import { useSessionStore } from 'src/stores/session.js'
-import { canRecord, useRecorder } from 'src/composables/recorder.js'
+import { STOP_WAIT_MS, canRecord, useRecorder } from 'src/composables/recorder.js'
 
 let speech, scope, save
 
@@ -46,7 +46,7 @@ describe('canRecord', () => {
 })
 
 describe('useRecorder', () => {
-  it('writes down what is said on this device, and saves what is settled', async () => {
+  it('writes down what is said on this device, and saves all of it', async () => {
     const r = recorder({ lang: 'nl-NL' })
     await r.start()
     expect(speech.Recognition.available).toHaveBeenCalledWith({ langs: ['nl-NL'], processLocally: true })
@@ -56,7 +56,7 @@ describe('useRecorder', () => {
     expect(r.words.value).toBe('The river rose.\nand then')
     r.stop()
     await vi.waitFor(() => expect(r.state.value).toBe('idle'))
-    expect(save).toHaveBeenCalledExactlyOnceWith('The river rose.')
+    expect(save).toHaveBeenCalledExactlyOnceWith('The river rose.\nand then')
     expect(r.words.value).toBe('')
     expect(sessionStorage).toHaveLength(0)
   })
@@ -82,6 +82,36 @@ describe('useRecorder', () => {
     r.stop()
     await vi.waitFor(() => expect(save).toHaveBeenCalledWith('One.\nTwo.'))
     expect(engine.stop).not.toHaveBeenCalled()
+  })
+
+  it("stops when asked, even where the browser never says it has ended", async () => {
+    vi.useFakeTimers()
+    const r = recorder()
+    await r.start()
+    const [engine] = speech.engines
+    engine.stop = vi.fn()
+    speech.hear(['The river', false])
+    r.stop()
+    // At once for the speaker; the browser's last words may still come.
+    expect(r.state.value).toBe('saving')
+    expect(engine.stop).toHaveBeenCalled()
+    speech.hear(['The river rose.', false])
+    await vi.advanceTimersByTimeAsync(STOP_WAIT_MS)
+    expect(engine.abort).toHaveBeenCalled()
+    expect(save).toHaveBeenCalledExactlyOnceWith('The river rose.')
+    expect(r.state.value).toBe('idle')
+  })
+
+  it('keeps its words when it cannot go on after a silence', async () => {
+    vi.useFakeTimers()
+    const r = recorder()
+    await r.start()
+    const [engine] = speech.engines
+    speech.hear(['One', false])
+    engine.start.mockImplementation(() => { throw new Error('InvalidStateError') })
+    engine.onend()
+    await vi.advanceTimersByTimeAsync(250)
+    expect([r.state.value, r.problem.value, r.words.value]).toEqual(['draft', 'recordingStopped', 'One\n'])
   })
 
   it('keeps the words of one that broke off, to look over and save', async () => {
