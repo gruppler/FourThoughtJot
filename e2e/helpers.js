@@ -19,7 +19,8 @@ export async function login (page, who = 'member', { irisReview = false, confirm
   await page.addInitScript((on) => localStorage.setItem('fourthought-iris-review', on ? '1' : '0'), irisReview)
   // Nor does it ask first, unless a test asks for that. The setting is written
   // from a static file of the app's origin, before the app runs and reads it.
-  await page.goto(`${appUrl}/favicon.ico`)
+  // (Not favicon.ico, which Playwright refuses to load once a spec sets a route.)
+  await page.goto(`${appUrl}/icons/favicon-32x32.png`)
   await page.evaluate((on) => new Promise((resolve, reject) => {
     const req = indexedDB.open('jot', 1)
     req.onupgradeneeded = () => req.result.createObjectStore('kv')

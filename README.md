@@ -589,6 +589,7 @@ The end-to-end tests need a Rhizome checkout at `v0.1.8` with `uv sync` run. The
 
 - Playwright needs Chromium: `npx playwright install chromium`.
 - `yarn e2e:firefox` builds the Firefox extension and runs Firefox through `web-ext`, so the command needs a display. Use `xvfb-run -a yarn e2e:firefox` on a headless machine. `FIREFOX_BIN` overrides the default `/usr/bin/firefox`.
+- The Health tests need a [Self-Health](https://github.com/speakerjohnash/self-health) checkout at `../self-health`, or at the path in `SELF_HEALTH_DIR`, and are skipped without one. It runs on Rhizome's Python, beside the throwaway node and under the same temporary `HOME`, so `~/.self-health` is never touched, and with a model key that doesn't work, so no agent answers.
 - The Iris suggest and distill tests are skipped unless the node has a model key.
 
 CI (`.github/workflows/ci.yml`) runs lint, unit tests, and all three builds, then the end-to-end tests against a Rhizome clone placed beside Jot.

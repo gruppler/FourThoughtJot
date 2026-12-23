@@ -5,6 +5,7 @@ import { NODE, server } from '../msw/server.js'
 import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, memoryRouter, resetApp } from '../helpers/app.js'
 import createAppRouter, { authGuard } from 'src/router/index.js'
+import { MODULES } from 'src/modules/index.js'
 import routes from 'src/router/routes.js'
 import { leavingSession, watchSessionExpiry } from 'src/router/session-redirect.js'
 import { useSessionStore } from 'src/stores/session.js'
@@ -118,7 +119,8 @@ describe('routes', () => {
       ['compose', true],
       ['settings', true],
       ['admin', true],
-      ['health', true],
+      // Every page of a module needs a session.
+      ...MODULES.flatMap((module) => module.routes.map((r) => [r.path, true])),
       ['options', false]
     ])
   })

@@ -7,7 +7,7 @@
           <div class="text-body1">{{ nameOf(question.tag) }}</div>
           <start-tracking :tag="question.tag" />
         </template>
-        <q-expansion-item v-if="question.reasoning" dense dense-toggle data-test="question-why" class="text-grey-7" :label="t('health.why')">
+        <q-expansion-item v-if="question.reasoning" dense-toggle data-test="question-why" class="text-grey-7" :label="t('health.why')">
           <health-prose class="q-pa-sm" :text="question.reasoning" />
         </q-expansion-item>
       </q-card-section>

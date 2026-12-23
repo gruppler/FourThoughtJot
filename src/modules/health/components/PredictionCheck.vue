@@ -7,7 +7,7 @@
       <reading-field v-if="read && happened.after === null && health.canRun && health.definition(prediction.outcome)" :tag="prediction.outcome" />
       <template v-if="health.canRun">
         <div class="row items-center prediction-check__answers" role="group" :aria-label="t('health.didYou')">
-          <span>{{ t("health.didYou") }}</span>
+          <span class="prediction-check__asked">{{ t("health.didYou") }}</span>
           <q-btn
             v-for="answer in ANSWERS"
             :key="answer"
@@ -92,5 +92,10 @@ export default defineComponent({
 }
 .prediction-check__answers {
   gap: 8px;
+}
+@media (max-width: 599px) {
+  .prediction-check__asked {
+    flex: 0 0 100%;
+  }
 }
 </style>

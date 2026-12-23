@@ -71,7 +71,7 @@
           <h2 class="text-subtitle1 q-ma-none">{{ written ? t("health.updateStory") : t("health.storySoFar") }}</h2>
           <div v-if="!written" class="text-grey-7">{{ t("health.nextStory") }}</div>
           <q-input v-model="notes" data-test="story-notes" autogrow outlined :label="t('health.background')" :hint="t('health.backgroundHint')" />
-          <q-expansion-item v-if="written" dense dense-toggle data-test="how-much" :label="t('health.howMuch')">
+          <q-expansion-item v-if="written" dense-toggle data-test="how-much" :label="t('health.howMuch')">
             <q-option-group v-model="mode" type="radio" :options="MODES.map((value) => ({ value, label: t(`health.mode${value[0].toUpperCase()}${value.slice(1)}`) }))" />
           </q-expansion-item>
           <q-btn data-test="write-story" class="jot-action jot-h44 self-start" unelevated no-caps color="primary" text-color="on-primary" :label="t(written ? 'health.updateStory' : 'health.writeStory')" @click="write" />

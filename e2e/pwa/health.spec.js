@@ -1,0 +1,96 @@
+import { expect, test } from '@playwright/test'
+import { byTest, login, node } from '../helpers.js'
+
+/** Health with a real Self-Health beside the node (`e2e/fixtures/self-health.py`). Agents' work is seeded; none runs. */
+test.skip(() => !node().healthUrl, 'needs a Self-Health checkout (SELF_HEALTH_DIR)')
+
+const PREFIX = '/apps/self-health'
+const tab = (page) => page.locator('a[href="/health"]')
+
+test('without Self-Health at the address there is no Health', async ({ page }) => {
+  // As a server without the rule for it answers: with the app's own page.
+  await page.route(`**${PREFIX}/**`, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!DOCTYPE html><title>Jot</title>' }))
+  await login(page)
+  await expect(byTest(page, 'compose').or(page.locator('a[href="/chat"]')).first()).toBeVisible()
+  await expect(tab(page)).toHaveCount(0)
+  await page.goto(`${node().appUrl}/health`)
+  await expect(page).toHaveURL(`${node().appUrl}/`)
+})
+
+test('the page shows the member’s own health, and asks before private content goes out', async ({ page }) => {
+  const runs = []
+  page.on('request', (request) => { if (/\/run$/.test(request.url())) runs.push(request.url()) })
+  await login(page)
+  await page.goto(node().appUrl)
+  await tab(page).first().click()
+  // Outside models may not read private content until the person allows it.
+  await expect(byTest(page, 'allow-external')).toHaveAttribute('aria-checked', 'false')
+  await expect(byTest(page, 'tell-input')).toHaveCount(0)
+  await byTest(page, 'allow-external').click()
+  await expect(byTest(page, 'tell-input')).toBeVisible()
+
+  await expect(byTest(page, 'check-predicted')).toHaveText('Fiber at 30 g → weight down about 2 lbs')
+  await expect(byTest(page, 'check-result')).toContainText('You logged fiber on 6 days, 24 g on average.')
+  await expect(byTest(page, 'question')).toHaveCount(2)
+  await expect(byTest(page, 'next-text')).toContainText('Your story has an update')
+  await expect(page.locator('[data-test="trend"][data-tag="weight"] svg')).toBeVisible()
+  await expect(byTest(page, 'lately')).toContainText('Slept seven hours')
+
+  // Nothing of the administrator's, and nothing ran.
+  await expect(page.locator('[data-test="trend"][data-tag="peakFlow"]')).toHaveCount(0)
+  await expect(page.locator('main, .q-page')).not.toContainText('Administrator\'s own headache')
+  expect(runs).toEqual([])
+})
+
+test('a waiting reading is recorded when approved, and a story update when approved', async ({ page }) => {
+  await login(page)
+  await page.goto(`${node().appUrl}/health`)
+  const waiting = byTest(page, 'reading-proposal')
+  await expect(waiting).toContainText('97')
+  await expect(byTest(page, 'reading-proposal-late')).toHaveText('Will be recorded as today')
+  await byTest(waiting, 'proposal-stake').click()
+  await expect(waiting).toHaveCount(0)
+  await expect(page.locator('[data-test="trend"][data-tag="bloodOxygen"]')).toContainText('97')
+
+  await page.goto(`${node().appUrl}/health/story`)
+  await expect(byTest(page, 'draft-changes')).toContainText('four weeks of weight and mood')
+  await byTest(page, 'approve').click()
+  await expect(byTest(page, 'draft')).toHaveCount(0)
+  await expect(byTest(page, 'story-text')).toContainText('mood grew steadier')
+})
+
+test('something new the Doctor asks about can be tracked', async ({ page }) => {
+  await login(page)
+  await page.goto(`${node().appUrl}/health`)
+  const question = page.locator('[data-test="question"][data-tag="sleepHours"]')
+  await byTest(question, 'start-tracking').click()
+  await byTest(question, 'tracking-create').click()
+  await expect(byTest(question, 'reading')).toBeVisible()
+})
+
+test('the trend, reports, and conversation pages open on their own', async ({ page }) => {
+  await login(page)
+  await page.goto(`${node().appUrl}/health/trends/weight`)
+  await expect(byTest(page, 'trend-chart').locator('path')).toBeVisible()
+  await expect(byTest(page, 'trend-reading').first()).toContainText('lbs')
+  await page.goto(`${node().appUrl}/health/reports`)
+  await expect(byTest(page, 'report-summary')).toContainText('eased down over four weeks')
+  await expect(byTest(page, 'report-links')).toContainText('Caffeine and stress rise together, strongly')
+  await page.goto(`${node().appUrl}/health/chat`)
+  await expect(byTest(page, 'empty')).toContainText('Tell the Nurse in your own words')
+})
+
+test('everything to tap is large enough on a phone, and nothing runs off the side', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 760 })
+  await login(page)
+  for (const [path, ready] of [['/health', '[data-test="trend"]'], ['/health/reports', '[data-test="report-summary"]'], ['/health/story', '[data-test="draft"], [data-test="story-text"]'], ['/health/trends/weight', '[data-test="trend-chart"]']]) {
+    await page.goto(node().appUrl + path)
+    await expect(page.locator(ready).first()).toBeVisible()
+    const small = await page.locator('.q-page').evaluate((el) => [...el.querySelectorAll('button, a.q-btn, [role="button"]')]
+      // Jot's own thought cards have sizes of their own.
+      .filter((b) => !b.closest('[data-test="lately"]') && b.checkVisibility() && b.getBoundingClientRect().height < 43.5)
+      .map((b) => `${b.dataset.test ?? b.className}: ${b.getBoundingClientRect().height}`))
+    expect(small, path).toEqual([])
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), path).toBeLessThanOrEqual(0)
+  }
+})

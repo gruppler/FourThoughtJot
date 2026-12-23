@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { freePort, killGroup, startNode } from './fixtures/rhizome-node.js'
+import { startSelfHealth } from './fixtures/self-health.js'
 import { RUN_MARKER, appendCapped, guardCleanup, isRunHome, signalOwnedGroup } from './fixtures/process-utils.js'
 import { NODE_FILE } from './node-file.js'
 import globalTeardown from './global-teardown.js'
@@ -24,7 +25,8 @@ async function waitForApp (url, child, log) {
 }
 
 /**
- * Starts the Rhizome node, then `quasar dev -m pwa` proxying to it, unless
+ * Starts the Rhizome node and, where there is a checkout of it, Self-Health
+ * beside it, then `quasar dev -m pwa` proxying to them, unless
  * `JOT_E2E_NO_APP=1` (set by `yarn e2e:chromium`), which leaves out the dev
  * server and `appUrl`. What is running is recorded in `e2e/.node.json` as
  * soon as it exists (`url`, `home`, `pids.rhizome`, then `pids.vite`, then
@@ -45,8 +47,10 @@ export default async function globalSetup () {
   save()
 
   let vite = null
+  let health = null
   const release = guardCleanup(() => {
     if (vite) signalOwnedGroup(vite.pid, node.home, 'quasar', 'SIGKILL')
+    if (health) signalOwnedGroup(health.pid, node.home, 'self-health.py', 'SIGKILL')
     signalOwnedGroup(node.pid, node.home, 'cognicist_server', 'SIGKILL')
     if (isRunHome(node.home)) rmSync(node.home, { recursive: true, force: true })
     rmSync(NODE_FILE, { force: true })
@@ -59,6 +63,13 @@ export default async function globalSetup () {
       release()
       return
     }
+    // Where there is a checkout of it; `healthUrl` tells the specs.
+    health = await startSelfHealth(node)
+    if (health) {
+      record.healthUrl = health.url
+      record.pids.health = health.pid
+      save()
+    }
     const port = await freePort()
     const appUrl = `http://127.0.0.1:${port}`
     let log = ''
@@ -67,7 +78,7 @@ export default async function globalSetup () {
       cwd: ROOT,
       detached: true,
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, RHIZOME_URL: node.url, [RUN_MARKER]: node.home }
+      env: { ...process.env, RHIZOME_URL: node.url, ...(health && { SELF_HEALTH_URL: health.url }), [RUN_MARKER]: node.home }
     })
     record.pids.vite = vite.pid
     save()
@@ -81,6 +92,7 @@ export default async function globalSetup () {
   } catch (err) {
     try {
       await killGroup(vite)
+      await health?.stop()
       await node.stop()
       rmSync(NODE_FILE, { force: true })
     } finally {

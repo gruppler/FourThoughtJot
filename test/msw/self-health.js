@@ -145,7 +145,11 @@ export function selfHealth (changes = {}) {
       if (!found || state.failing.approve) return HttpResponse.json({ error: state.failing.approve ?? 'Proposal not found' }, { status: 400 })
       found.status = 'staked'
       found.record_id = nextId++
-      if (found.kind === 'trackable') state.entries.push(reading(found.payload.tag, found.payload.value))
+      if (found.kind === 'trackable') {
+        const entry = reading(found.payload.tag, found.payload.value)
+        state.entries.push(entry)
+        return HttpResponse.json({ result: { logged: 1, entries: [{ ...entry, id: found.record_id }], description: 'Logged 1 entries' } })
+      }
       return HttpResponse.json({ result: { logged: 1, record_ids: [found.record_id] } })
     }),
     ...Object.entries(handlers).map(([key, answer]) => {

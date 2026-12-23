@@ -150,6 +150,13 @@ $type-inks-dark: (
     height: 30px;
     min-height: 30px;
   }
+  // Quasar centres a dense label in 40px.
+  &.q-field--dense:not(.q-field--float) .q-field__label {
+    top: 12px;
+  }
+}
+.q-btn.jot-h44 {
+  min-height: 44px;
 }
 .jot-square44 {
   width: 44px;

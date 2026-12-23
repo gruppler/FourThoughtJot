@@ -44,11 +44,16 @@ export function useHealthApi () {
 
     // What the Nurse proposed: `{ review, entries: [{ id, kind, status, payload, definition, created_at }] }`.
     proposals: () => get('/api/nurse/stakes', { conversation_id: CONVERSATION }),
-    approve: (id, { thought, verity, valence }) => post(`/api/nurse/stakes/${at(id)}/approve`, {
-      conversation_id: CONVERSATION,
-      expected_thought: thought,
-      expected_scores: [verity, valence]
-    }),
+    // A reading's id comes back in `entries` the first time, and in `record_ids`
+    // when it was approved before; a thought's always comes in `record_ids`.
+    approve: async (id, { thought, verity, valence }) => {
+      const { result } = await post(`/api/nurse/stakes/${at(id)}/approve`, {
+        conversation_id: CONVERSATION,
+        expected_thought: thought,
+        expected_scores: [verity, valence]
+      })
+      return { result: { ...result, record_ids: result.record_ids ?? (result.entries ?? []).map((e) => e.id) } }
+    },
     editProposal: (id, { thought, verity, valence, original }) => put(`/api/nurse/stakes/${at(id)}/text`, {
       conversation_id: CONVERSATION,
       thought,

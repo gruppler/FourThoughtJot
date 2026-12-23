@@ -38,7 +38,7 @@
         <template v-if="series.display === 'intervals'">
           <line v-for="(mark, i) in spans" :key="i" :x1="mark.x1" :x2="mark.x2" :y1="mark.y" :y2="mark.y" class="trend-chart__line" />
         </template>
-        <circle v-for="(mark, i) in dots" :key="i" :cx="mark.x" :cy="mark.y" :r="mark === picked && hovered !== null ? 6 : 4" class="trend-chart__mark trend-chart__dot" />
+        <circle v-for="(mark, i) in dots" :key="i" :cx="mark.x" :cy="mark.y" :r="mark === picked && hovered !== null ? 6 : 4" class="trend-chart__mark" :class="{ 'trend-chart__dot': !plot.line }" />
       </g>
       <text :x="GUTTER" :y="height + AXIS - 4" class="trend-chart__text">{{ date(range[0]) }}</text>
       <text :x="total" :y="height + AXIS - 4" text-anchor="end" class="trend-chart__text">{{ date(range[1]) }}</text>
@@ -154,6 +154,7 @@ export default defineComponent({
 .trend-chart__mark--other {
   opacity: 0.55;
 }
+/* Keeps crowded dots apart. On a line it would cut the line into dashes. */
 .trend-chart__dot {
   stroke: var(--jot-surface);
   stroke-width: 2;
