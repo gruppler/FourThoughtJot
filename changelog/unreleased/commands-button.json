@@ -1,0 +1,9 @@
+{
+  "bump": "patch",
+  "changes": [
+    {
+      "type": "changed",
+      "description": "In chat, the commands button is now the one closest to the message box."
+    }
+  ]
+}

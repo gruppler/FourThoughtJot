@@ -26,6 +26,8 @@ for (const width of [390, 1280]) {
     test.skip((await page.request.get(`${node().appUrl}/api/chat/documents`)).status() === 404, 'needs Rhizome 0.1.8')
     await page.goto(`${node().appUrl}/chat`)
     const composer = await byTest(page, 'composer').boundingBox()
+    // The commands' button is the last of the tools: beside the message on a wide screen.
+    await expect(byTest(page, 'chat-tools').getByRole('button').last()).toHaveAttribute('data-test', 'chat-commands-open')
     const looks = []
     for (const [button, panel] of PANELS) {
       await byTest(page, button).click()
