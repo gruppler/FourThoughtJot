@@ -4,6 +4,10 @@
     {
       "type": "added",
       "description": "Where the node also serves Self-Health, a Health page lets you tell its Nurse how you are, log readings, and see your trends."
+    },
+    {
+      "type": "added",
+      "description": "Health suggests the next useful step, such as asking the Doctor for a report, checking a prediction, or having your story written."
     }
   ],
   "deploy": "To show Health, serve Self-Health under /apps/self-health, as the README describes."

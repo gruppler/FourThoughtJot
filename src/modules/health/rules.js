@@ -101,9 +101,9 @@ function dayValue (points) {
 }
 
 /**
- * What happened to a prediction: `{ before, after, change, days, average }`.
- * The outcome's last reading by when it was made and by its day (null where
- * missing, or not measured again since), and on how many days the action was
+ * What happened to a prediction: `{ before, after, change, at, days, average }`.
+ * The outcome's last reading by when it was made and by its day, or the first
+ * one after that day (`at` is when; null where missing), and on how many days the action was
  * logged in between, with its daily average where that can be known. Says
  * nothing of right or wrong. Points are oldest first.
  */
@@ -112,7 +112,7 @@ export function compare (prediction, outcomePoints, actionPoints) {
   const by = (time) => outcomePoints.filter((p) => when(p.timestamp) <= time).at(-1) ?? null
   const before = by(prediction.made)
   const last = by(end)
-  const after = last && last !== before ? last : null
+  const after = last && last !== before ? last : outcomePoints.find((p) => when(p.timestamp) > end) ?? null
   const days = new Map()
   for (const point of actionPoints) {
     const time = when(point.timestamp)
@@ -123,6 +123,7 @@ export function compare (prediction, outcomePoints, actionPoints) {
     before: before?.value ?? null,
     after: after?.value ?? null,
     change: before && after ? after.value - before.value : null,
+    at: after ? when(after.timestamp) : null,
     days: days.size,
     average: values.length && !values.includes(null) ? values.reduce((a, b) => a + b, 0) / values.length : null
   }

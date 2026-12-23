@@ -1,25 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { enableAutoUnmount } from '@vue/test-utils'
+import { describe, expect, it } from 'vitest'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
 import { rhizome } from '../../msw/handlers.js'
 import { proposed, reading, stamp } from '../../msw/self-health.js'
-import { atNodeOrigin, resetApp } from '../../helpers/app.js'
 import { openHealth, until } from './mount.js'
+import { setupPage } from './setup-page.js'
 import { useNurseStore } from 'src/modules/health/stores/nurse.js'
 import { useSessionStore } from 'src/stores/session.js'
 
 installQuasarPlugin()
-beforeEach(() => {
-  atNodeOrigin()
-  vi.stubGlobal('WebSocket', undefined)
-})
-enableAutoUnmount(afterEach)
-afterEach(async () => {
-  localStorage.clear()
-  sessionStorage.clear()
-  vi.unstubAllGlobals()
-  await resetApp()
-})
+setupPage()
 
 const thought = () => { rhizome.state.entries.push({ ...rhizome.state.entries[0], id: 90, thought: 'Slept seven hours.', domain: 'health', tier: 'private' }) }
 const honest = ({ prompt }) => {

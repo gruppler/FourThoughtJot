@@ -32,11 +32,29 @@
         </q-card>
       </health-section>
 
+      <report-questions />
+      <prediction-checks />
+      <next-step />
+
       <health-section data-test="trends" :title="t('health.trends')" :needs="['definitions', 'readings']" :show="health.tracked.length > 0">
         <template v-if="health.tracked.length > SHOWN" #action>
           <q-btn data-test="trends-all" class="jot-h44" flat no-caps color="primary" :label="t('health.allTrends')" to="/health/trends" />
         </template>
         <trend-grid :trends="health.tracked.slice(0, SHOWN)" />
+      </health-section>
+
+      <health-section data-test="report" :title="t('health.latestReport')" :needs="['reports']" :show="Boolean(report)">
+        <template #action>
+          <q-btn data-test="report-open" class="jot-h44" flat no-caps color="primary" :label="t('health.readIt')" to="/health/reports" />
+        </template>
+        <health-excerpt :text="report" />
+      </health-section>
+
+      <health-section data-test="story" :title="t('health.storySoFar')" :needs="['story']" :show="Boolean(story)">
+        <template #action>
+          <q-btn data-test="story-open" class="jot-h44" flat no-caps color="primary" :label="t('health.readIt')" to="/health/story" />
+        </template>
+        <health-excerpt :text="story" />
       </health-section>
 
       <lately-thoughts />
@@ -48,9 +66,13 @@
 import { computed, defineComponent, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AgentsUnavailable from "../components/AgentsUnavailable.vue";
+import HealthExcerpt from "../components/HealthExcerpt.vue";
 import HealthSection from "../components/HealthSection.vue";
 import LatelyThoughts from "../components/LatelyThoughts.vue";
+import NextStep from "../components/NextStep.vue";
+import PredictionChecks from "../components/PredictionChecks.vue";
 import ReadingField from "../components/ReadingField.vue";
+import ReportQuestions from "../components/ReportQuestions.vue";
 import TellNurse from "../components/TellNurse.vue";
 import TrendGrid from "../components/TrendGrid.vue";
 import WaitingProposals from "../components/WaitingProposals.vue";
@@ -70,7 +92,7 @@ const SHOWN = 6;
  */
 export default defineComponent({
   name: "HealthPage",
-  components: { AgentsUnavailable, HealthSection, LatelyThoughts, ReadingField, TellNurse, TrendGrid, WaitingProposals },
+  components: { AgentsUnavailable, HealthExcerpt, HealthSection, LatelyThoughts, NextStep, PredictionChecks, ReadingField, ReportQuestions, TellNurse, TrendGrid, WaitingProposals },
   setup() {
     const health = useHealthPage({ fresh: true });
     const nurse = useNurseConversation();
@@ -83,7 +105,10 @@ export default defineComponent({
       if (now && !health.records.length && !health.data("reports").list.length && !nurse.proposals.length) starting.value = true;
     }, { immediate: true });
 
-    return { t: useI18n().t, FIRST, SHOWN, health, early, starting, offline: () => globalThis.navigator?.onLine === false };
+    const report = computed(() => health.data("reports")?.latest?.report.context_summary ?? "");
+    const story = computed(() => health.data("story")?.active?.case_study ?? "");
+
+    return { t: useI18n().t, FIRST, SHOWN, health, report, story, early, starting, offline: () => globalThis.navigator?.onLine === false };
   },
 });
 </script>

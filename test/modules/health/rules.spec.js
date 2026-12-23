@@ -69,13 +69,17 @@ describe('compare', () => {
     const sum = { aggregation: 'sum' }
     expect(compare(p, [point(20, 180), point(15, 176), point(6, 175), point(1, 174.6)],
       [point(16, 99), point(5, 20, sum), point(5, 10, sum), point(3, 18)])).toEqual({
-      before: 176, after: 174.6, change: 174.6 - 176, days: 2, average: 24
+      before: 176, after: 174.6, change: 174.6 - 176, at: when(local(ago(1))), days: 2, average: 24
     })
   })
   it('says what is missing, and does not take the reading before it as the one after', () => {
-    expect(compare(p, [], [])).toEqual({ before: null, after: null, change: null, days: 0, average: null })
+    expect(compare(p, [], [])).toEqual({ before: null, after: null, change: null, at: null, days: 0, average: null })
     expect(compare(p, [point(15, 176)], [])).toMatchObject({ before: 176, after: null, change: null })
     expect(compare(p, [point(5, 175)], [])).toMatchObject({ before: null, after: 175, change: null })
+  })
+  it('takes the first reading after its day where there was none by then', () => {
+    const [early] = duePredictions([prediction(1, 5)], [], NOW)
+    expect(compare(early, [point(25, 176), point(3, 175), point(1, 170)], [])).toMatchObject({ after: 175, at: when(local(ago(3))) })
   })
   it('gives no average where a day has readings that do not combine', () => {
     expect(compare(p, [], [point(5, 20, { aggregation: 'none' }), point(5, 10, { aggregation: 'none' }), point(3, 18)])).toMatchObject({ days: 2, average: null })

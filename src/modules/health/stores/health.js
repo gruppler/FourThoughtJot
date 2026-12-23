@@ -229,7 +229,7 @@ export const useHealthStore = defineStore('health', () => {
         }
       })
       if (!valid()) return
-      setRun(agent, { busy: false, outcome: result?.submission?.outcome ?? null })
+      setRun(agent, { busy: false, outcome: result ? result.submission?.outcome ?? 'done' : null })
     } catch (err) {
       if (!valid()) return
       // The server no longer knows the run (it started again): what it saved, if anything, shows.
@@ -269,6 +269,15 @@ export const useHealthStore = defineStore('health', () => {
   async function stopRun (agent) {
     const { id } = runs.value[agent] ?? {}
     if (id) await useHealthApi().cancel(agent, id).catch(() => {})
+  }
+
+  /** Forgets how `agent`'s last run ended, once the person has seen it. */
+  const clearRun = (agent) => { if (!runs.value[agent]?.busy) runs.value = without(runs.value, agent) }
+
+  /** Saves again what report `filename` found, where that failed. Rejects with why it could not. */
+  async function retryReport (filename) {
+    await useHealthApi().retryReport(filename)
+    await load('reports', 'predictions')
   }
 
   function triedStory () {
@@ -333,6 +342,6 @@ export const useHealthStore = defineStore('health', () => {
 
   return {
     sections, histories, refused, saving, answering, runs, draft, inference, canRun, unreachable, questions, due, tracked, records, next,
-    data, definition, load, loadState, loadAll, loadHistory, startTracking, recorded, saveReading, answerPrediction, startRun, stopRun, reviewStory, reset
+    data, definition, load, loadState, loadAll, loadHistory, startTracking, recorded, saveReading, answerPrediction, startRun, stopRun, clearRun, retryReport, reviewStory, reset
   }
 })
