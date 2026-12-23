@@ -574,8 +574,6 @@ The end-to-end tests need a Rhizome checkout at `v0.1.8` with `uv sync` run. The
 - `yarn e2e:firefox` builds the Firefox extension and runs Firefox through `web-ext`, so the command needs a display. Use `xvfb-run -a yarn e2e:firefox` on a headless machine. `FIREFOX_BIN` overrides the default `/usr/bin/firefox`.
 - The Iris suggest and distill tests are skipped unless the node has a model key.
 
-CI (`.github/workflows/ci.yml`) runs lint, unit tests, and all three builds, then the end-to-end tests against a Rhizome clone placed beside Jot.
-
 ## How the extension passes Rhizome's origin check
 
 Rhizome rejects every write, including login, whose `Origin` is not the node's own origin. An extension's requests carry `chrome-extension://…` or `moz-extension://…`, so without help every write gets a 403.
