@@ -10,5 +10,5 @@
       "description": "Record what you say in chat, or dictate it with your keyboard where the browser can't, and Iris proposes thoughts from it. Needs Rhizome 0.1.8."
     }
   ],
-  "deploy": "Where nginx sends /api/ to Rhizome, set client_max_body_size 21m there, as in deploy/nginx.conf, or documents over 1 MB are refused."
+  "deploy": "Where your own nginx sends /api/ to Rhizome, set client_max_body_size 21m there, as in deploy/nginx.conf, or it refuses documents over 1 MB. Nginx Proxy Manager needs no change: it allows 2000 MB."
 }
