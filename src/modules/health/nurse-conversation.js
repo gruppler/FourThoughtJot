@@ -1,6 +1,7 @@
-import { onMounted, ref, watch } from 'vue'
+import { onMounted, ref, toRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { provideConversation } from 'src/composables/conversation.js'
+import { NURSE_COMMANDS } from './nurse-commands.js'
 import { useHealthStore } from './stores/health.js'
 import { useNurseDocumentsStore, useNurseStore } from './stores/nurse.js'
 
@@ -11,7 +12,9 @@ export function useNurseConversation () {
     chat,
     documents: useNurseDocumentsStore(),
     name: ref(useI18n().t('health.nurse')),
-    features: { commands: false, references: false, setAside: true }
+    // The same as in the field on the Health page.
+    draft: toRef(useHealthStore(), 'draft'),
+    features: { commands: NURSE_COMMANDS, references: true, setAside: true }
   })
   return chat
 }

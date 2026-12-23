@@ -406,7 +406,7 @@ export default defineComponent({
   transform: translateY(-8px);
 }
 .feed-page {
-  max-width: 760px;
+  max-width: var(--jot-column);
   margin: 0 auto;
   padding-bottom: 88px;
 }

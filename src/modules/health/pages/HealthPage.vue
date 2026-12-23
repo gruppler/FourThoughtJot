@@ -116,7 +116,7 @@ export default defineComponent({
 <style scoped>
 .health-page {
   gap: 20px;
-  max-width: 720px;
+  max-width: var(--jot-column);
   margin: 0 auto;
 }
 .health-page__banner {

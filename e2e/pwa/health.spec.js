@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { byTest, login, node } from '../helpers.js'
+import { byTest, login, stakeViaApi, node } from '../helpers.js'
 
 /** Health with a real Self-Health beside the node (`e2e/fixtures/self-health.py`). Agents' work is seeded; none runs. */
 test.skip(() => !node().healthUrl, 'needs a Self-Health checkout (SELF_HEALTH_DIR)')
@@ -96,6 +96,27 @@ test('everything to tap is large enough on a phone, and nothing runs off the sid
     expect(small, path).toEqual([])
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), path).toBeLessThanOrEqual(0)
   }
+})
+
+test('Lately has only the member’s own thoughts, and a thread from it stays Health’s in the navigation', async ({ page, browser }) => {
+  const admin = await (await browser.newContext()).newPage()
+  await login(admin, 'admin')
+  await stakeViaApi(admin, { thought: 'The clinic has moved.', type: 'statement', domain: 'health', tier: 'local' })
+  await login(page)
+  await page.goto(`${node().appUrl}/health`)
+  const lately = byTest(page, 'lately')
+  await expect(lately).toContainText('Slept seven hours')
+  await expect(lately).not.toContainText('The clinic has moved')
+  await lately.getByText('Slept seven hours').click()
+  await expect(page).toHaveURL(/\/t\//)
+  const lit = page.locator('[data-test="rail-item"].q-item--active')
+  await expect(lit).toHaveText('Health')
+  await expect(byTest(page, 'rail-page').last()).toHaveText('Thread')
+  await page.reload()
+  await expect(lit).toHaveText('Health')
+  await byTest(page, 'rail-page').first().click()
+  await expect(page).toHaveURL(/\/health\/chat$/)
+  await expect(lit).toHaveText('Health')
 })
 
 // Last: it changes the models for the tests after it.

@@ -1,7 +1,7 @@
 <template>
   <health-section data-test="lately" :title="t('health.lately')" :needs="['lately']" :show="entries.length > 0">
     <template #action>
-      <q-btn data-test="lately-all" class="jot-h44" flat no-caps color="primary" :label="t('health.seeAll')" to="/?domain=health" />
+      <q-btn data-test="lately-all" class="jot-h44" flat no-caps color="primary" :label="t('health.seeAll')" to="/?source=mine&domain=health" />
     </template>
     <div v-for="entry in entries" :key="entry.id">
       <thought-card
@@ -34,7 +34,7 @@ import HealthSection from "./HealthSection.vue";
 
 const SHOWN = 5;
 
-/** The newest health thoughts the person can see, as in the feed. */
+/** The person's own newest health thoughts, as in the feed, with the replies and votes on them. */
 export default defineComponent({
   name: "LatelyThoughts",
   components: { HealthSection, InlineActions, ThoughtCard },

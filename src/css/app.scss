@@ -35,6 +35,11 @@ $type-inks-dark: (
   "secondary": $secondary,
 );
 
+// How wide a page read as one column gets: the feed, a thread, and Health.
+:root {
+  --jot-column: 760px;
+}
+
 @each $name, $value in $types {
   .text-#{$name} {
     color: $value !important;

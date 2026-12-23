@@ -1,6 +1,25 @@
 export default {
   title: "Health",
   nurse: "Nurse",
+  navTrends: "Trends",
+  navReports: "Reports",
+  navStory: "Story",
+
+  // The Nurse's commands
+  cmdRecapHelp: "How the last week went",
+  cmdRecap: "Summarize my last week: how I felt, what I measured, and what changed.",
+  cmdCompareHelp: "This week beside the one before",
+  cmdCompare: "Compare what I recorded this week with the week before. What is different?",
+  cmdGapsHelp: "What hasn't been recorded lately",
+  cmdGaps: "What do I usually record that I haven't recorded lately?",
+  cmdNoteHelp: "Record something",
+  cmdNote: "Please note this about my health: ",
+  cmdNoteAttached: "Please note what these thoughts say about my health.",
+  cmdExplainHelp: "Something in plain words",
+  cmdExplain: "Explain this in plain words: ",
+  cmdExplainAttached: "Explain these thoughts in plain words, using what I've recorded.",
+  cmdVisitHelp: "Get ready for an appointment",
+  cmdVisit: "Help me get ready for a doctor's appointment: what has changed lately, what I've tried, and what I wanted to ask.",
 
   // Telling the Nurse
   howAreYou: "How are you feeling today?",

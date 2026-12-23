@@ -5,7 +5,9 @@ import health from './health/index.js'
  *
  * - `id`: names its routes, storage keys, and text
  * - `prefix`: where the node's address serves it (`/apps/<name>`)
- * - `nav`: `{ to, icon, label }`, its entry in the navigation (`label` is an i18n key)
+ * - `nav`: `{ to, icon, label, pages }`, its entry in the navigation, and those of
+ *   its own `pages` (`{ to, icon, label }`), shown below it where there is room
+ *   (each `label` is an i18n key)
  * - `routes`: children of `AppLayout`, with `meta: { auth: true, module: id }`
  * - `models`: optional, a component with its agents' model settings, shown to
  *   administrators on Admin's Models page

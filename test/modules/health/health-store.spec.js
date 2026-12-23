@@ -319,8 +319,12 @@ describe('the server', () => {
   it('names each account\'s own Nurse, whose private thoughts are the person\'s', async () => {
     const { health } = await opened()
     const thought = (extra) => ({ timestamp: stamp(1), tier: 'private', speaker_id: 'x', ...extra })
-    health.sections.lately = { data: [thought({ username: 'nurse [0a1b2c3d4e5f]' }), thought({ username: 'nurse' }), thought({ username: 'nursery' }), thought({ username: 'nurse [0a]', tier: 'public' })] }
-    expect(health.records).toHaveLength(2)
+    rhizome.state.entries = [
+      thought({ id: 1, username: 'nurse [0a1b2c3d4e5f]' }), thought({ id: 2, username: 'nurse' }), thought({ id: 3, username: 'nursery' }), thought({ id: 4, username: 'nurse [0a]', tier: 'public' }),
+      thought({ id: 5, username: 'Bob', tier: 'global' }), thought({ id: 6, speaker_id: 'spk-alice', username: 'Alice', tier: 'global' }), thought({ id: 7, speaker_id: 'spk-alice', username: 'Alice' })
+    ].map((e) => ({ ...rhizome.state.entries[0], domain: 'health', ...e }))
+    await health.load('lately')
+    expect(health.data('lately').map((e) => e.id).sort()).toEqual([1, 2, 6, 7])
   })
 })
 

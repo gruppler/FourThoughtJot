@@ -19,6 +19,9 @@ const FIELD_PATIENCE_MS = 60_000
 const NURSE = /^nurse( \[|$)/
 const newestFirst = (a, b) => when(b.timestamp) - when(a.timestamp)
 
+/** Whether a thought is the person's own, or their Nurse's from what they said. */
+const isOwn = (e) => e.speaker_id === useSessionStore().speakerId || (NURSE.test(e.username) && e.tier === 'private')
+
 // What the page is made of, each read on its own.
 const SECTIONS = {
   definitions: (api) => api.definitions(),
@@ -33,7 +36,13 @@ const SECTIONS = {
     const versions = await api.versions()
     return { ...versions, active: await api.document(versions.active_version) }
   },
-  lately: async () => (await useRhizome().list({ domain: 'health', limit: 100 })).entries
+  // Only the person's own. Their Nurse's have another writer, and are among the private thoughts they can see.
+  lately: async () => {
+    const { list } = useRhizome()
+    const found = await Promise.all([{ speaker_id: useSessionStore().speakerId }, { tier: 'private' }]
+      .map(async (whose) => (await list({ domain: 'health', limit: 100, ...whose })).entries))
+    return [...new Map(found.flat().filter(isOwn).map((e) => [e.id, e])).values()].sort(newestFirst)
+  }
 }
 
 // Only the page about one trend shows correlations, and asks for them itself.
@@ -320,10 +329,8 @@ export const useHealthStore = defineStore('health', () => {
   const due = computed(() => duePredictions(data('predictions') ?? [], answered.value, Date.now()))
   const tracked = computed(() => trends(data('definitions') ?? [], data('readings') ?? []))
 
-  /** Whether a thought is the person's own, or their Nurse's from what they said. */
-  const isOwn = (e) => e.speaker_id === useSessionStore().speakerId || (NURSE.test(e.username) && e.tier === 'private')
   /** The times of what the person recorded. */
-  const records = computed(() => [...(data('readings') ?? []), ...(data('lately') ?? []).filter(isOwn)]
+  const records = computed(() => [...(data('readings') ?? []), ...(data('lately') ?? [])]
     .map((e) => when(e.timestamp)).filter((time) => !Number.isNaN(time)))
 
   const time = (stamp) => { const t = when(stamp); return Number.isNaN(t) ? null : t }

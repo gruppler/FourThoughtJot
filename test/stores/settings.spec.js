@@ -7,7 +7,7 @@ import { useSettingsStore } from 'src/stores/settings.js'
 beforeEach(() => atNodeOrigin())
 afterEach(resetApp)
 
-const DEFAULTS = { dark: 'auto', defaultTier: 'local', defaultDomain: 'cognicism', openIn: 'panel', confirmStakes: true, thinkFirst: false, whatsNewAfterUpdate: true, autoUpdate: true }
+const DEFAULTS = { dark: 'auto', defaultTier: 'local', defaultDomain: 'cognicism', openIn: 'panel', confirmStakes: true, thinkFirst: false, whatsNewAfterUpdate: true, autoUpdate: true, nav: 'auto' }
 
 const state = (settings) => ({
   dark: settings.dark,
@@ -17,7 +17,8 @@ const state = (settings) => ({
   confirmStakes: settings.confirmStakes,
   thinkFirst: settings.thinkFirst,
   whatsNewAfterUpdate: settings.whatsNewAfterUpdate,
-  autoUpdate: settings.autoUpdate
+  autoUpdate: settings.autoUpdate,
+  nav: settings.nav
 })
 
 /** A fresh Pinia, as after a page reload. */
@@ -42,7 +43,7 @@ describe('useSettingsStore', () => {
     await settings.load()
     await settings.setDark(true)
     await settings.setDefaults({ tier: 'global', domain: 'health' })
-    const stored = { dark: true, defaultTier: 'global', defaultDomain: 'health', openIn: 'panel', confirmStakes: true, thinkFirst: false, whatsNewAfterUpdate: true, autoUpdate: true }
+    const stored = { dark: true, defaultTier: 'global', defaultDomain: 'health', openIn: 'panel', confirmStakes: true, thinkFirst: false, whatsNewAfterUpdate: true, autoUpdate: true, nav: 'auto' }
     expect(await getKV().get(KEYS.settings)).toEqual(stored)
 
     const again = reload()

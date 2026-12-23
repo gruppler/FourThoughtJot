@@ -643,12 +643,11 @@ export default defineComponent({
   },
   setup(props) {
     const { t } = useI18n();
-    const { chat, documents, name: irisName, features } = useConversation();
+    const { chat, documents, name: irisName, features, draft = ref("") } = useConversation();
     const router = useRouter();
     const $q = useQuasar();
     const settings = useSettingsStore();
     const session = useSessionStore();
-    const draft = ref("");
     // A message being typed would be lost to a reload for a new version.
     watch(draft, (text) => holdUpdate("chat-draft", Boolean(text.trim())));
     onBeforeUnmount(() => holdUpdate("chat-draft", false));
@@ -664,12 +663,12 @@ export default defineComponent({
       const typed = commandQuery(draft.value);
       const query = typed ?? (menuOpen.value ? "" : null);
       if (query === null || !features.commands) return null;
-      return matchCommands(query, { canStake: session.canStake, attached: chat.attached.length });
+      return matchCommands(query, { canStake: session.canStake, attached: chat.attached.length, commands: features.commands });
     });
     watch(() => commandList.value?.length, () => {
       commandIndex.value = 0;
     });
-    const commandHelp = (command) => t(`cmd${command.name[0].toUpperCase()}${command.name.slice(1)}Help`, { name: irisName.value });
+    const commandHelp = (command) => t(command.help ?? `cmd${command.name[0].toUpperCase()}${command.name.slice(1)}Help`, { name: irisName.value });
     const input = ref(null);
     async function focusInput() {
       await nextTick();

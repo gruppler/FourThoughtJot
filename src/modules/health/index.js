@@ -11,7 +11,17 @@ const meta = { auth: true, module: 'health' }
 export default {
   id: 'health',
   prefix: PREFIX,
-  nav: { to: '/health', icon: ICONS.health, label: 'health.title' },
+  nav: {
+    to: '/health',
+    icon: ICONS.health,
+    label: 'health.title',
+    pages: [
+      { to: '/health/chat', icon: ICONS.nurse, label: 'health.nurse' },
+      { to: '/health/trends', icon: ICONS.trends, label: 'health.navTrends' },
+      { to: '/health/reports', icon: ICONS.document, label: 'health.navReports' },
+      { to: '/health/story', icon: ICONS.story, label: 'health.navStory' }
+    ]
+  },
   routes: [
     { path: 'health', component: () => import('./pages/HealthPage.vue'), meta },
     { path: 'health/chat', component: () => import('./pages/NursePage.vue'), meta: { ...meta, placesItself: true } },

@@ -1,0 +1,17 @@
+{
+  "bump": "minor",
+  "changes": [
+    {
+      "type": "added",
+      "description": "On a wide window, the navigation shows names beside its icons. The arrow at its foot folds it away."
+    },
+    {
+      "type": "changed",
+      "description": "A thread keeps the part of Jot it was opened from lit in the navigation."
+    },
+    {
+      "type": "changed",
+      "description": "Threads are as wide as the feed."
+    }
+  ]
+}

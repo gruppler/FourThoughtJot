@@ -20,14 +20,15 @@ const backend = () => {
     chatRuns: () => api.runs('nurse'),
     chatStatus: (id) => api.status('nurse', id),
     cancelChat: (id) => api.cancel('nurse', id),
-    async chatRun ({ prompt, history, recording_id }, valid) {
+    async chatRun ({ prompt, history, recording_id, enable_thinking }, valid) {
       while (quietRun && valid()) await quietRun.catch(() => {})
       // Stopped, or another account's turn, since: nothing is to be asked.
       if (!valid()) return { run_id: null }
       const run_id = await api.run('nurse', {
         prompt,
         ...(recording_id ? { recording_id } : {}),
-        agent_kwargs: { history, conversation_id: CONVERSATION }
+        // Asked for only where Self-Health says its Nurse can (feature `thinking`).
+        agent_kwargs: { history, conversation_id: CONVERSATION, ...(enable_thinking === undefined ? {} : { enable_thinking }) }
       })
       return { run_id }
     },
