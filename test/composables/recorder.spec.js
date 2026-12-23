@@ -4,6 +4,7 @@ import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, resetApp } from '../helpers/app.js'
 import { fakeSpeech } from '../fakes/speech.js'
 import { useSessionStore } from 'src/stores/session.js'
+import * as updates from 'src/services/app-update.js'
 import { STOP_WAIT_MS, canRecord, useRecorder } from 'src/composables/recorder.js'
 
 let speech, scope, save
@@ -180,19 +181,42 @@ describe('useRecorder', () => {
     expect(r.state.value).toBe('needs-pack')
     speech.Recognition.install.mockResolvedValueOnce(false)
     await r.install()
-    expect([r.state.value, r.problem.value]).toEqual(['needs-pack', 'recordingPackFailed'])
+    expect([r.state.value, r.writing.value, r.problem.value]).toEqual(['draft', true, 'recordingPackFailed'])
+    r.discard()
+    speech.Recognition.available.mockResolvedValueOnce('downloadable')
+    await r.start()
     speech.Recognition.install.mockRejectedValueOnce(new Error('offline'))
     await r.install()
-    expect(r.state.value).toBe('needs-pack')
+    expect([r.state.value, r.writing.value]).toEqual(['draft', true])
+    r.discard()
+    speech.Recognition.available.mockResolvedValueOnce('downloadable')
+    await r.start()
     await r.install()
     expect([r.state.value, r.problem.value]).toEqual(['recording', null])
   })
 
-  it('says when the language cannot be recognised here', async () => {
+  it('leaves the words to the keyboard when the language cannot be recognised here', async () => {
     speech.Recognition.available.mockResolvedValueOnce('unavailable')
     const r = recorder()
     await r.start()
-    expect([r.state.value, r.problem.value]).toEqual(['idle', 'recordingUnavailable'])
+    expect([r.state.value, r.writing.value, r.problem.value]).toEqual(['draft', true, null])
+  })
+
+  it('leaves the words to the keyboard where the browser recognises none, holding an update back only for words', async () => {
+    vi.stubGlobal('SpeechRecognition', undefined)
+    const hold = vi.spyOn(updates, 'holdUpdate')
+    const r = recorder()
+    await r.start()
+    expect([r.state.value, r.writing.value]).toEqual(['draft', true])
+    expect(hold).not.toHaveBeenCalledWith('chat-recording', true)
+    r.edit('The river rose.')
+    expect(hold).toHaveBeenLastCalledWith('chat-recording', true)
+    // Kept through a refresh.
+    expect(recorder().words.value).toBe('The river rose.')
+    r.edit('The river rose.')
+    await r.keep()
+    expect(save).toHaveBeenCalledExactlyOnceWith('The river rose.')
+    expect([r.state.value, r.writing.value]).toEqual(['idle', false])
   })
 
   it('does not record once called off', async () => {

@@ -408,7 +408,7 @@
         <!-- One panel at a time, each over the same spot. -->
         <chat-references :open="shown === 'references'" class="chat-page__attached" @update:open="closePanel()" />
         <chat-documents :open="shown === 'documents'" @update:open="closePanel()" />
-        <chat-recorder v-if="recorder" :open="shown === 'recording'" :recorder="recorder" @close="closePanel()" />
+        <chat-recorder :open="shown === 'recording'" :recorder="recorder" @close="closePanel()" />
         <!-- Typing `/` keeps the input focused; the `/` button puts the focus in the list instead. -->
         <chat-panel :open="shown === 'commands'" name="chat-commands-panel" :title="t('Commands')" @close="closePanel()">
           <q-list
@@ -508,18 +508,18 @@
               <q-tooltip>{{ t("documentsFor", { name: irisName }) }}</q-tooltip>
             </q-btn>
             <q-btn
-              v-if="recorder && documents.available && session.canStake"
+              v-if="documents.available && session.canStake"
               data-test="chat-record"
               round
               flat
               :color="recording ? 'negative' : shown === 'recording' ? 'primary' : undefined"
               :icon="recording ? icons.stop : icons.record"
-              :aria-label="recording ? t('Stop recording') : t('Record what you say')"
+              :aria-label="recordLabel"
               :aria-expanded="String(shown === 'recording')"
               :disable="recorder.state.value === 'idle' && chat.running"
               @click="record"
             >
-              <q-tooltip>{{ recording ? t("Stop recording") : t("Record what you say") }}</q-tooltip>
+              <q-tooltip>{{ recordLabel }}</q-tooltip>
             </q-btn>
           </div>
           <q-input
@@ -770,8 +770,9 @@ export default defineComponent({
       }
       return true;
     }
-    const recorder = canRecord() ? useRecorder({ save: saveTranscript }) : null;
-    const recording = computed(() => recorder?.state.value === "recording");
+    const recorder = useRecorder({ save: saveTranscript });
+    const recording = computed(() => recorder.state.value === "recording");
+    const recordLabel = computed(() => (recording.value ? t("Stop recording") : canRecord() ? t("Record what you say") : t("Dictate thoughts")));
     // Its panel can be closed, or make way for another, while it records on.
     function record() {
       if (recording.value) {
@@ -782,13 +783,11 @@ export default defineComponent({
         recorder.start();
       } else togglePanel("recording");
     }
-    if (recorder) {
-      watch(recorder.state, (state) => {
-        // Words not saved ask for attention; those saved are done with.
-        if (state === "draft") openPanel("recording");
-        else if (state === "idle" && !recorder.problem.value && panel.value === "recording") panel.value = null;
-      }, { immediate: true });
-    }
+    watch(recorder.state, (state) => {
+      // Words not saved ask for attention; those saved are done with.
+      if (state === "draft") openPanel("recording");
+      else if (state === "idle" && !recorder.problem.value && panel.value === "recording") panel.value = null;
+    }, { immediate: true });
 
     async function clear() {
       if (await chat.clear()) await documents.clear();
@@ -1042,6 +1041,7 @@ export default defineComponent({
       dragOver,
       drop,
       recorder,
+      recordLabel,
       recording,
       clear,
       referencesOf,

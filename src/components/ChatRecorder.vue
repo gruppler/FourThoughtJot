@@ -1,5 +1,5 @@
 <template>
-  <chat-panel :open="open" name="chat-recorder" :title="t('Recording')" @close="$emit('close')">
+  <chat-panel :open="open" name="chat-recorder" :title="recorder.writing.value ? t('Dictation') : t('Recording')" @close="$emit('close')">
     <div v-if="recorder.problem.value" data-test="recorder-problem" class="text-caption text-negative" role="alert">{{ t(recorder.problem.value) }}</div>
     <template v-if="recorder.state.value === 'draft'">
       <div v-for="(problem, i) in documents.problems" :key="i" data-test="recorder-unsaved" class="text-caption text-negative" role="alert">{{ problem.message }}</div>
@@ -7,20 +7,21 @@
     <template v-if="recorder.state.value !== 'idle'">
       <div class="text-caption text-grey-7" data-test="recorder-hint">{{ hint }}</div>
       <q-input
-        v-if="recorder.words.value"
+        v-if="recorder.words.value || recorder.state.value === 'draft'"
         data-test="recorder-words"
         :model-value="recorder.words.value"
         type="textarea"
         autogrow
         outlined
         dense
+        :autofocus="recorder.writing.value"
         :readonly="recorder.state.value !== 'draft'"
         :aria-label="t('Transcript')"
         @update:model-value="recorder.edit"
       />
       <div class="row items-center justify-end no-wrap q-gutter-x-sm">
         <q-btn data-test="recorder-discard" flat no-caps :label="recorder.words.value ? t('Discard') : t('Cancel')" :disable="recorder.state.value === 'saving'" @click="recorder.discard" />
-        <q-btn :data-test="next.test" class="jot-action" unelevated color="primary" text-color="on-primary" no-caps :label="t(next.label)" :loading="recorder.busy.value" @click="next.act" />
+        <q-btn :data-test="next.test" class="jot-action" unelevated color="primary" text-color="on-primary" no-caps :label="t(next.label)" :loading="recorder.busy.value" :disable="recorder.state.value === 'draft' && !recorder.words.value.trim()" @click="next.act" />
       </div>
     </template>
   </chat-panel>
@@ -45,6 +46,7 @@ export default defineComponent({
     const hint = computed(() => {
       const { value: state } = props.recorder.state;
       if (state === "needs-pack") return t("recordingNeedsPack");
+      if (props.recorder.writing.value) return t("dictationHint", { name: irisName.value });
       if (state === "draft") return t("recordingDraft");
       return t("recordingHint", { name: irisName.value });
     });
