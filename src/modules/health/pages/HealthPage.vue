@@ -11,7 +11,7 @@
       <q-banner v-if="health.unreachable" data-test="unreachable" rounded class="health-page__banner" role="alert">
         {{ t(offline() ? "health.offline" : "health.unreachable") }}
         <template #action>
-          <q-btn data-test="unreachable-retry" flat no-caps color="primary" :label="t('Retry')" @click="health.loadAll()" />
+          <q-btn class="jot-h44" data-test="unreachable-retry" flat no-caps color="primary" :label="t('Retry')" @click="health.loadAll()" />
         </template>
       </q-banner>
 

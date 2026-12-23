@@ -8,7 +8,7 @@
 
     <div v-if="history?.error" data-test="trend-error" class="health-trend__note" role="alert">
       <span class="jot-selectable">{{ history.error.message }}</span>
-      <q-btn flat no-caps color="primary" :label="t('Retry')" @click="health.loadHistory(tag)" />
+      <q-btn class="jot-h44" flat no-caps color="primary" :label="t('Retry')" @click="health.loadHistory(tag)" />
     </div>
     <q-skeleton v-if="!history?.data && !history?.error" type="rect" height="260px" />
 

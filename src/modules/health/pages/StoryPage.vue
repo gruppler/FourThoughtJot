@@ -34,8 +34,8 @@
         <q-card>
           <q-card-section>{{ t("health.dismissConfirm") }}</q-card-section>
           <q-card-actions align="right">
-            <q-btn v-close-popup flat no-caps :label="t('Cancel')" />
-            <q-btn v-close-popup data-test="dismiss-confirm" flat no-caps color="negative" :label="t('health.dismiss')" @click="act('dismiss', story.draft?.version)" />
+            <q-btn class="jot-h44" v-close-popup flat no-caps :label="t('Cancel')" />
+            <q-btn class="jot-h44" v-close-popup data-test="dismiss-confirm" flat no-caps color="negative" :label="t('health.dismiss')" @click="act('dismiss', story.draft?.version)" />
           </q-card-actions>
         </q-card>
       </q-dialog>

@@ -88,7 +88,10 @@ test('everything to tap is large enough on a phone, and nothing runs off the sid
     await expect(page.locator(ready).first()).toBeVisible()
     const small = await page.locator('.q-page').evaluate((el) => [...el.querySelectorAll('button, a.q-btn, [role="button"]')]
       // Jot's own thought cards have sizes of their own.
-      .filter((b) => !b.closest('[data-test="lately"]') && b.checkVisibility() && b.getBoundingClientRect().height < 43.5)
+      .filter((b) => !b.closest('[data-test="lately"]') && b.checkVisibility())
+      // A segmented control's border is part of its height.
+      .map((b) => b.closest('.jot-segmented') ?? b)
+      .filter((b) => b.getBoundingClientRect().height < 43.5)
       .map((b) => `${b.dataset.test ?? b.className}: ${b.getBoundingClientRect().height}`))
     expect(small, path).toEqual([])
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), path).toBeLessThanOrEqual(0)
