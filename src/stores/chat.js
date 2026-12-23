@@ -53,19 +53,21 @@ const failure = (err) => ({ kind: err?.kind ?? 'server', status: err?.status ?? 
 const responseOf = (result) => (typeof result?.response === 'string' ? result.response : '')
 
 /**
- * The websocket address of run `id` on this page's own origin, or null where
- * the page is not served by the node (the extension), which polls instead:
- * Rhizome takes `/ws/` only from its own origin.
+ * The websocket address of run `id`, at `path` on this page's own origin, or
+ * null where the page is not served by the node (the extension), which polls
+ * instead: Rhizome takes `/ws/` only from its own origin.
  */
-function socketUrl (id) {
+function socketUrl (path, id) {
   if (process.env.MODE === 'bex' || typeof globalThis.WebSocket !== 'function') return null
   const { protocol, host } = window.location
-  return `${protocol === 'https:' ? 'wss' : 'ws'}://${host}/ws/chat/${encodeURIComponent(id)}`
+  return `${protocol === 'https:' ? 'wss' : 'ws'}://${host}${path}${encodeURIComponent(id)}`
 }
 
 /**
- * The speaker's conversation with the node's agent (Iris), kept by Rhizome
- * under `/api/chat/history` and saved by revision.
+ * A store, kept under `id`, for the speaker's conversation with one agent,
+ * which its server keeps and saves by revision. `api()` gives that server's
+ * client, with the chat methods of `createClient` under the same names, and
+ * `socketPath` is where its runs' websockets are, before the run's id.
  *
  * `send(text)` saves the message, starts a run with the earlier messages as
  * history, follows it (the websocket where the page shares the node's origin,
@@ -80,7 +82,7 @@ function socketUrl (id) {
  *
  * `reset()` forgets everything and drops every answer still out.
  */
-export const useChatStore = defineStore('chat', () => {
+export const createChatStore = (id, { api, socketPath }) => defineStore(id, () => {
   const messages = ref([])
   // The conversation before the last deletion, while it can be undone.
   const removed = ref(null)
@@ -122,7 +124,7 @@ export const useChatStore = defineStore('chat', () => {
     const started = epoch
     loading.value = true
     try {
-      const data = await useRhizome().chatHistory()
+      const data = await api().chatHistory()
       if (started !== epoch) return
       messages.value = Array.isArray(data.messages) ? data.messages : []
       revision.value = data.revision ?? 0
@@ -140,7 +142,7 @@ export const useChatStore = defineStore('chat', () => {
   async function save (next, completedRunId) {
     const started = epoch
     try {
-      const data = await useRhizome().saveChatHistory({
+      const data = await api().saveChatHistory({
         speaker_id: speakerId.value ?? useSessionStore().speakerId,
         revision: revision.value ?? 0,
         messages: next,
@@ -182,7 +184,7 @@ export const useChatStore = defineStore('chat', () => {
   // The node's chat features (`run_cancel`, `stake_confirmation`, `answer_versions`), from `/api/chat/runs`; asked once.
   let features = null
   const chatFeatures = () => {
-    features ??= useRhizome().chatRuns().then(
+    features ??= api().chatRuns().then(
       (data) => new Set(Array.isArray(data?.features) ? data.features : []),
       () => { features = null; return new Set() })
     return features
@@ -192,7 +194,7 @@ export const useChatStore = defineStore('chat', () => {
   async function cancel (id) {
     runId = null
     try {
-      if ((await chatFeatures()).has('run_cancel')) await useRhizome().cancelChat(id)
+      if ((await chatFeatures()).has('run_cancel')) await api().cancelChat(id)
     } catch {}
   }
 
@@ -202,7 +204,7 @@ export const useChatStore = defineStore('chat', () => {
   async function readQueue () {
     if (noQueue) return null
     try {
-      const { conversation_id, review: on, entries } = await useRhizome().stakeQueue()
+      const { conversation_id, review: on, entries } = await api().stakeQueue()
       const waiting = (Array.isArray(entries) ? entries : []).filter((e) => e.status !== 'staked')
       return { review: Boolean(on), proposals: waiting.map((e) => fromQueue(e, conversation_id)) }
     } catch (err) {
@@ -225,7 +227,7 @@ export const useChatStore = defineStore('chat', () => {
     const confirms = known.has('stake_confirmation')
     if (confirms) confirmsStakes.value = true
     try {
-      const [data, queue] = await Promise.all([confirms ? useRhizome().chatProposals() : null, readQueue()])
+      const [data, queue] = await Promise.all([confirms ? api().chatProposals() : null, readQueue()])
       if (started === epoch) {
         const queued = queue === undefined ? proposals.value.filter((p) => p.queued) : queue?.proposals ?? []
         proposals.value = [...(Array.isArray(data?.proposals) ? data.proposals : []), ...queued]
@@ -358,7 +360,7 @@ export const useChatStore = defineStore('chat', () => {
   /** Stakes proposal `id`, with `edits` to its fields. Resolves the saved entry, or null. */
   const stakeProposal = async (id, edits) => {
     const proposal = proposals.value.find((p) => p.id === id)
-    const act = proposal?.queued ? () => stakeQueued(proposal, edits) : () => useRhizome().stakeProposal(id, edits)
+    const act = proposal?.queued ? () => stakeQueued(proposal, edits) : () => api().stakeProposal(id, edits)
     return (await decide(id, act))?.entry ?? null
   }
 
@@ -368,16 +370,16 @@ export const useChatStore = defineStore('chat', () => {
     let now = proposal
     if (edits) {
       now = { ...proposal, ...edits }
-      const saved = await useRhizome().editQueuedStake(id, { ...now, original: proposal })
+      const saved = await api().editQueuedStake(id, { ...now, original: proposal })
       now = { ...now, thought: saved.thought, verity: saved.verity, valence: saved.valence }
       revised(now)
     }
-    const { result } = await useRhizome().approveQueuedStake(id, { ...now, conversation_id })
+    const { result } = await api().approveQueuedStake(id, { ...now, conversation_id })
     return { entry: { id: result.record_ids[0] } }
   }
 
   /** Discards proposal `id`. Resolves whether it was. */
-  const discardProposal = async (id) => Boolean(await decide(id, () => useRhizome().discardProposal(id)))
+  const discardProposal = async (id) => Boolean(await decide(id, () => api().discardProposal(id)))
 
   /**
    * Discards every waiting proposal. The review queue discards only all of
@@ -390,7 +392,7 @@ export const useChatStore = defineStore('chat', () => {
     if (started !== epoch) return false
     if (proposals.value.some((p) => p.queued)) {
       try {
-        await useRhizome().clearStakeQueue()
+        await api().clearStakeQueue()
       } catch (err) {
         if (started === epoch) fail(err)
         return false
@@ -406,7 +408,7 @@ export const useChatStore = defineStore('chat', () => {
   async function askFirst () {
     const started = epoch
     try {
-      await useRhizome().setStakeReview(true)
+      await api().setStakeReview(true)
       if (started === epoch) await loadProposals()
     } catch (err) {
       if (started === epoch) fail(err)
@@ -416,7 +418,7 @@ export const useChatStore = defineStore('chat', () => {
   /** Resolves the answer of run `id`, polling its status. */
   async function poll (id, valid) {
     for (;;) {
-      const data = await useRhizome().chatStatus(id)
+      const data = await api().chatStatus(id)
       if (!valid()) return null
       if (data.status === 'completed') return responseOf(data.result)
       if (data.status === 'failed') throw { kind: 'server', message: data.error || 'The run failed' }
@@ -428,7 +430,7 @@ export const useChatStore = defineStore('chat', () => {
 
   /** Resolves the answer of run `id`, over the websocket while it lasts. */
   function follow (id, valid) {
-    const url = socketUrl(id)
+    const url = socketUrl(socketPath, id)
     if (!url) return poll(id, valid)
     return new Promise((resolve, reject) => {
       let settled = false
@@ -489,7 +491,7 @@ export const useChatStore = defineStore('chat', () => {
       // Asking a node that cannot think would be refused, or dropped.
       if (thinks.value === null) thinks.value = (await chatFeatures()).has('thinking')
       if (!valid()) return
-      const { run_id: id } = await useRhizome().chatRun({
+      const { run_id: id } = await api().chatRun({
         prompt: ask ?? prompt,
         // The model reads what was said, not how it was thought.
         history: history.map(({ role, content }) => ({ role, content })),
@@ -542,7 +544,7 @@ export const useChatStore = defineStore('chat', () => {
       const known = p.speaker_edits ?? {}
       if (JSON.stringify(edits) === JSON.stringify(known)) return
       try {
-        const { proposal } = await useRhizome().noteProposalEdits(p.id, edits)
+        const { proposal } = await api().noteProposalEdits(p.id, edits)
         if (proposal?.id) proposals.value = proposals.value.map((q) => (q.id === p.id ? { ...q, speaker_edits: proposal.speaker_edits ?? {} } : q))
       } catch {}
     }))
@@ -604,7 +606,7 @@ export const useChatStore = defineStore('chat', () => {
     steps.value = []
     let prepared
     try {
-      prepared = await useRhizome().chatThreadContext({ id, peer_id: peerId, revision: revision.value ?? 0 })
+      prepared = await api().chatThreadContext({ id, peer_id: peerId, revision: revision.value ?? 0 })
     } catch (err) {
       if (started === epoch) {
         running.value = false
@@ -660,7 +662,7 @@ export const useChatStore = defineStore('chat', () => {
     const started = epoch
     try {
       if (!(await chatFeatures()).has('proposal_set_aside')) return false
-      const data = await useRhizome().showProposalRun(show, aside)
+      const data = await api().showProposalRun(show, aside)
       if (started === epoch && Array.isArray(data?.proposals)) {
         proposals.value = [...data.proposals, ...proposals.value.filter((p) => p.queued)]
       }
@@ -848,3 +850,6 @@ export const useChatStore = defineStore('chat', () => {
     removed, regenerate, showVersion, edit, remove, undoRemove
   }
 })
+
+/** The conversation with the node's own agent, Iris. */
+export const useChatStore = createChatStore('chat', { api: useRhizome, socketPath: '/ws/chat/' })

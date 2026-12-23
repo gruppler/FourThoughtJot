@@ -25,8 +25,8 @@ describe('text selection', () => {
 
   it.each([
     ['src/components/ThoughtCard.vue', 'data-test="thought" class="thought-card__text jot-selectable"'],
-    ['src/pages/ChatPage.vue', 'chat-page__markdown jot-selectable'],
-    ['src/pages/ChatPage.vue', 'chat-page__text jot-selectable'],
+    ['src/components/ChatConversation.vue', 'chat-page__markdown jot-selectable'],
+    ['src/components/ChatConversation.vue', 'chat-page__text jot-selectable'],
     ['src/components/ThoughtStrip.vue', 'thought-strip__text jot-selectable'],
     ['src/pages/SettingsPage.vue', '<span class="jot-selectable">{{ session.nodeUrl }}</span>'],
     ['src/pages/FeedPage.vue', '<div class="jot-selectable">{{ feed.error.message }}</div>'],

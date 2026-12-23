@@ -12,13 +12,14 @@ const TRANSCRIPT = /^Transcript-.+\.txt$/
 export const isTranscript = (doc) => TRANSCRIPT.test(doc.name)
 
 /**
- * The documents the speaker gave Iris to read in chat, kept on the node
- * (Rhizome 0.1.8). `available` is null until known and false on a node
+ * A store, kept under `id`, for the documents the speaker gave an agent to
+ * read in chat, kept by its server (`api()`, as in `createChatStore`; Rhizome
+ * 0.1.8). `available` is null until known and false on a node
  * without them. `problems` lists what went wrong, or what the node warned
  * of, in the last change: `{ name, message, warning }`, `name` null where it
  * concerns no one file.
  */
-export const useChatDocumentsStore = defineStore('chat-documents', () => {
+export const createDocumentsStore = (id, { api }) => defineStore(id, () => {
   const available = ref(null)
   const documents = ref([])
   const adding = ref(false)
@@ -34,7 +35,7 @@ export const useChatDocumentsStore = defineStore('chat-documents', () => {
   async function load () {
     const started = epoch
     try {
-      const data = await useRhizome().chatDocuments()
+      const data = await api().chatDocuments()
       if (started !== epoch) return
       documents.value = Array.isArray(data?.documents) ? data.documents : []
       available.value = Array.isArray(data?.documents)
@@ -55,7 +56,7 @@ export const useChatDocumentsStore = defineStore('chat-documents', () => {
     for (const file of files) {
       try {
         if (file.size > MAX_BYTES) throw new Error('Documents can be 20 MB at most')
-        const { document } = await useRhizome().addChatDocument(file)
+        const { document } = await api().addChatDocument(file)
         if (started !== epoch) return []
         added.push(document)
         // The same file again is the one already there.
@@ -83,10 +84,10 @@ export const useChatDocumentsStore = defineStore('chat-documents', () => {
       await load()
     }
   }
-  const remove = (id) => change(() => useRhizome().removeChatDocument(id), () => documents.value.filter((d) => d.id !== id))
+  const remove = (id) => change(() => api().removeChatDocument(id), () => documents.value.filter((d) => d.id !== id))
   /** Removes them all, when there are any. */
   const clear = async () => {
-    if (documents.value.length) await change(() => useRhizome().clearChatDocuments(), () => [])
+    if (documents.value.length) await change(() => api().clearChatDocuments(), () => [])
   }
 
   function reset () {
@@ -99,3 +100,6 @@ export const useChatDocumentsStore = defineStore('chat-documents', () => {
 
   return { available, documents, adding, problems, load, add, remove, clear, reset }
 })
+
+/** The documents given to the node's own agent, Iris. */
+export const useChatDocumentsStore = createDocumentsStore('chat-documents', { api: useRhizome })

@@ -140,8 +140,8 @@
 import { computed, defineComponent, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
-import { useIrisName } from "src/composables/iris-name.js";
-import { linkedProposal, QUEUE_EDITABLE, useChatStore } from "stores/chat";
+import { useConversation } from "src/composables/conversation.js";
+import { linkedProposal, QUEUE_EDITABLE } from "stores/chat";
 import { useRhizome } from "src/services/rhizome/index.js";
 import { ALLOWED_TYPES } from "src/constants/fourthought.js";
 import { TYPE_HEX, typeColor } from "src/utils/type-color.js";
@@ -177,8 +177,7 @@ export default defineComponent({
   },
   setup(props) {
     const { t } = useI18n();
-    const irisName = useIrisName();
-    const chat = useChatStore();
+    const { chat, name: irisName } = useConversation();
     // Kept in this browser until it is staked or discarded, so a refresh does not lose it.
     const kept = keptEdits(props.proposal.id);
     const editing = ref(kept?.editing ?? false);

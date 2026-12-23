@@ -11,6 +11,7 @@ import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
 import ChatPage, { threadPrompt } from 'src/pages/ChatPage.vue'
+import ChatConversation from 'src/components/ChatConversation.vue'
 import { useChatStore } from 'src/stores/chat.js'
 import { LEAVE_MS, PRESS_MS } from 'src/composables/thought-peek.js'
 import { iconPath } from '../helpers/icon.js'
@@ -981,7 +982,7 @@ describe('ChatPage stake proposals', () => {
 
 describe('ChatPage details', () => {
   const said = (text) => [{ role: 'user', content: text }, { role: 'assistant', content: `You said: ${text}` }]
-  const page = (wrapper) => wrapper.findComponent(ChatPage)
+  const page = (wrapper) => wrapper.findComponent(ChatConversation)
 
   function fakeSockets () {
     const sockets = []

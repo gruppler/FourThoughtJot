@@ -29,8 +29,7 @@
 <script>
 import { computed, defineComponent } from "vue";
 import { useI18n } from "vue-i18n";
-import { useIrisName } from "src/composables/iris-name.js";
-import { useChatDocumentsStore } from "stores/chat-documents";
+import { useConversation } from "src/composables/conversation.js";
 import ChatPanel from "components/ChatPanel.vue";
 
 /** What a recording (`useRecorder`) has heard so far, what it needs, and its words until they are saved. */
@@ -41,7 +40,7 @@ export default defineComponent({
   emits: ["close"],
   setup(props) {
     const { t } = useI18n();
-    const irisName = useIrisName();
+    const { documents, name: irisName } = useConversation();
     const hint = computed(() => {
       const { value: state } = props.recorder.state;
       if (state === "needs-pack") return t("recordingNeedsPack");
@@ -54,7 +53,7 @@ export default defineComponent({
       if (state.value === "needs-pack") return { test: "recorder-install", label: "Download", act: install };
       return { test: "recorder-save", label: "Save", act: keep };
     });
-    return { t, hint, next, documents: useChatDocumentsStore() };
+    return { t, hint, next, documents };
   },
 });
 </script>
