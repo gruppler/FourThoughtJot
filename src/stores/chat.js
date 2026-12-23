@@ -1,10 +1,11 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { useRhizome } from 'src/services/rhizome/index.js'
+import { followRun, runSocketUrl } from 'src/services/runs.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { useSettingsStore } from 'src/stores/settings.js'
 import { splitReferences, withReferences } from 'src/utils/chat-references.js'
-import { keepEdits, keepOnly, keptEdits } from 'src/utils/proposal-edits.js'
+import * as proposalEdits from 'src/utils/proposal-edits.js'
 
 // "Integrate [this thread](…)": a request the node prepares, never sent as plain text.
 const THREAD_REQUEST = /^Integrate \[this thread\]\(\/fourthought\?thought=([^)&\s]+)(?:&node=([^)\s]+))?\)\.$/
@@ -21,7 +22,6 @@ export function threadRequest (content) {
 
 // The most answers kept for one question.
 export const MAX_VERSIONS = 20
-const POLL_MS = 1000
 
 // A link from one proposal to another not yet staked: `proposal:<id>`.
 const PROPOSAL_LINK = /^proposal:(.+)$/
@@ -53,21 +53,11 @@ const failure = (err) => ({ kind: err?.kind ?? 'server', status: err?.status ?? 
 const responseOf = (result) => (typeof result?.response === 'string' ? result.response : '')
 
 /**
- * The websocket address of run `id`, at `path` on this page's own origin, or
- * null where the page is not served by the node (the extension), which polls
- * instead: Rhizome takes `/ws/` only from its own origin.
- */
-function socketUrl (path, id) {
-  if (process.env.MODE === 'bex' || typeof globalThis.WebSocket !== 'function') return null
-  const { protocol, host } = window.location
-  return `${protocol === 'https:' ? 'wss' : 'ws'}://${host}${path}${encodeURIComponent(id)}`
-}
-
-/**
  * A store, kept under `id`, for the speaker's conversation with one agent,
  * which its server keeps and saves by revision. `api()` gives that server's
  * client, with the chat methods of `createClient` under the same names, and
  * `socketPath` is where its runs' websockets are, before the run's id.
+ * Edits to its proposals are kept in this browser unless `keepsEdits` is false.
  *
  * `send(text)` saves the message, starts a run with the earlier messages as
  * history, follows it (the websocket where the page shares the node's origin,
@@ -82,7 +72,10 @@ function socketUrl (path, id) {
  *
  * `reset()` forgets everything and drops every answer still out.
  */
-export const createChatStore = (id, { api, socketPath }) => defineStore(id, () => {
+export const createChatStore = (id, { api, socketPath, keepsEdits = true }) => defineStore(id, () => {
+  const keepEdits = keepsEdits ? proposalEdits.keepEdits : () => {}
+  const keepOnly = keepsEdits ? proposalEdits.keepOnly : () => {}
+  const keptEdits = keepsEdits ? proposalEdits.keptEdits : () => null
   const messages = ref([])
   // The conversation before the last deletion, while it can be undone.
   const removed = ref(null)
@@ -415,42 +408,15 @@ export const createChatStore = (id, { api, socketPath }) => defineStore(id, () =
     }
   }
 
-  /** Resolves the answer of run `id`, polling its status. */
-  async function poll (id, valid) {
-    for (;;) {
-      const data = await api().chatStatus(id)
-      if (!valid()) return null
-      if (data.status === 'completed') return responseOf(data.result)
-      if (data.status === 'failed') throw { kind: 'server', message: data.error || 'The run failed' }
-      if (data.status === 'cancelled') return null
-      await new Promise((resolve) => setTimeout(resolve, POLL_MS))
-      if (!valid()) return null
-    }
-  }
-
-  /** Resolves the answer of run `id`, over the websocket while it lasts. */
-  function follow (id, valid) {
-    const url = socketUrl(socketPath, id)
-    if (!url) return poll(id, valid)
-    return new Promise((resolve, reject) => {
-      let settled = false
-      const ws = new globalThis.WebSocket(url)
-      socket = ws
-      const settle = (fn, value) => {
-        if (settled) return
-        settled = true
-        if (socket === ws) socket = null
-        try { ws.close() } catch {}
-        fn(value)
-      }
-      ws.onmessage = (message) => {
-        if (!valid()) return settle(resolve, null)
-        let event
-        try { event = JSON.parse(message.data) } catch { return }
-        if (event.type === 'completed') settle(resolve, responseOf(event.result))
-        else if (event.type === 'failed') settle(reject, { kind: 'server', message: event.error || 'The run failed' })
-        else if (event.type === 'cancelled') settle(resolve, null)
-        else if (event.type === 'stake_proposed') propose(event.proposal)
+  /** Resolves the answer of run `id`, over the websocket while it lasts, or null when it was stopped. */
+  async function follow (id, valid) {
+    const result = await followRun({
+      url: runSocketUrl(socketPath, id),
+      status: () => api().chatStatus(id),
+      valid,
+      onSocket: (ws, done) => { if (ws || socket === done) socket = ws },
+      onEvent: (event) => {
+        if (event.type === 'stake_proposed') propose(event.proposal)
         else if (event.type === 'proposal_revised') revised(event.proposal)
         else if (event.type === 'proposal_withdrawn') withdrawn(event.id)
         else if (event.type === 'content_delta') streaming.value += event.delta ?? ''
@@ -459,16 +425,8 @@ export const createChatStore = (id, { api, socketPath }) => defineStore(id, () =
         else if (event.type === 'response_phase_start') streaming.value = ''
         else step(event)
       }
-      // A refused or dropped socket leaves the run going on the server.
-      const fallback = () => {
-        if (settled) return
-        settled = true
-        if (socket === ws) socket = null
-        poll(id, valid).then(resolve, reject)
-      }
-      ws.onerror = fallback
-      ws.onclose = fallback
     })
+    return result && responseOf(result)
   }
 
   /**
@@ -845,7 +803,7 @@ export const createChatStore = (id, { api, socketPath }) => defineStore(id, () =
 
   return {
     messages, revision, loaded, loading, running, steps, streaming, thinking, thinks, keepsChats, error, attached, attach, detach,
-    proposals, proposalTree, confirmsStakes, registerStaker, stakeAll, stakingAll, deciding, proposalErrors,
+    keepEdits, keptEdits, proposals, proposalTree, confirmsStakes, registerStaker, stakeAll, stakingAll, deciding, proposalErrors,
     load, send, reviewRecording, discuss, retry, stop, clear, reset, loadProposals, stakeProposal, discardProposal, discardAll, review, askFirst,
     removed, regenerate, showVersion, edit, remove, undoRemove
   }

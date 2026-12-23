@@ -333,7 +333,7 @@
             <div class="col text-caption text-grey">{{ t("proposalsWaiting", { name: irisName, count: chat.proposals.length }, chat.proposals.length) }}</div>
             <!-- The node's review queue discards only all of its proposals at once. -->
             <q-btn
-              v-if="chat.proposals.some((p) => p.queued)"
+              v-if="!features.setAside && chat.proposals.some((p) => p.queued)"
               data-test="proposals-discard-all"
               flat
               dense
@@ -354,13 +354,11 @@
               @click="chat.stakeAll()"
             />
           </div>
-          <stake-proposal
-            v-for="{ proposal, depth } in chat.proposalTree"
-            :key="proposal.id"
-            :proposal="proposal"
-            :style="depth ? { marginLeft: `${Math.min(depth, 3) * 20}px` } : undefined"
-            :data-depth="depth"
-          />
+          <template v-for="{ proposal, depth } in chat.proposalTree" :key="proposal.id">
+            <slot name="proposal" :proposal="proposal" :indent="indent(depth)">
+              <stake-proposal :proposal="proposal" v-bind="indent(depth)" />
+            </slot>
+          </template>
         </div>
 
         <slot name="proposals-extra" />
@@ -398,7 +396,7 @@
         >
           <template #avatar><q-icon :name="icons.info" /></template>
           {{ t(chat.review === false ? "irisStakesUnreviewed" : "irisStakesUnconfirmed", { name: irisName }) }}
-          <template v-if="chat.review === false" #action>
+          <template v-if="chat.review === false && !features.setAside" #action>
             <q-btn data-test="ask-first" flat dense no-caps :label="t('Ask me first')" @click="chat.askFirst()" />
           </template>
         </q-banner>
@@ -1017,7 +1015,11 @@ export default defineComponent({
       if (now && !chat.loaded && !chat.loading) chat.load().then(placeReader);
     });
 
+    // A reply to a waiting proposal sits further in.
+    const indent = (depth) => ({ "data-depth": depth, style: depth ? { marginLeft: `${Math.min(depth, 3) * 20}px` } : undefined });
+
     return {
+      indent,
       UNDO_MS,
       input,
       commandList,

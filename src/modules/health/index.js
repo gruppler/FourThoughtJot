@@ -1,8 +1,8 @@
 import ICONS from 'src/icons.js'
 import { useRequester } from 'src/services/rhizome/index.js'
+import { PREFIX } from './prefix.js'
+import { useHealthStore } from './stores/health.js'
 import enUS from './i18n/en-US/index.js'
-
-export const PREFIX = '/apps/self-health'
 
 const meta = { auth: true, module: 'health' }
 
@@ -21,5 +21,5 @@ export default {
     const id = session.account?.account?.account_id
     return Boolean(id) && data?.account?.account_id === id
   },
-  reset () {}
+  reset: () => useHealthStore().reset()
 }

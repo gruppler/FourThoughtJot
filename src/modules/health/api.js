@@ -1,0 +1,68 @@
+import { useRequester } from 'src/services/rhizome/index.js'
+import { PREFIX } from './prefix.js'
+
+/**
+ * The conversation Jot has with the Nurse. Self-Health keeps each account's
+ * proposals apart already, so one id follows the person between devices.
+ */
+export const CONVERSATION = 'jot-health-conversation'
+
+const at = encodeURIComponent
+
+/** Self-Health's API, for the signed-in account. */
+export function useHealthApi () {
+  const { get, post, put, del, upload } = useRequester(PREFIX)
+  return {
+    account: () => get('/api/account'),
+    // `{ account_id, inference: { available, reason, can_configure }, models, account }`. Makes the account's workspace.
+    state: () => get('/api/self-health/account-state'),
+    // `[{ tag, description, unit, category, chart_defaults_json, reading_count }]`, most readings first.
+    definitions: async () => (await get('/api/dashboard/trackable_defs')).defs,
+    createDefinition: ({ tag, description, unit, category, chart_defaults }) =>
+      post('/api/dashboard/trackable_defs', { tag, description, unit, category, chart_defaults }),
+    // Newest first, at most 200. `type` is statement, reflection, prediction, or question.
+    entries: async (query = {}) => (await get('/api/dashboard/trackables', { limit: 200, ...query })).entries,
+    // `{ definition, points: [{ id, timestamp, recorded_at, value, chart }], truncated }`, oldest first.
+    history: (tag) => get('/api/dashboard/trackable_history', { tag }),
+    // `[{ filename, timestamp, status }]`, newest first.
+    reports: async () => (await get('/api/dashboard/daily_report/history')).reports,
+    // `{ report, metadata, persistence, filename }`, the latest without a filename; `report` is null before the first.
+    report: (filename) => get('/api/dashboard/daily_report/latest', filename ? { filename } : undefined),
+    retryReport: (filename) => post('/api/dashboard/daily_report/retry', { filename }),
+    // `{ active_version, draft, versions }`; the case study's text is in `document`.
+    versions: () => get('/api/specialist/versions'),
+    document: async (version) => (await get('/api/specialist/document', version ? { version } : undefined)).bundle,
+    // `action` is 'approve' or 'dismiss'.
+    review: (action, version, expected_active) => post(`/api/specialist/${action}`, { version, expected_active }),
+    restore: (version, expected_active) => post('/api/specialist/restore', { version, expected_active }),
+
+    // `agent` is 'nurse', 'doctor', or 'specialist'. Resolves the run's id.
+    run: async (agent, body = {}) => (await post(`/api/${agent}/run`, body)).run_id,
+    status: (agent, id) => get(`/api/${agent}/status/${at(id)}`),
+    runs: (agent) => get(`/api/${agent}/runs`),
+    cancel: (agent, id) => post(`/api/${agent}/cancel/${at(id)}`, {}),
+
+    // What the Nurse proposed: `{ review, entries: [{ id, kind, status, payload, definition, created_at }] }`.
+    proposals: () => get('/api/nurse/stakes', { conversation_id: CONVERSATION }),
+    approve: (id, { thought, verity, valence }) => post(`/api/nurse/stakes/${at(id)}/approve`, {
+      conversation_id: CONVERSATION,
+      expected_thought: thought,
+      expected_scores: [verity, valence]
+    }),
+    editProposal: (id, { thought, verity, valence, original }) => put(`/api/nurse/stakes/${at(id)}/text`, {
+      conversation_id: CONVERSATION,
+      thought,
+      verity,
+      valence,
+      original: original.thought,
+      original_scores: [original.verity, original.valence]
+    }),
+    nurseHistory: () => get('/api/nurse/history'),
+    saveNurseHistory: ({ speaker_id, revision, messages, completed_run_id }) =>
+      put('/api/nurse/history', { speaker_id, revision, messages, ...(completed_run_id ? { completed_run_id } : {}) }),
+    documents: () => get('/api/nurse/documents'),
+    addDocument: (file) => upload('/api/nurse/documents', file),
+    removeDocument: (id) => del(`/api/nurse/documents/${at(id)}`),
+    clearDocuments: () => del('/api/nurse/documents')
+  }
+}

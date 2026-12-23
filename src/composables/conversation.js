@@ -10,7 +10,8 @@ const CONVERSATION = Symbol('conversation')
  * `{ chat, documents, name, features }`, its stores (`createChatStore`,
  * `createDocumentsStore`), the agent's name as a ref, and what its message box
  * offers: `{ commands, references }`, the slash commands and pointing a
- * message at a thought.
+ * message at a thought. With `setAside`, a proposal is put away here
+ * ("Not now") rather than discarded on the server, which cannot.
  */
 export function provideConversation (conversation) {
   provide(CONVERSATION, conversation)

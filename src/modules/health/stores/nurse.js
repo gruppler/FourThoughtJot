@@ -1,0 +1,104 @@
+import { nextTick, watch } from 'vue'
+import { createChatStore } from 'src/stores/chat.js'
+import { createDocumentsStore } from 'src/stores/chat-documents.js'
+import { CONVERSATION, useHealthApi } from '../api.js'
+import { PREFIX } from '../prefix.js'
+import { useSetAsideStore } from './set-aside.js'
+
+export const NURSE_SOCKET = `${PREFIX}/ws/nurse/`
+
+// The run under way for a field on the page, if any. Only one Nurse run goes
+// at a time, so what a run proposed can be told from what was there before.
+let quietRun = null
+
+/** Self-Health's Nurse under the names the shared chat uses. */
+const backend = () => {
+  const api = useHealthApi()
+  return {
+    chatHistory: api.nurseHistory,
+    saveChatHistory: api.saveNurseHistory,
+    chatRuns: () => api.runs('nurse'),
+    chatStatus: (id) => api.status('nurse', id),
+    cancelChat: (id) => api.cancel('nurse', id),
+    async chatRun ({ prompt, history, recording_id }) {
+      while (quietRun) await quietRun.catch(() => {})
+      const run_id = await api.run('nurse', {
+        prompt,
+        ...(recording_id ? { recording_id } : {}),
+        agent_kwargs: { history, conversation_id: CONVERSATION }
+      })
+      return { run_id }
+    },
+    chatDocuments: api.documents,
+    addChatDocument: api.addDocument,
+    removeChatDocument: api.removeDocument,
+    clearChatDocuments: api.clearDocuments,
+    async stakeQueue () {
+      const { review, entries } = await api.proposals()
+      return {
+        conversation_id: CONVERSATION,
+        review,
+        entries: useSetAsideStore().shown(entries)
+          .filter((e) => e.kind !== 'definition')
+          // A reading is drawn by its `kind`, with what it measures.
+          .map((e) => ({ ...e, payload: { ...e.payload, kind: e.kind, definition: e.definition } }))
+      }
+    },
+    editQueuedStake: api.editProposal,
+    approveQueuedStake: api.approve,
+    async discardProposal (id) {
+      useSetAsideStore().hide([id])
+      return { hidden: true }
+    }
+  }
+}
+
+/**
+ * The conversation with the Nurse. What it proposes is about the person's
+ * health, so edits to it are not kept in the browser.
+ */
+export const useNurseStore = createChatStore('health-nurse', { api: backend, socketPath: NURSE_SOCKET, keepsEdits: false })
+
+export const useNurseDocumentsStore = createDocumentsStore('health-nurse-documents', { api: backend })
+
+/** Resolves once the conversation has no run under way. */
+async function conversationIdle () {
+  const nurse = useNurseStore()
+  while (nurse.running) {
+    await new Promise((resolve) => {
+      const stop = watch(() => nurse.running, () => { stop(); resolve() })
+    })
+    await nextTick()
+  }
+}
+
+let line = Promise.resolve()
+
+/**
+ * Runs `job`, a Nurse run outside the conversation, once every one before it
+ * and the conversation's own have ended. Resolves null, without running it,
+ * once `valid()` is false.
+ */
+export function quietly (job, valid) {
+  const turn = line.then(async () => {
+    if (!valid()) return null
+    await conversationIdle()
+    if (!valid()) return null
+    const run = job()
+    quietRun = run
+    try {
+      return await run
+    } finally {
+      // Another account's may have begun since.
+      if (quietRun === run) quietRun = null
+    }
+  })
+  line = turn.catch(() => {})
+  return turn
+}
+
+/** Forgets the runs waiting for one that belonged to the last account. */
+export function resetQueue () {
+  line = Promise.resolve()
+  quietRun = null
+}

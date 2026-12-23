@@ -104,11 +104,11 @@
 
     <div class="row items-center justify-end no-wrap q-gutter-x-sm q-mt-sm">
       <q-btn
-        v-if="!proposal.queued"
+        v-if="!proposal.queued || features.setAside"
         data-test="proposal-discard"
         flat
         no-caps
-        :label="t('Discard')"
+        :label="features.setAside ? t('Not now') : t('Discard')"
         :disable="busy"
         @click="chat.discardProposal(proposal.id)"
       />
@@ -147,7 +147,6 @@ import { ALLOWED_TYPES } from "src/constants/fourthought.js";
 import { TYPE_HEX, typeColor } from "src/utils/type-color.js";
 import ICONS from "src/icons.js";
 import { resizeFrom } from "src/utils/height-transition.js";
-import { keepEdits, keptEdits } from "src/utils/proposal-edits.js";
 import ScoreMeter from "components/ScoreMeter.vue";
 import ThoughtSliders from "components/ThoughtSliders.vue";
 import ThoughtReference from "components/ThoughtReference.vue";
@@ -177,9 +176,9 @@ export default defineComponent({
   },
   setup(props) {
     const { t } = useI18n();
-    const { chat, name: irisName } = useConversation();
+    const { chat, name: irisName, features } = useConversation();
     // Kept in this browser until it is staked or discarded, so a refresh does not lose it.
-    const kept = keptEdits(props.proposal.id);
+    const kept = chat.keptEdits(props.proposal.id);
     const editing = ref(kept?.editing ?? false);
     const root = ref(null);
     // Opening or closing the editor eases the proposal to its new height: measured before the
@@ -191,7 +190,7 @@ export default defineComponent({
     }, { flush: "pre" });
     // Those the node keeps (made in another browser) when this one kept none.
     const edits = ref(kept?.edits ?? { ...(props.proposal.speaker_edits ?? {}) });
-    watch([edits, editing], ([now, open]) => keepEdits(props.proposal.id, now, open));
+    watch([edits, editing], ([now, open]) => chat.keepEdits(props.proposal.id, now, open));
     // Iris revised it: an edit to a field she changed to something else gives way to hers.
     watch(() => props.proposal, (now, was) => {
       const left = Object.fromEntries(Object.entries(edits.value).filter(([field, value]) =>
@@ -319,6 +318,7 @@ export default defineComponent({
     return {
       t,
       irisName,
+      features,
       icons: ICONS,
       chat,
       editing,
