@@ -12,7 +12,10 @@ export default {
   prefix: PREFIX,
   nav: { to: '/health', icon: ICONS.health, label: 'health.title' },
   routes: [
-    { path: 'health', component: () => import('./pages/HealthPage.vue'), meta }
+    { path: 'health', component: () => import('./pages/HealthPage.vue'), meta },
+    { path: 'health/chat', component: () => import('./pages/NursePage.vue'), meta: { ...meta, placesItself: true } },
+    { path: 'health/trends', component: () => import('./pages/TrendsPage.vue'), meta },
+    { path: 'health/trends/:tag', component: () => import('./pages/TrendPage.vue'), meta }
   ],
   messages: { 'en-US': enUS },
   // Not `account-state`, which makes a health workspace for whoever asks.

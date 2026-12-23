@@ -19,6 +19,7 @@ const SECTIONS = {
   definitions: (api) => api.definitions(),
   readings: async (api) => (await Promise.all(['statement', 'reflection'].map((type) => api.entries({ type })))).flat().sort(newestFirst),
   predictions: (api) => api.entries({ type: 'prediction' }),
+  correlations: (api) => api.entries({ type: 'question' }),
   reports: async (api) => {
     const [list, latest] = await Promise.all([api.reports(), api.report()])
     return { list, latest: latest?.report ? latest : null }
@@ -30,7 +31,18 @@ const SECTIONS = {
   lately: async () => (await useRhizome().list({ domain: 'health', limit: 100 })).entries
 }
 
-const failure = (err) => ({ kind: err?.kind ?? 'server', message: err?.message ?? String(err) })
+// Only the page about one trend shows correlations, and asks for them itself.
+const PAGE = Object.keys(SECTIONS).filter((name) => name !== 'correlations')
+
+const failure = (err) => ({ kind: err?.kind ?? 'server', status: err?.status ?? 0, message: err?.message ?? String(err) })
+/** Whether a failure means Self-Health did not answer: no network, or the proxy found it stopped. */
+export const unanswered = (error) => error?.kind === 'network' || [502, 503, 504].includes(error?.status)
+// What a new thing to track is, as its readings combine and are drawn.
+const KINDS = {
+  measurement: { kind: 'measurement', aggregation: 'none', display: 'trend' },
+  rating: { kind: 'rating', aggregation: 'none', display: 'trend' },
+  amount: { kind: 'amount', aggregation: 'sum', display: 'bars' }
+}
 const day = (time) => new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric' }).format(time)
 const ANSWERS = {
   yes: (what) => `I kept ${what}.`,
@@ -57,6 +69,8 @@ export const useHealthStore = defineStore('health', () => {
   const answering = ref({})
   const answered = ref([])
   const storyTried = ref(null)
+  // What is being written to the Nurse on the Health page, until it is sent.
+  const draft = ref('')
   // The Doctor's and the Specialist's last runs: `{ busy, steps, error, outcome }`.
   const runs = ref({})
   let epoch = 0
@@ -78,19 +92,22 @@ export const useHealthStore = defineStore('health', () => {
       const result = await ask()
       if (valid() && target.value[key].turn === turn) set({ data: result, error: null, loading: false })
     } catch (err) {
-      if (valid() && target.value[key].turn === turn) set({ error: { ...failure(err), status: err?.status }, loading: false })
+      if (valid() && target.value[key].turn === turn) set({ error: failure(err), loading: false })
     }
   }
 
   const load = (...names) => Promise.all(names.map((name) => read(sections, name, () => SECTIONS[name](useHealthApi()))))
   const loadHistory = (tag) => read(histories, tag, () => useHealthApi().history(tag))
 
+  /** Reads whether agents can run for this account, and why not. */
+  const loadState = () => read(sections, 'state', () => useHealthApi().state())
+
   /** Reads everything for the page, first the account, which makes its workspace. */
   async function loadAll () {
     const valid = inSession()
     answered.value = kept('answered') ?? []
     storyTried.value = kept('story-tried')
-    await read(sections, 'state', () => useHealthApi().state())
+    await loadState()
     if (!valid()) return
     const { error } = sections.value.state
     if (error?.status === 403) {
@@ -99,7 +116,7 @@ export const useHealthStore = defineStore('health', () => {
       return
     }
     for (const agent of AGENTS) resume(agent)
-    await Promise.all([load(...Object.keys(SECTIONS)), useNurseStore().loadProposals()])
+    await Promise.all([load(...PAGE), useNurseStore().loadProposals()])
   }
 
   /** Reads again what a new record changes. */
@@ -108,8 +125,17 @@ export const useHealthStore = defineStore('health', () => {
     return load('definitions', 'readings', 'lately')
   }
 
+  /** Adds something to track: `kind` is measurement, rating, or amount. Rejects with the server's refusal. */
+  async function startTracking ({ tag, description, unit, kind }) {
+    await useHealthApi().createDefinition({
+      tag, description, unit: unit || null, category: kind === 'rating' ? 'subjective' : 'measured', chart_defaults: KINDS[kind]
+    })
+    await load('definitions')
+  }
+
   const definition = (tag) => (data('definitions') ?? []).find((d) => d.tag === tag) ?? null
   const inference = computed(() => data('state')?.inference ?? null)
+  const unreachable = computed(() => Object.values(sections.value).some((s) => !s.loading && unanswered(s.error)))
   const canRun = computed(() => inference.value?.available === true)
 
   /** Tells the Nurse `prompt` outside the conversation. Resolves `{ before, after, said }`, or null once the session ended. */
@@ -298,6 +324,7 @@ export const useHealthStore = defineStore('health', () => {
     answering.value = {}
     answered.value = []
     storyTried.value = null
+    draft.value = ''
     runs.value = {}
     useNurseStore().reset()
     useNurseDocumentsStore().reset()
@@ -305,7 +332,7 @@ export const useHealthStore = defineStore('health', () => {
   }
 
   return {
-    sections, histories, refused, saving, answering, runs, inference, canRun, questions, due, tracked, records, next,
-    data, definition, load, loadAll, loadHistory, recorded, saveReading, answerPrediction, startRun, stopRun, reviewStory, reset
+    sections, histories, refused, saving, answering, runs, draft, inference, canRun, unreachable, questions, due, tracked, records, next,
+    data, definition, load, loadState, loadAll, loadHistory, startTracking, recorded, saveReading, answerPrediction, startRun, stopRun, reviewStory, reset
   }
 })

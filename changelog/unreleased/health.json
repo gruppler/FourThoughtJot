@@ -1,0 +1,10 @@
+{
+  "bump": "minor",
+  "changes": [
+    {
+      "type": "added",
+      "description": "Where the node also serves Self-Health, a Health page lets you tell its Nurse how you are, log readings, and see your trends."
+    }
+  ],
+  "deploy": "To show Health, serve Self-Health under /apps/self-health, as the README describes."
+}

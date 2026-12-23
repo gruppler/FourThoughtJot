@@ -71,6 +71,13 @@ export function readPrediction (entry) {
   return { id: entry.id, action: tags[0], outcome: tags[1], amount: values[0], change: values[1], made, due, reasoning: entry.reasoning ?? '' }
 }
 
+/** A correlation's entry, read: `{ id, tags, r, reasoning }`, or null if it is not one. */
+export function readCorrelation (entry) {
+  const tags = pair(entry.tag)
+  const r = numeric(entry.r)
+  return tags && r !== null ? { id: entry.id, tags, r, reasoning: entry.reasoning ?? '' } : null
+}
+
 /** The predictions whose day has come and that have no answer yet, newest first, a few at a time. */
 export function duePredictions (entries, answered, now) {
   return entries.map(readPrediction)

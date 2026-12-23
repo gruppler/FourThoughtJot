@@ -519,6 +519,7 @@ export default {
   Transcript: "Transcript",
   Recording: "Recording",
   Download: "Download",
+  "Not now": "Not now",
   discardAllConfirm: "Discard every stake {name} proposed here? This can't be undone.",
   "An earlier try to stake this may have worked. Check your thoughts before proposing it again.": "An earlier try to stake this may have worked. Check your thoughts before proposing it again.",
   irisStakesUnreviewed: "{name} stakes without asking you first.",
