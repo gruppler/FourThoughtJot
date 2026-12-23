@@ -23,7 +23,7 @@ cleanupOutdatedCaches()
 // The dev server serves index.html for every path itself.
 if (process.env.PROD) {
   registerRoute(
-    new NavigationRoute(createHandlerBoundToURL('/index.html'), { denylist: [/^\/api\//, /^\/ws\//, /^\/\.well-known\//, /^\/extension\//, /^\/privacy\.html$/] })
+    new NavigationRoute(createHandlerBoundToURL('/index.html'), { denylist: [/^\/api\//, /^\/ws\//, /^\/apps\//, /^\/\.well-known\//, /^\/extension\//, /^\/privacy\.html$/] })
   )
 }
 

@@ -203,6 +203,7 @@ Browsers install the app, run its offline support, and show notifications only o
 | `JOT_PORT` | `4450` | Port it accepts connections on |
 | `JOT_ROOT` | `dist/pwa` | The `yarn build:pwa` output |
 | `JOT_RHIZOME` | unset | Rhizome's URL, for example `http://127.0.0.1:4444`. Unset, requests for the node's paths get a 404. |
+| `JOT_APPS` | unset | Other Rhizome apps to serve under `/apps/<name>/`, as `name=url`, separated by commas. See [Health](#health-with-self-health). |
 | `JOT_PUBLIC_URL` | unset | The address people open, for example `https://node.tailnet.ts.net`. Rhizome is told this scheme and host. |
 | `JOT_NODE` | unset | Rhizome's URL, where a proxy sends Rhizome its paths and `JOT_RHIZOME` is unset. Used only to check who is an administrator, for updates. |
 | `JOT_UPDATES` | `notify` | `off` stops the check for new releases every 6 hours. An administrator can still check. |
@@ -223,6 +224,22 @@ JOT_RHIZOME=http://127.0.0.1:4444 JOT_PUBLIC_URL=https://jot.example node deploy
 Behind a tunnel that terminates HTTPS, `serve.mjs` receives plain HTTP. Set `JOT_PUBLIC_URL`, or trust the tunnel with `JOT_TRUSTED_PROXY_IPS`, so Rhizome receives `https` as the scheme and accepts logins. Trust only a proxy that overwrites `X-Forwarded-For` with each visitor's address, or appends it. Without that trust, every visitor shares one login throttle.
 
 To keep it running, use `deploy/jot-node.service` as in [step 6](#6-keep-jot-running) of the setup guide. `deploy/jot.service` is the Nginx Proxy Manager example further down.
+
+### Health, with Self-Health
+
+[Self-Health](https://github.com/speakerjohnash/self-health) keeps health notes and readings on your node, with agents that make sense of them. Where your node's address also serves it under `/apps/self-health/`, Jot shows a **Health** page to everyone signed in. With `serve.mjs`:
+
+```bash
+JOT_RHIZOME=http://127.0.0.1:4444 JOT_APPS=self-health=http://127.0.0.1:7777 node deploy/serve.mjs
+```
+
+`deploy/nginx.conf` and `deploy/Caddyfile` have the same rule commented out. Any other proxy must remove the `/apps/self-health` prefix, relay websockets, pass the browser's `Host` on, and overwrite the forwarded headers as [described below](#forwarded-headers-and-rhizome_trusted_proxy_ips).
+
+Self-Health needs three things:
+
+- **Accounts, the same ones.** Run it with accounts on and the same `HOME` as Rhizome, so one login works for both.
+- **The node's own ledger.** That is its default. With a separate ledger, or one in CouchDB, health thoughts don't appear in Jot.
+- **Over HTTPS, gunicorn with one worker and several threads,** trusting your proxy with `--forwarded-allow-ips=127.0.0.1`. Its development server doesn't read `X-Forwarded-Proto`, so it refuses every write over HTTPS. More than one worker loses track of runs, which each worker keeps in its own memory.
 
 ### Tailscale
 
@@ -535,7 +552,7 @@ yarn dev              # PWA dev server
 yarn dev:bex          # extension dev build
 ```
 
-The dev server proxies `/api` and `/.well-known/rhizome` to `RHIZOME_URL` (default `http://127.0.0.1:4444`), read from the environment or `.env` (see `.env-template`). The proxy rewrites `Host` to the target and sets `Origin` to the target's origin, so the node's origin check passes. Run a local node with accounts enabled:
+The dev server proxies `/api` and `/.well-known/rhizome` to `RHIZOME_URL` (default `http://127.0.0.1:4444`), read from the environment or `.env` (see `.env-template`), and `/apps/self-health` to `SELF_HEALTH_URL`, when set. The proxy rewrites `Host` to the target and sets `Origin` to the target's origin, so the node's origin check passes. Run a local node with accounts enabled:
 
 ```bash
 cd ../rhizome

@@ -36,6 +36,14 @@ describe('Caddyfile', () => {
     expect(body).not.toMatch(/try_files/)
   })
 
+  it('answers 404 for other apps, with an example for Self-Health that removes its prefix', () => {
+    const body = block(read('deploy/Caddyfile').replace(/^(\s*)# ?/gm, '$1'), 'handle_path /apps/self-health/*')
+    expect(body).toMatch(/reverse_proxy 127\.0\.0\.1:7777/)
+    expect(body).toMatch(/header_up X-Forwarded-Proto \{scheme\}/)
+    expect(body).toMatch(/header_up X-Forwarded-Host \{hostport\}/)
+    expect(block(caddy, 'handle /apps/*')).toMatch(/respond 404/)
+  })
+
   it('preserves Host', () => {
     expect(caddy).not.toMatch(/header_up\s+Host\b/i)
   })
@@ -79,6 +87,19 @@ describe('nginx.conf', () => {
     expect(body).toMatch(/proxy_set_header X-Forwarded-Proto \$scheme;/)
     expect(body).toMatch(/proxy_set_header X-Forwarded-Host \$http_host;/)
     expect(body).toMatch(/proxy_set_header X-Forwarded-For \$remote_addr;/)
+  })
+
+  it('answers 404 for other apps until one is added', () => {
+    expect(block(nginx, 'location /apps/ ')).toMatch(/return 404;/)
+  })
+
+  it('has an example for Self-Health, which removes its prefix and relays websockets', () => {
+    const example = block(read('deploy/nginx.conf').replace(/^(\s*)# ?/gm, '$1'), 'location /apps/self-health/ ')
+    expect(example).toMatch(/proxy_pass http:\/\/127\.0\.0\.1:7777\/;/)
+    expect(example).toMatch(/proxy_set_header Upgrade \$http_upgrade;/)
+    expect(example).toMatch(/proxy_set_header Host \$http_host;/)
+    expect(example).toMatch(/proxy_set_header X-Forwarded-Proto \$scheme;/)
+    expect(example).toMatch(/proxy_set_header X-Forwarded-For \$remote_addr;/)
   })
 
   it('serves the PWA with an SPA fallback and an uncached service worker', () => {

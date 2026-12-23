@@ -44,6 +44,14 @@ describe('quasar.config.js', () => {
     }
   })
 
+  it('proxies /apps/self-health to SELF_HEALTH_URL without the prefix, when set', () => {
+    vi.stubEnv('SELF_HEALTH_URL', 'http://127.0.0.1:7777')
+    const rule = createConfig({ modeName: 'pwa', prod: false }).devServer.proxy['/apps/self-health']
+    expect(rule).toMatchObject({ target: 'http://127.0.0.1:7777', changeOrigin: true, ws: true })
+    expect(rule.rewrite('/apps/self-health/api/account?x=1')).toBe('/api/account?x=1')
+    expect(rewrittenOrigin(rule)).toEqual(['origin', 'http://127.0.0.1:7777'])
+  })
+
   it('rejects an invalid RHIZOME_URL when the config loads', () => {
     vi.stubEnv('RHIZOME_URL', 'not a url')
     expect(() => createConfig({ modeName: 'pwa', prod: false })).toThrow(TypeError)

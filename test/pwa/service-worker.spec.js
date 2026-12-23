@@ -113,6 +113,11 @@ describe('custom service worker', () => {
     expect(handlerFor('/api/account?x=1')).toBe('network-only')
   })
 
+  it('leaves other apps on the address to the network', () => {
+    expect(handlerFor('/apps/self-health/api/account', 'cors')).toBeUndefined()
+    expect(handlerFor('/apps/self-health/')).toBeUndefined()
+  })
+
   it('leaves the node discovery document to the network', () => {
     expect(handlerFor('/.well-known/rhizome', 'cors')).toBeUndefined()
     expect(handlerFor('/.well-known/rhizome')).toBeUndefined()

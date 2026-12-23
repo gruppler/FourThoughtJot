@@ -44,6 +44,19 @@
 		}
 	}
 
+	# Other Rhizome apps on this address: the README says what each needs.
+	# handle_path /apps/self-health/* {
+	# 	reverse_proxy 127.0.0.1:7777 {
+	# 		header_up X-Forwarded-Proto {scheme}
+	# 		header_up X-Forwarded-Host {hostport}
+	# 	}
+	# }
+
+	# An app that is not listed is a 404, never the app shell.
+	handle /apps/* {
+		respond 404
+	}
+
 	# Hashed build files: a missing one is a 404, never the app shell.
 	handle /assets/* {
 		root * {$JOT_ROOT:/srv/jot}

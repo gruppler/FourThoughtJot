@@ -125,6 +125,13 @@ describe('config', () => {
     expect(config({})).toMatchObject({ rhizome: null, publicUrl: null, trustedProxies: [] })
   })
 
+  it('reads the other apps to serve from JOT_APPS', () => {
+    expect(config({}).apps).toEqual(new Map())
+    expect(config({ JOT_APPS: ' self-health=http://127.0.0.1:7777 , other=https://other.lan,' }).apps).toEqual(new Map([
+      ['self-health', new URL('http://127.0.0.1:7777')], ['other', new URL('https://other.lan')]
+    ]))
+  })
+
   it('reads JOT_RHIZOME, JOT_PUBLIC_URL and JOT_TRUSTED_PROXY_IPS', () => {
     expect(config({
       JOT_RHIZOME: 'http://127.0.0.1:4444/',
@@ -144,7 +151,10 @@ describe('config', () => {
     [{ JOT_RHIZOME: 'http://127.0.0.1:4444/rhizome' }, /JOT_RHIZOME/],
     [{ JOT_PUBLIC_URL: 'jot.example' }, /JOT_PUBLIC_URL/],
     [{ JOT_PUBLIC_URL: 'https://jot.example/app' }, /JOT_PUBLIC_URL/],
-    [{ JOT_TRUSTED_PROXY_IPS: '127.0.0.1,localhost' }, /JOT_TRUSTED_PROXY_IPS.*localhost/]
+    [{ JOT_TRUSTED_PROXY_IPS: '127.0.0.1,localhost' }, /JOT_TRUSTED_PROXY_IPS.*localhost/],
+    [{ JOT_APPS: 'self-health' }, /JOT_APPS.*self-health/],
+    [{ JOT_APPS: 'Self Health=http://127.0.0.1:7777' }, /JOT_APPS.*Self Health/],
+    [{ JOT_APPS: 'self-health=http://127.0.0.1:7777/app' }, /JOT_APPS.*self-health/]
   ])('refuses %o', (env, message) => {
     expect(() => config(env)).toThrow(message)
   })
@@ -320,6 +330,15 @@ describe('the chat websocket', () => {
     })
   })
 
+  it("relays another app's, without the app's prefix", async () => {
+    const other = await jot({ JOT_APPS: `self-health=${upstreamUrl}`, JOT_PUBLIC_URL: 'https://jot.example' })
+    expect(await upgrade(other.port, '/apps/self-health/ws/nurse/abc?run=1')).toContain('echo:hi')
+    expect(last()).toMatchObject({ upgrade: true, url: '/ws/nurse/abc?run=1' })
+    expect(last().headers).toMatchObject({ host: 'jot.example', 'x-forwarded-proto': 'https' })
+    expect(await upgrade(other.port, '/apps/unlisted/ws/nurse/abc')).toMatch(/^HTTP\/1\.1 404/)
+    other.close()
+  })
+
   it("passes on Rhizome's answer when it refuses the upgrade", async () => {
     const text = await upgrade(node.port, '/ws/denied')
     expect(text).toMatch(/^HTTP\/1\.1 403 Forbidden/)
@@ -335,6 +354,50 @@ describe('the chat websocket', () => {
     const port = await listen(off)
     expect(await upgrade(port, '/ws/chat/abc')).toMatch(/^HTTP\/1\.1 404/)
     off.close()
+  })
+})
+
+describe('other Rhizome apps', () => {
+  let node
+  beforeAll(async () => { node = await jot({ JOT_APPS: `self-health=${upstreamUrl}`, JOT_PUBLIC_URL: 'https://jot.example' }) })
+  afterAll(() => node.close())
+
+  it('forwards /apps/<name>/ to that app without the prefix, naming the public host', async () => {
+    const res = await request(node.port, '/apps/self-health/api/x?y=1', {
+      method: 'POST', body: '{"a":1}', headers: { Cookie: 'rhizome_session=s', 'X-Forwarded-Host': 'evil.test', 'X-Forwarded-For': '9.9.9.9' }
+    })
+    expect(res.status).toBe(200)
+    expect(last()).toMatchObject({ method: 'POST', url: '/api/x?y=1', body: '{"a":1}' })
+    expect(last().headers).toMatchObject({
+      host: 'jot.example', cookie: 'rhizome_session=s',
+      'x-forwarded-proto': 'https', 'x-forwarded-host': 'jot.example', 'x-forwarded-for': '127.0.0.1'
+    })
+  })
+
+  it("forwards the app's own front page", async () => {
+    await request(node.port, '/apps/self-health/?tab=1')
+    expect(last().url).toBe('/?tab=1')
+    await request(node.port, '/apps/self-health')
+    expect(last().url).toBe('/')
+  })
+
+  it.each(['/apps/other/api/x', '/apps/other/', '/apps/', '/apps', '/%61pps/self-health/api/x'])('answers 404 for %s, never the app shell', async (path) => {
+    const before = received.length
+    const res = await request(node.port, path)
+    expect(res.status).toBe(404)
+    expect(res.body).not.toContain('<!doctype html>')
+    expect(received).toHaveLength(before)
+  })
+
+  it('answers 502 while the app is down, naming it', async () => {
+    const closed = http.createServer()
+    const port = await listen(closed)
+    await new Promise((resolve) => closed.close(resolve))
+    const down = await jot({ JOT_APPS: `self-health=http://127.0.0.1:${port}` })
+    const res = await request(down.port, '/apps/self-health/api/x')
+    expect(res).toMatchObject({ status: 502 })
+    expect(res.body).toContain('self-health')
+    down.close()
   })
 })
 
