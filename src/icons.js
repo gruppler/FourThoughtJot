@@ -142,6 +142,7 @@ export default {
   domain: mdiTagOutline,
   domain_general: mdiTagOutline,
   domain_health: mdiHeartPulse,
+  health: mdiHeartPulse,
   domain_art: mdiPaletteOutline,
   domain_finance: mdiCash,
   domain_research: mdiFlaskOutline,

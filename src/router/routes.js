@@ -1,3 +1,4 @@
+import { MODULES } from 'src/modules/index.js'
 import { ADMIN_PAGES } from 'src/pages/admin/pages.js'
 
 // Each admin page's component, loaded when its page is first opened.
@@ -42,6 +43,7 @@ const routes = [
           ...ADMIN_PAGES.map(({ name }) => ({ path: name, name: `admin-${name}`, component: ADMIN_COMPONENTS[name] }))
         ]
       },
+      ...MODULES.flatMap((module) => module.routes),
       { path: 'options', component: () => import('pages/OptionsPage.vue') }
     ]
   },

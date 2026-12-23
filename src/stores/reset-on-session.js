@@ -14,6 +14,7 @@ import { forgetPlaces } from 'src/utils/places.js'
 import { useMentionableStore } from 'src/stores/mentionable.js'
 import { useNotificationSettingsStore } from 'src/stores/notification-settings.js'
 import { useAdminStore } from 'src/stores/admin.js'
+import { useModulesStore } from 'src/stores/modules.js'
 import { useFeedReferencesStore } from 'src/stores/feed-references.js'
 
 /**
@@ -44,6 +45,7 @@ export function resetOnSessionChange () {
   const reset = () => {
     capabilities.reset()
     useAdminStore().reset()
+    useModulesStore().reset()
     groups.reset()
     chat.reset()
     useChatDocumentsStore().reset()

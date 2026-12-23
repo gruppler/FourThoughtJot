@@ -5,7 +5,8 @@ const MAX_DISTILL = 50000
 const clamp = (value, lo, hi) => Math.max(lo, Math.min(hi, value))
 
 /**
- * Rhizome API client over a transport. Each method resolves the response
+ * Requests over a transport, to paths under `prefix`: `{ get, post, put, del,
+ * upload }`. Each resolves the response
  * `data` for a status below 400 and otherwise throws `RhizomeError` with the
  * classified kind.
  *
@@ -20,13 +21,14 @@ const clamp = (value, lo, hi) => Math.max(lo, Math.min(hi, value))
  *   transport: (req: { method: string, path: string, query?: object, body?: any, headers?: object }) => Promise<{ status: number, data: any }>,
  *   getCsrf: () => string | null,
  *   getEpoch?: () => number,
- *   refreshCsrf: (epoch: number) => Promise<string | null>
+ *   refreshCsrf: (epoch: number) => Promise<string | null>,
+ *   prefix?: string
  * }} options
  */
-export function createClient ({ transport, getCsrf, getEpoch = () => 0, refreshCsrf }) {
+export function createRequester ({ transport, getCsrf, getEpoch = () => 0, refreshCsrf, prefix = '' }) {
   async function send (req, token) {
     const headers = token ? { 'X-Rhizome-CSRF': token } : {}
-    const { status, data } = await transport({ ...req, headers })
+    const { status, data } = await transport({ ...req, path: prefix + req.path, headers })
     if (status < 400) return data
     throw new RhizomeError(classify(status, data), { status, data })
   }
@@ -53,6 +55,13 @@ export function createClient ({ transport, getCsrf, getEpoch = () => 0, refreshC
     if (!token) throw rejected
     return send(req, token)
   }
+
+  return { get, post, put, del, upload }
+}
+
+/** Rhizome's API, over `createRequester` with the same options. */
+export function createClient (options) {
+  const { get, post, put, del, upload } = createRequester(options)
 
   // Jot's own server answers these beside the node. Where another server
   // serves the app, they get its page instead of an answer.

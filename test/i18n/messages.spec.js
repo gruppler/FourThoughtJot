@@ -11,7 +11,10 @@ describe('i18n messages', () => {
   for (const [locale, table] of Object.entries(messages)) {
     it(`every ${locale} message parses`, () => {
       const broken = []
-      for (const [key, value] of Object.entries(table)) {
+      // A module's text is nested under its id.
+      const flat = Object.entries(table).flatMap(([key, value]) =>
+        typeof value === 'object' ? Object.entries(value).map(([inner, text]) => [`${key}.${inner}`, text]) : [[key, value]])
+      for (const [key, value] of flat) {
         if (typeof value !== 'string') continue
         const errors = []
         createParser({ onError: (err) => errors.push(err.message) }).parse(value)

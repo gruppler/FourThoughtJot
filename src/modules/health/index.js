@@ -1,0 +1,25 @@
+import ICONS from 'src/icons.js'
+import { useRequester } from 'src/services/rhizome/index.js'
+import enUS from './i18n/en-US/index.js'
+
+export const PREFIX = '/apps/self-health'
+
+const meta = { auth: true, module: 'health' }
+
+/** Self-Health (https://github.com/speakerjohnash/self-health): health notes, readings, and what its agents make of them. */
+export default {
+  id: 'health',
+  prefix: PREFIX,
+  nav: { to: '/health', icon: ICONS.health, label: 'health.title' },
+  routes: [
+    { path: 'health', component: () => import('./pages/HealthPage.vue'), meta }
+  ],
+  messages: { 'en-US': enUS },
+  // Not `account-state`, which makes a health workspace for whoever asks.
+  async probe (session) {
+    const data = await useRequester(PREFIX).get('/api/account')
+    const id = session.account?.account?.account_id
+    return Boolean(id) && data?.account?.account_id === id
+  },
+  reset () {}
+}

@@ -1,0 +1,15 @@
+import health from './health/index.js'
+
+/**
+ * Other Rhizome applications with pages in Jot. Each is:
+ *
+ * - `id`: names its routes, storage keys, and text
+ * - `prefix`: where the node's address serves it (`/apps/<name>`)
+ * - `nav`: `{ to, icon, label }`, its entry in the navigation (`label` is an i18n key)
+ * - `routes`: children of `AppLayout`, with `meta: { auth: true, module: id }`
+ * - `messages`: its text by locale, read as `t('<id>.<key>')`
+ * - `probe(session)`: resolves whether the server offers it to this account.
+ *   It must change nothing there, and rejects when it cannot tell.
+ * - `reset()`: forgets everything held for the account
+ */
+export const MODULES = [health]

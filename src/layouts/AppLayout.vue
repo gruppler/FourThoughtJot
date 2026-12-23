@@ -107,6 +107,7 @@ import { useSessionStore } from "stores/session";
 import { useComposerStore } from "stores/composer";
 import { useSettingsStore } from "stores/settings";
 import { useChatStore } from "stores/chat";
+import { useModulesStore } from "stores/modules";
 import { useRoute } from "vue-router";
 import { applyUpdate, setBusy, setIdleCheck, state as update } from "src/services/app-update.js";
 import { useLogout } from "src/composables/logout.js";
@@ -139,9 +140,11 @@ export default defineComponent({
     watch(wide, (now) => {
       if (now) setBar("footer", 0);
     }, { immediate: true });
+    const modules = useModulesStore();
     const nav = computed(() => [
       { to: "/", icon: ICONS.feed, label: t("Feed") },
       ...(session.canChat ? [{ to: "/chat", icon: ICONS.chat, label: t("askIris", { name: irisName.value }) }] : []),
+      ...modules.available.map(({ nav: { to, icon, label } }) => ({ to, icon, label: t(label) })),
       { to: "/settings", icon: ICONS.settings, label: t("Settings") },
       ...(session.isAdmin ? [{ to: "/admin", icon: ICONS.admin, label: t("Admin") }] : []),
     ]);
@@ -158,6 +161,14 @@ export default defineComponent({
     // A new version waits while a reload would lose something: a stake or a
     // chat run under way, or an open dialog (its state is in the route's hash).
     const route = useRoute();
+    // Asked for once signed in, and again on the next page while one could not be reached.
+    watch(
+      () => [session.status, session.speakerId, route.path],
+      () => {
+        if (session.status === "authenticated") modules.load();
+      },
+      { immediate: true }
+    );
     const composer = useComposerStore();
     const chat = useChatStore();
     setBusy(() => composer.staking || composer.reviewing || chat.running || Boolean(route.hash));

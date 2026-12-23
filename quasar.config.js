@@ -67,7 +67,7 @@ export default configure(function (ctx) {
           {
             // Locale directories only: the plugin compiles every matched file
             // as a message resource, which would empty `src/i18n/index.js`.
-            include: [resolve(__dirname, './src/i18n/*/**')],
+            include: [resolve(__dirname, './src/i18n/*/**'), resolve(__dirname, './src/modules/*/i18n/*/**')],
             compositionOnly: false,
             fullInstall: true
           }
