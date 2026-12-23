@@ -58,3 +58,25 @@ for (const width of [390, 1280]) {
     await expect(byTest(page, 'chat-documents-count')).toHaveCount(0)
   })
 }
+
+test('where the browser cannot turn speech into text, the keyboard can', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 })
+  await page.addInitScript(() => {
+    for (const name of ['SpeechRecognition', 'webkitSpeechRecognition']) Object.defineProperty(window, name, { value: undefined })
+  })
+  await login(page, 'admin')
+  test.skip((await page.request.get(`${node().appUrl}/api/chat/documents`)).status() === 404, 'needs Rhizome 0.1.8')
+  await page.goto(`${node().appUrl}/chat`)
+  await byTest(page, 'chat-record').click()
+  await expect(byTest(page, 'recorder-words')).toBeFocused()
+  await page.keyboard.type('The river rose.')
+  await page.waitForTimeout(400)
+  if (process.env.JOT_E2E_SHOTS) await page.screenshot({ path: `${process.env.JOT_E2E_SHOTS}/dictation-390.png` })
+  await byTest(page, 'recorder-save').click()
+  await expect(byTest(page, 'chat-recorder')).toHaveCount(0)
+  const { documents } = await (await page.request.get(`${node().appUrl}/api/chat/documents`)).json()
+  expect(documents.some((d) => d.name.startsWith('Transcript-'))).toBe(true)
+  await byTest(page, 'clear').click()
+  await byTest(page, 'clear-confirm').click()
+  await expect(byTest(page, 'empty')).toBeVisible()
+})

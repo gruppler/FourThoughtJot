@@ -24,6 +24,9 @@ export function canRecord () {
  * - `starting` (also while downloading), `recording`, `saving`;
  * - `draft`: words not saved yet, kept in this tab through a refresh.
  *
+ * Where the browser can't do that, `start()` goes straight to an empty draft,
+ * and `writing` is true: the speaker types, or dictates with their keyboard.
+ *
  * `words` are those recognised so far. `stop()` ends the recording, whether or
  * not the browser says it has, and saves its words with `save(text)`, which resolves whether they were; `keep()`
  * tries that again and `discard()` drops them. `problem` is an i18n key, or
@@ -34,6 +37,7 @@ export function useRecorder ({ save, lang = globalThis.navigator.language || 'en
   const state = ref('idle')
   const words = ref('')
   const problem = ref(null)
+  const writing = ref(false)
   const options = { langs: [lang], processLocally: true }
   let engine = null
   let again = null
@@ -51,7 +55,8 @@ export function useRecorder ({ save, lang = globalThis.navigator.language || 'en
     } catch {}
   }
   // Recording, or with words not saved, a reload for a new version waits.
-  watch(state, (now) => holdUpdate('chat-recording', !['idle', 'needs-pack'].includes(now)), { flush: 'sync' })
+  const unsaved = computed(() => (writing.value && state.value === 'draft' ? Boolean(words.value.trim()) : !['idle', 'needs-pack'].includes(state.value)))
+  watch(unsaved, (now) => holdUpdate('chat-recording', now), { flush: 'sync' })
 
   function release () {
     clearTimeout(again)
@@ -82,8 +87,16 @@ export function useRecorder ({ save, lang = globalThis.navigator.language || 'en
     settled = rest = ''
     words.value = ''
     problem.value = null
+    writing.value = false
     keepDraft('')
     state.value = 'idle'
+  }
+
+  /** Leaves the words to the speaker's keyboard. */
+  function write () {
+    release()
+    writing.value = true
+    state.value = 'draft'
   }
 
   /** Takes the words that might still have changed as they are: no more will come of them. */
@@ -137,13 +150,14 @@ export function useRecorder ({ save, lang = globalThis.navigator.language || 'en
     state.value = 'recording'
   }
 
-  /** Starts recording, or asks for the language pack it needs (`needs-pack`). */
+  /** Starts recording, or asks for the language pack it needs (`needs-pack`), or has the speaker write. */
   async function start () {
-    state.value = 'starting'
     problem.value = null
     stopping = false
     settled = rest = ''
     words.value = ''
+    if (!canRecord()) return write()
+    state.value = 'starting'
     try {
       const found = await recognizer().available(options)
       if (state.value !== 'starting') return
@@ -151,13 +165,11 @@ export function useRecorder ({ save, lang = globalThis.navigator.language || 'en
       else if (found === 'unavailable') throw new Error(found)
       else state.value = 'needs-pack'
     } catch {
-      release()
-      state.value = 'idle'
-      problem.value = 'recordingUnavailable'
+      write()
     }
   }
 
-  /** Downloads the language pack, then records. */
+  /** Downloads the language pack, then records; without it, the speaker writes. */
   async function install () {
     state.value = 'starting'
     let installed = false
@@ -165,7 +177,7 @@ export function useRecorder ({ save, lang = globalThis.navigator.language || 'en
     if (state.value !== 'starting') return
     if (installed) await start()
     else {
-      state.value = 'needs-pack'
+      write()
       problem.value = 'recordingPackFailed'
     }
   }
@@ -190,6 +202,7 @@ export function useRecorder ({ save, lang = globalThis.navigator.language || 'en
   watch(() => (session.speakerId ? key() : null), (mine) => {
     release()
     problem.value = null
+    writing.value = false
     let left = null
     try { left = mine && globalThis.sessionStorage.getItem(mine) } catch {}
     words.value = left || ''
@@ -201,5 +214,5 @@ export function useRecorder ({ save, lang = globalThis.navigator.language || 'en
     holdUpdate('chat-recording', false)
   })
 
-  return { state, words, problem, busy: computed(() => ['starting', 'saving'].includes(state.value)), start, install, stop, keep, edit, discard }
+  return { state, words, problem, writing, busy: computed(() => ['starting', 'saving'].includes(state.value)), start, install, stop, keep, edit, discard }
 }

@@ -594,8 +594,6 @@ The end-to-end tests need a Rhizome checkout at `v0.1.8` with `uv sync` run. The
 - The Health tests need a [Self-Health](https://github.com/speakerjohnash/self-health) checkout at `../self-health`, or at the path in `SELF_HEALTH_DIR`, and are skipped without one. It runs on Rhizome's Python, beside the throwaway node and under the same temporary `HOME`, so `~/.self-health` is never touched, and with a model key that doesn't work, so no agent answers.
 - The Iris suggest and distill tests are skipped unless the node has a model key.
 
-CI (`.github/workflows/ci.yml`) runs lint, unit tests, and all three builds, then the end-to-end tests against a Rhizome clone placed beside Jot.
-
 ## How the extension passes Rhizome's origin check
 
 Rhizome rejects every write, including login, whose `Origin` is not the node's own origin. An extension's requests carry `chrome-extension://…` or `moz-extension://…`, so without help every write gets a 403.
