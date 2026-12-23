@@ -9,6 +9,7 @@ import { NODE, server } from '../msw/server.js'
 import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
+import { useModulesStore } from 'src/stores/modules.js'
 import { useOutboxStore } from 'src/stores/outbox.js'
 import AppLayout from 'src/layouts/AppLayout.vue'
 import OutboxBadge from 'src/components/OutboxBadge.vue'
@@ -39,7 +40,8 @@ async function mountLayout ({ wide = false, login = 'alice' } = {}) {
       children: [
         { path: '', component: Page('feed') },
         { path: 'compose', component: Page('compose') },
-        { path: 'settings', component: Page('settings') }
+        { path: 'settings', component: Page('settings') },
+        { path: 'health', component: { data: () => ({ typed: '' }), render () { return h('input', { value: this.typed, onInput: (e) => { this.typed = e.target.value } }) } }, meta: { module: 'health' } }
       ]
     },
     { path: '/login', component: Page('login') }
@@ -63,6 +65,25 @@ async function openMenu (wrapper) {
 }
 
 describe('AppLayout', () => {
+  it.each([[true, '/health'], [false, '/']])("clears a module's page for another account, offered it: %s", async (offered, path) => {
+    const { router, wrapper } = await mountLayout()
+    const modules = useModulesStore()
+    vi.spyOn(modules, 'supports').mockResolvedValue(offered)
+    await router.push('/health')
+    await wrapper.find('input').setValue('Past illnesses')
+    const session = useSessionStore()
+    const { account } = session
+    // The same account again keeps what it typed.
+    session.account = { ...account }
+    await flushPromises()
+    expect(wrapper.find('input').element.value).toBe('Past illnesses')
+    session.account = { ...account, speaker: { ...account.speaker, speaker_id: 'spk-other' } }
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe(path)
+    expect(wrapper.html()).not.toContain('Past illnesses')
+    if (offered) expect(wrapper.find('input').element.value).toBe('')
+  })
+
   it("opens What's new once after an update with unseen releases, as its setting asks", async () => {
     shouldShowAfterUpdate.mockReturnValueOnce(true)
     const { router } = await mountLayout()

@@ -52,7 +52,7 @@ describe('a chat store with its own backend', () => {
     expect(FakeSocket.all[0].url).toBe('ws://node.test/apps/self-health/ws/nurse/run-1')
     FakeSocket.all[0].say({ type: 'completed', result: { response: 'Noted.' } })
     await sent
-    expect(api.chatRun).toHaveBeenCalledWith(expect.objectContaining({ prompt: 'Slept well', history: [] }))
+    expect(api.chatRun).toHaveBeenCalledWith(expect.objectContaining({ prompt: 'Slept well', history: [] }), expect.any(Function))
     expect(chat.messages.map((m) => m.content)).toEqual(['Slept well', 'Noted.'])
     expect(useChatStore().messages).toEqual([])
   })

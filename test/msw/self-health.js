@@ -40,7 +40,7 @@ export function selfHealth (changes = {}) {
     revision: 0,
     nurse: () => [],
     // The run's status for the Doctor and the Specialist.
-    result: { status: 'completed', result: {} },
+    result: (agent) => ({ status: 'completed', result: agent === 'doctor' ? { report: {} } : { submission: { outcome: 'updated' } } }),
     failing: {},
     ...changes
   }
@@ -126,6 +126,7 @@ export function selfHealth (changes = {}) {
     }
     handlers[`GET /api/${agent}/status/:id`] = async ({ params }) => {
       if (!runs[params.id]) return HttpResponse.json({ error: 'Unknown run_id' }, { status: 404 })
+      // The Doctor's result holds its report, the Specialist's what it handed in.
       if (agent !== 'nurse') return typeof state.result === 'function' ? state.result(agent) : state.result
       try {
         for (const made of await state.nurse(runs[params.id])) {

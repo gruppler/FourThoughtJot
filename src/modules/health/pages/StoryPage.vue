@@ -90,6 +90,7 @@ import AgentRun from "../components/AgentRun.vue";
 import HealthBack from "../components/HealthBack.vue";
 import HealthProse from "../components/HealthProse.vue";
 import HealthSection from "../components/HealthSection.vue";
+import { useHold } from "../hold.js";
 import { useHealthPage } from "../nurse-conversation.js";
 import { runNews } from "../run-news.js";
 import { useWords } from "../words.js";
@@ -154,6 +155,7 @@ export default defineComponent({
     }
 
     const notes = ref("");
+    useHold(() => notes.value.trim());
     const mode = ref("balanced");
     async function write() {
       const said = notes.value.trim();

@@ -35,6 +35,7 @@
 <script>
 import { computed, defineComponent, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import { useHold } from "../hold.js";
 import { runNews } from "../run-news.js";
 import { useHealthStore } from "../stores/health.js";
 import AgentRun from "./AgentRun.vue";
@@ -48,6 +49,7 @@ export default defineComponent({
     const { t } = useI18n();
     const health = useHealthStore();
     const notes = ref("");
+    useHold(() => notes.value.trim());
     const ACTIONS = {
       draft: { text: "nextDraft", label: "review", to: "/health/story" },
       doctor: { text: "nextDoctor", label: "askDoctor", run: () => health.startRun("doctor") },

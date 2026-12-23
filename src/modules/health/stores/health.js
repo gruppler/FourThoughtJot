@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { holdUpdate } from 'src/services/app-update.js'
 import { useRhizome } from 'src/services/rhizome/index.js'
 import { followRun, runSocketUrl } from 'src/services/runs.js'
 import { useModulesStore } from 'src/stores/modules.js'
@@ -12,6 +13,10 @@ import { NURSE_SOCKET, quietly, resetQueue, useNurseDocumentsStore, useNurseStor
 import { useSetAsideStore } from './set-aside.js'
 
 const AGENTS = ['doctor', 'specialist']
+// How long to keep asking after a field's run while the server is out of reach.
+const FIELD_PATIENCE_MS = 60_000
+// Self-Health names each account's own writer `nurse [<code>]`; a history from before accounts has plain `nurse`.
+const NURSE = /^nurse( \[|$)/
 const newestFirst = (a, b) => when(b.timestamp) - when(a.timestamp)
 
 // What the page is made of, each read on its own.
@@ -144,7 +149,7 @@ export const useHealthStore = defineStore('health', () => {
     const before = (await api.proposals()).entries
     if (!valid()) return null
     const id = await api.run('nurse', { prompt, agent_kwargs: { history: [], conversation_id: CONVERSATION } })
-    const result = await followRun({ url: runSocketUrl(NURSE_SOCKET, id), status: () => api.status('nurse', id), valid })
+    const result = await followRun({ url: runSocketUrl(NURSE_SOCKET, id), status: () => api.status('nurse', id), valid, patience: FIELD_PATIENCE_MS })
     if (!result || !valid()) return null
     const after = (await api.proposals()).entries
     if (!valid()) return null
@@ -168,13 +173,17 @@ export const useHealthStore = defineStore('health', () => {
       const saved = await tell(`My ${tag} is ${value}${unit ? ` ${unit}` : ''} right now.`, valid, async ({ api, before, after, said }) => {
         const match = matchingReading(before, after, tag, value, Date.now())
         if (match?.status === 'pending') await api.approve(match.id, match.payload)
-        return { match, said, fresh: after.length > before.length }
+        const had = new Set(before.map((e) => e.id))
+        const fresh = after.filter((e) => !had.has(e.id))
+        const kind = !fresh.length ? 'unrecorded' : fresh.some((e) => e.status === 'pending') ? 'review' : 'recorded'
+        return { match, said, kind }
       })
       if (!valid() || !saved) return false
       await useNurseStore().loadProposals()
       if (!valid()) return false
       if (!saved.match) {
-        set({ error: { kind: saved.fresh ? 'review' : 'unrecorded', message: saved.said } })
+        set({ error: { kind: saved.kind, message: saved.said } })
+        if (saved.kind === 'recorded') recorded(tag)
         return false
       }
       saving.value = without(saving.value, tag)
@@ -217,6 +226,9 @@ export const useHealthStore = defineStore('health', () => {
   const setRun = (agent, state) => { runs.value = { ...runs.value, [agent]: { busy: false, steps: [], error: null, outcome: null, ...runs.value[agent], ...state } } }
   const runKey = (agent) => `run-${agent}`
 
+  /** How a run that ended by itself came out: an agent can end without handing anything in. */
+  const outcomeOf = (agent, result) => (agent === 'doctor' ? (result.report ? 'done' : 'incomplete') : result.submission?.outcome ?? 'incomplete')
+
   async function follow (agent, id) {
     const valid = inSession()
     try {
@@ -224,12 +236,14 @@ export const useHealthStore = defineStore('health', () => {
         url: runSocketUrl(`${PREFIX}/ws/${agent}/`, id),
         status: () => useHealthApi().status(agent, id),
         valid,
+        // It works on for minutes, through a phone's sleep or a restart of the proxy.
+        patience: Infinity,
         onEvent: (event) => {
           if (event.type === 'tool_call') setRun(agent, { steps: [...runs.value[agent].steps, event.description || event.tool] })
         }
       })
       if (!valid()) return
-      setRun(agent, { busy: false, outcome: result ? result.submission?.outcome ?? 'done' : null })
+      setRun(agent, { busy: false, outcome: result && outcomeOf(agent, result) })
     } catch (err) {
       if (!valid()) return
       // The server no longer knows the run (it started again): what it saved, if anything, shows.
@@ -302,7 +316,7 @@ export const useHealthStore = defineStore('health', () => {
   const tracked = computed(() => trends(data('definitions') ?? [], data('readings') ?? []))
 
   /** Whether a thought is the person's own, or their Nurse's from what they said. */
-  const isOwn = (e) => e.speaker_id === useSessionStore().speakerId || (e.username === 'nurse' && e.tier === 'private')
+  const isOwn = (e) => e.speaker_id === useSessionStore().speakerId || (NURSE.test(e.username) && e.tier === 'private')
   /** The times of what the person recorded. */
   const records = computed(() => [...(data('readings') ?? []), ...(data('lately') ?? []).filter(isOwn)]
     .map((e) => when(e.timestamp)).filter((time) => !Number.isNaN(time)))
@@ -322,6 +336,13 @@ export const useHealthStore = defineStore('health', () => {
       storyTried: time(storyTried.value)
     }, Date.now())
   })
+
+  // A reload now would lose what is being recorded, or written. The Doctor's
+  // and the Specialist's runs are found again after one.
+  watch(
+    () => Boolean(draft.value.trim()) || useNurseStore().running || [saving, answering].some((all) => Object.values(all.value).some((s) => s.busy)),
+    (on) => holdUpdate('health', on)
+  )
 
   function reset () {
     epoch++

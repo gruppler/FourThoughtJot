@@ -15,6 +15,7 @@
 <script>
 import { defineComponent, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import { useHold } from "../hold.js";
 import { useHealthStore } from "../stores/health.js";
 import { nameOf } from "../words.js";
 
@@ -27,6 +28,7 @@ export default defineComponent({
   setup(props) {
     const health = useHealthStore();
     const open = ref(false);
+    useHold(() => open.value);
     const description = ref(nameOf(props.tag));
     const unit = ref("");
     const kind = ref("measurement");

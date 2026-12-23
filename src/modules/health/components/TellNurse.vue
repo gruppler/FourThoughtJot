@@ -58,6 +58,7 @@ import { defineComponent, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import ICONS from "src/icons.js";
+import { useSessionStore } from "src/stores/session.js";
 import { useHealthStore } from "../stores/health.js";
 import { useNurseStore } from "../stores/nurse.js";
 
@@ -97,16 +98,21 @@ export default defineComponent({
     async function send() {
       const text = health.draft.trim();
       if (!text || sending.value || nurse.running) return;
+      // What one account wrote is never put before the next.
+      const session = useSessionStore();
+      const who = () => `${session.nodeUrl}\n${session.speakerId}`;
+      const mine = who();
       sending.value = true;
       failed.value = "";
       if (!nurse.loaded) await nurse.load();
       sending.value = false;
+      if (who() !== mine) return;
       if (!nurse.loaded) {
         failed.value = t("health.unreachable");
         return;
       }
       health.draft = "";
-      nurse.send(text).then((sent) => { if (!sent && !health.draft) health.draft = text; });
+      nurse.send(text).then((sent) => { if (!sent && !health.draft && who() === mine) health.draft = text; });
       router.push("/health/chat");
     }
     return { t, icons: ICONS, SUGGESTIONS, health, nurse, input, sending, failed, fill, enter, send };

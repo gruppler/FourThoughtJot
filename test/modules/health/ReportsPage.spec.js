@@ -87,7 +87,7 @@ describe('what is next', () => {
     await until(() => find('agent-working').exists())
     expect(find('next-action').exists()).toBe(false)
     state.reports.unshift(report(0))
-    state.result = { status: 'completed', result: {} }
+    state.result = { status: 'completed', result: { report: {} } }
     await until(() => find('agent-news').exists() && find('report').exists())
     expect(find('agent-news').text()).toContain('The Doctor\'s report is ready.')
     expect(runsOf('doctor')).toHaveLength(1)

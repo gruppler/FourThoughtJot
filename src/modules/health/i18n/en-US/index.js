@@ -29,6 +29,7 @@ export default {
   saving: "Saving…",
   saved: "Saved {value}",
   readingReview: "The Nurse understood something else. Check what waits for you, or try again.",
+  readingRecorded: "The Nurse recorded something else. Tell it in the conversation what was wrong.",
   readingUnrecorded: "The Nurse didn't record it. Try again, or tell it in the conversation.",
   readingFailed: "It wasn't saved: {reason}",
 
@@ -110,10 +111,12 @@ export default {
   steps: "{n} step so far | {n} steps so far",
   stop: "Stop",
   doctorDone: "The Doctor's report is ready.",
+  doctorIncomplete: "The Doctor finished without a report this time. You can ask again.",
   doctorFailed: "The Doctor couldn't finish: {reason}",
   specialistFailed: "The Specialist couldn't finish: {reason}",
   storyUnchanged: "The Specialist read everything again, and your story still fits.",
   storyIncomplete: "The Specialist couldn't complete your story this time. The one you have is unchanged.",
+  storyConflict: "Your story changed while the Specialist was working, so its update was left out. You can ask again.",
   readIt: "Read it",
 
   // Reports

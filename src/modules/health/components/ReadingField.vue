@@ -36,6 +36,7 @@
 <script>
 import { computed, defineComponent, ref } from "vue";
 import { unanswered, useHealthStore } from "../stores/health.js";
+import { useHold } from "../hold.js";
 import { numeric } from "../rules.js";
 import { nameOf, useWords } from "../words.js";
 
@@ -56,12 +57,14 @@ export default defineComponent({
     const state = computed(() => health.saving[props.tag]);
     const value = ref(state.value?.value ?? "");
     const saved = ref("");
+    useHold(() => String(value.value ?? "") !== "");
     const unit = computed(() => health.definition(props.tag)?.unit ?? undefined);
     const busy = computed(() => Boolean(state.value?.busy));
     const error = computed(() => {
       const failure = state.value?.error;
       if (!failure) return "";
       if (failure.kind === "review") return t("health.readingReview");
+      if (failure.kind === "recorded") return t("health.readingRecorded");
       if (failure.kind === "unrecorded") return t("health.readingUnrecorded");
       return unanswered(failure) ? t("health.unreachable") : t("health.readingFailed", { reason: failure.message });
     });

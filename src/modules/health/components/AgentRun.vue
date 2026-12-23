@@ -9,7 +9,7 @@
   </div>
   <div v-else-if="news" data-test="agent-news" class="row items-center no-wrap agent-run" :role="run.error ? 'alert' : 'status'">
     <div class="col jot-selectable" :class="{ 'text-negative': run.error }">{{ news }}</div>
-    <q-btn v-if="agent === 'doctor' && !run.error && !here" data-test="agent-read" class="jot-h44" flat no-caps color="primary" :label="t('health.readIt')" to="/health/reports" @click="health.clearRun(agent)" />
+    <q-btn v-if="agent === 'doctor' && run.outcome === 'done' && !here" data-test="agent-read" class="jot-h44" flat no-caps color="primary" :label="t('health.readIt')" to="/health/reports" @click="health.clearRun(agent)" />
     <q-btn class="jot-square44" flat round :icon="icons.close" :aria-label="t('Close')" @click="health.clearRun(agent)" />
   </div>
 </template>

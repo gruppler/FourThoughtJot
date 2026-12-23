@@ -1,4 +1,8 @@
 const POLL_MS = 1000
+const MAX_WAIT_MS = 15_000
+
+/** Whether `err` says only that the server could not be reached just now. */
+const passing = (err) => err?.kind === 'network' || [502, 503, 504].includes(err?.status)
 
 /**
  * The websocket address of run `id`, at `path` on this page's own origin, or
@@ -12,9 +16,22 @@ export function runSocketUrl (path, id) {
 }
 
 /** Resolves a run's result by asking `status()` once a second, as `followRun` does. */
-async function pollRun ({ status, valid }) {
+async function pollRun ({ status, valid, patience = 0 }) {
+  let failing = 0
+  let since = 0
   for (;;) {
-    const data = await status()
+    let data
+    try {
+      data = await status()
+      failing = 0
+    } catch (err) {
+      if (!valid()) return null
+      if (!failing) since = Date.now()
+      if (!passing(err) || Date.now() - since >= patience) throw err
+      await new Promise((resolve) => setTimeout(resolve, Math.min(POLL_MS * 2 ** failing++, MAX_WAIT_MS)))
+      if (!valid()) return null
+      continue
+    }
     if (!valid()) return null
     if (data.status === 'completed') return data.result ?? {}
     if (data.status === 'failed') throw { kind: 'server', message: data.error || 'The run failed' }
@@ -30,10 +47,11 @@ async function pollRun ({ status, valid }) {
  * `{ status, result, error }`. Resolves null for a run that was cancelled, or
  * once `valid()` is false; rejects with `{ kind, message }` for one that
  * failed. `onEvent` gets the run's other events, and `onSocket` the open
- * socket, then null when it is done with.
+ * socket, then null when it is done with. The run goes on while the server
+ * cannot be reached, so `patience` is for how long (ms) to keep asking then.
  */
-export function followRun ({ url, status, valid, onEvent = () => {}, onSocket = () => {} }) {
-  if (!url) return pollRun({ status, valid })
+export function followRun ({ url, status, valid, onEvent = () => {}, onSocket = () => {}, patience }) {
+  if (!url) return pollRun({ status, valid, patience })
   return new Promise((resolve, reject) => {
     let settled = false
     const ws = new globalThis.WebSocket(url)
@@ -50,6 +68,8 @@ export function followRun ({ url, status, valid, onEvent = () => {}, onSocket = 
       let event
       try { event = JSON.parse(message.data) } catch { return }
       if (event.type === 'completed') settle(resolve, event.result ?? {})
+      // Not a failure of the run: `status()` tells a forgotten one by its 404.
+      else if (event.type === 'failed' && event.error === 'Unknown run_id') fallback()
       else if (event.type === 'failed') settle(reject, { kind: 'server', message: event.error || 'The run failed' })
       else if (event.type === 'cancelled') settle(resolve, null)
       else onEvent(event)
@@ -59,7 +79,8 @@ export function followRun ({ url, status, valid, onEvent = () => {}, onSocket = 
       if (settled) return
       settled = true
       onSocket(null, ws)
-      pollRun({ status, valid }).then(resolve, reject)
+      try { ws.close() } catch {}
+      pollRun({ status, valid, patience }).then(resolve, reject)
     }
     ws.onerror = fallback
     ws.onclose = fallback

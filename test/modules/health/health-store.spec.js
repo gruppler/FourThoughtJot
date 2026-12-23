@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { http, HttpResponse } from 'msw'
+import { NODE, server } from '../../msw/server.js'
+import { runNews } from 'src/modules/health/run-news.js'
 import { rhizome } from '../../msw/handlers.js'
 import { proposed, reading, selfHealth, stamp } from '../../msw/self-health.js'
 import { atNodeOrigin, resetApp } from '../../helpers/app.js'
@@ -7,6 +10,7 @@ import { useModulesStore } from 'src/stores/modules.js'
 import { resetOnSessionChange } from 'src/stores/reset-on-session.js'
 import { useHealthStore } from 'src/modules/health/stores/health.js'
 import { useNurseStore } from 'src/modules/health/stores/nurse.js'
+import { isBusy } from 'src/services/app-update.js'
 import { useSetAsideStore } from 'src/modules/health/stores/set-aside.js'
 
 beforeEach(() => {
@@ -146,6 +150,48 @@ describe('saveReading', () => {
     expect(order).toEqual(['start Hi', 'end Hi', 'start My', 'end My', 'start Oh', 'end Oh'])
   })
 
+  it.each([
+    ['stopped', (nurse) => nurse.stop()],
+    ['of an account that left', () => useSessionStore().expire()]
+  ])('never sends a waiting message %s', async (_name, end) => {
+    let answer
+    const { health, nurse, runsOf } = await opened({ nurse: () => new Promise((resolve) => { answer = resolve }) })
+    const stop = resetOnSessionChange()
+    await nurse.load()
+    health.saveReading('heartRate', 62)
+    await vi.waitFor(() => expect(answer).toBeTypeOf('function'))
+    const sent = nurse.send('My secret')
+    await vi.waitFor(() => expect(nurse.messages).toHaveLength(1))
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    await end(nurse)
+    answer([])
+    await sent
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(runsOf('nurse').map((r) => r.prompt)).toEqual(['My heartRate is 62 bpm right now.'])
+    stop()
+  })
+
+  it('says so when the Nurse saved something else without asking', async () => {
+    const { health } = await opened({ nurse: () => [{ ...proposed('heartRate', 26), status: 'staked', record_id: 9 }], review: false })
+    expect(await health.saveReading('heartRate', 62)).toBe(false)
+    expect(health.saving.heartRate.error.kind).toBe('recorded')
+  })
+
+  it('keeps a new version of Jot waiting until it is done', async () => {
+    let answer
+    const { health } = await opened({ nurse: () => new Promise((resolve) => { answer = resolve }) })
+    const saving = health.saveReading('heartRate', 62)
+    await vi.waitFor(() => expect(answer).toBeTypeOf('function'))
+    expect(isBusy()).toBe(true)
+    answer([proposed('heartRate', 62)])
+    await saving
+    await vi.waitFor(() => expect(isBusy()).toBe(false))
+    health.draft = 'I slept'
+    await vi.waitFor(() => expect(isBusy()).toBe(true))
+    health.draft = ''
+    await vi.waitFor(() => expect(isBusy()).toBe(false))
+  })
+
   it('approves nothing, and shows nothing, once another account signed in', async () => {
     let answer
     const { health, calls, nurse } = await opened({ nurse: () => new Promise((resolve) => { answer = resolve }) })
@@ -209,7 +255,7 @@ describe('runs of the Doctor and the Specialist', () => {
     await vi.waitFor(() => expect(sessionStorage.length).toBe(1))
     expect(health.next).toEqual({ kind: 'run', agent: 'doctor' })
     state.reports.unshift({ filename: 'r.json', timestamp: stamp(0), report: { context_summary: 'Steady.', predictions: [], statements: [], questions: [] } })
-    state.result = { status: 'completed', result: {} }
+    state.result = { status: 'completed', result: { report: {} } }
     await run
     expect(runsOf('doctor')).toEqual([{ agent_kwargs: {} }])
     expect(health.data('reports').latest.report.context_summary).toBe('Steady.')
@@ -224,7 +270,7 @@ describe('runs of the Doctor and the Specialist', () => {
     health.reset()
     await health.loadAll()
     expect(health.runs.doctor.busy).toBe(true)
-    state.result = { status: 'completed', result: {} }
+    state.result = { status: 'completed', result: { report: {} } }
     await vi.waitFor(() => expect(health.runs.doctor.busy).toBe(false), 3000)
 
     sessionStorage.setItem(`jot-health-run-doctor:${useSessionStore().nodeUrl}\nspk-alice`, '"gone"')
@@ -244,6 +290,37 @@ describe('runs of the Doctor and the Specialist', () => {
     await health.startRun('specialist', { mode: 'balanced', notes: 'n' })
     expect(health.runs.specialist).toMatchObject({ busy: false, error: { message: 'Out of budget' } })
     expect(health.next).toBeNull()
+  })
+})
+
+describe('how a run ended', () => {
+  it.each([
+    ['doctor', { report: null }, 'doctorIncomplete'],
+    ['doctor', { report: {} }, 'doctorDone'],
+    ['specialist', { submission: { outcome: 'conflict' } }, 'storyConflict'],
+    ['specialist', { submission: null }, 'storyIncomplete'],
+    ['specialist', { submission: { outcome: 'updated' } }, null]
+  ])('%s with %j says %s', async (agent, result, news) => {
+    const { health } = await opened({ result: { status: 'completed', result } })
+    await health.startRun(agent)
+    expect(runNews(agent, health.runs[agent])).toBe(news)
+  })
+})
+
+describe('the server', () => {
+  it('did not answer when a page comes back instead', async () => {
+    const { health, state } = await opened({ entries: [reading('weight', 175, 1)] })
+    server.use(http.get(`${NODE}/apps/self-health/api/dashboard/trackables`, () => new HttpResponse('<!DOCTYPE html>', { headers: { 'content-type': 'text/html' } })))
+    await health.load('readings')
+    expect(health.unreachable).toBe(true)
+    expect(health.data('readings')).toHaveLength(state.entries.length)
+  })
+
+  it('names each account\'s own Nurse, whose private thoughts are the person\'s', async () => {
+    const { health } = await opened()
+    const thought = (extra) => ({ timestamp: stamp(1), tier: 'private', speaker_id: 'x', ...extra })
+    health.sections.lately = { data: [thought({ username: 'nurse [0a1b2c3d4e5f]' }), thought({ username: 'nurse' }), thought({ username: 'nursery' }), thought({ username: 'nurse [0a]', tier: 'public' })] }
+    expect(health.records).toHaveLength(2)
   })
 })
 

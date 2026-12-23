@@ -449,6 +449,7 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true }) => d
       // Asking a node that cannot think would be refused, or dropped.
       if (thinks.value === null) thinks.value = (await chatFeatures()).has('thinking')
       if (!valid()) return
+      // A backend that must wait first asks `valid` before it starts anything.
       const { run_id: id } = await api().chatRun({
         prompt: ask ?? prompt,
         // The model reads what was said, not how it was thought.
@@ -456,9 +457,9 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true }) => d
         preparation_token: preparationToken,
         recording_id: recordingId,
         ...(thinks.value ? { enable_thinking: useSettingsStore().thinkFirst } : {})
-      })
+      }, valid)
+      if (!valid()) return id && cancel(id)
       runId = id
-      if (!valid()) return cancel(id)
       const answer = await follow(id, valid)
       // The run's proposals, also where its events did not arrive (polling).
       if (valid()) loadProposals()

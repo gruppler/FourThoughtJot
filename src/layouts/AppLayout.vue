@@ -59,7 +59,7 @@
     </q-drawer>
 
     <q-page-container>
-      <router-view />
+      <router-view :key="pageOwner" />
       <q-page-sticky v-if="update.ready" position="bottom" :offset="[0, 18]" class="app-update">
         <q-banner dense rounded data-test="app-update" class="app-update__banner bg-grey-9 text-white" role="status">
           {{ t("A new version of Jot is ready") }}
@@ -98,7 +98,7 @@
 </template>
 
 <script>
-import { computed, defineComponent, onBeforeUnmount, onMounted, watch } from "vue";
+import { computed, defineComponent, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import appIcon from "src/assets/app-icon.svg";
 import { useI18n } from "vue-i18n";
 import { useIrisName } from "src/composables/iris-name.js";
@@ -108,7 +108,7 @@ import { useComposerStore } from "stores/composer";
 import { useSettingsStore } from "stores/settings";
 import { useChatStore } from "stores/chat";
 import { useModulesStore } from "stores/modules";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { applyUpdate, setBusy, setIdleCheck, state as update } from "src/services/app-update.js";
 import { useLogout } from "src/composables/logout.js";
 import OutboxBadge from "components/OutboxBadge.vue";
@@ -169,6 +169,23 @@ export default defineComponent({
       },
       { immediate: true }
     );
+    // A module's page keeps what is typed on it to itself, so another account
+    // gets a new page, or none where its server offers it nothing. A session
+    // that ends and comes back for the same account keeps the page.
+    const router = useRouter();
+    const owner = ref("");
+    watch(
+      () => session.speakerId && `${session.nodeUrl}\n${session.speakerId}`,
+      async (now) => {
+        if (!now) return;
+        const before = owner.value;
+        owner.value = now;
+        const { module } = route.meta;
+        if (before && before !== now && module && !(await modules.supports(module)) && owner.value === now && route.meta.module === module) router.replace("/");
+      },
+      { immediate: true }
+    );
+    const pageOwner = computed(() => (route.meta.module ? owner.value : undefined));
     const composer = useComposerStore();
     const chat = useChatStore();
     setBusy(() => composer.staking || composer.reviewing || chat.running || Boolean(route.hash));
@@ -194,7 +211,7 @@ export default defineComponent({
       if (shouldShowAfterUpdate(settings.whatsNewAfterUpdate)) setWhatsNew(true);
     });
 
-    return { t, irisName, appIcon, icons: ICONS, session, wide, setBar, nav, loggingOut, logout, nodeHost, update, applyUpdate, whatsNew, setWhatsNew };
+    return { t, pageOwner, irisName, appIcon, icons: ICONS, session, wide, setBar, nav, loggingOut, logout, nodeHost, update, applyUpdate, whatsNew, setWhatsNew };
   },
 });
 </script>

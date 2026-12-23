@@ -9,9 +9,16 @@ export const CONVERSATION = 'jot-health-conversation'
 
 const at = encodeURIComponent
 
+/** `requester`, with an answer that is not JSON a failure: without Self-Health behind it, the address may answer with a page. */
+const answering = (requester) => Object.fromEntries(['get', 'post', 'put', 'del', 'upload'].map((name) => [name, async (...args) => {
+  const data = await requester[name](...args)
+  if (typeof data?.raw === 'string') throw { kind: 'server', status: 502, message: 'Self-Health did not answer' }
+  return data
+}]))
+
 /** Self-Health's API, for the signed-in account. */
 export function useHealthApi () {
-  const { get, post, put, del, upload } = useRequester(PREFIX)
+  const { get, post, put, del, upload } = answering(useRequester(PREFIX))
   return {
     account: () => get('/api/account'),
     // `{ account_id, inference: { available, reason, can_configure }, models, account }`. Makes the account's workspace.
