@@ -1,9 +1,0 @@
-{
-  "bump": "patch",
-  "changes": [
-    {
-      "type": "fixed",
-      "description": "Scrolling a thread as soon as it opens no longer jumps back to the thought you opened."
-    }
-  ]
-}
