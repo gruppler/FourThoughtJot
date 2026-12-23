@@ -11,7 +11,7 @@
     },
     {
       "type": "added",
-      "description": "Health has its own settings: what may read your private content and, for administrators, which models its agents use."
+      "description": "Administrators choose which models Health's agents use in Admin, on the Models page, beside Iris's."
     }
   ],
   "deploy": "To show Health, serve Self-Health under /apps/self-health, as the README describes."

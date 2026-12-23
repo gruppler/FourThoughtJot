@@ -241,7 +241,7 @@ Self-Health needs three things:
 - **The node's own ledger.** That is its default. With a separate ledger, or one in CouchDB, health thoughts don't appear in Jot.
 - **Over HTTPS, gunicorn with one worker and several threads,** trusting your proxy with `--forwarded-allow-ips=127.0.0.1`. Its development server doesn't read `X-Forwarded-Proto`, so it refuses every write over HTTPS. More than one worker loses track of runs, which each worker keeps in its own memory.
 
-An administrator chooses the models for the Nurse, the Doctor, and the Specialist in Jot, at the gear on the Health page. Self-Health keeps these choices, and any ChatGPT sign-in, apart from Iris's. For paid API models, set `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or both, in Self-Health's own environment.
+An administrator chooses the models for the Nurse, the Doctor, and the Specialist in Jot, under **Admin › Models**, beside Iris's. Self-Health keeps these choices, and any ChatGPT sign-in, apart from Iris's. For paid API models, set `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or both, in Self-Health's own environment.
 
 ### Tailscale
 

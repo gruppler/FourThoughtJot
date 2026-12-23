@@ -634,6 +634,7 @@ export default {
   Removed: "Removed",
   Models: "Models",
   "This node offers no model settings.": "This node offers no model settings.",
+  "Whose models": "Whose models",
   modelsIntro: "Everyone on this node chats with {name} through the models chosen here.",
   "How {name} runs": "How {name} runs",
   "No mode is chosen yet.": "No mode is chosen yet.",

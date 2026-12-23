@@ -107,6 +107,11 @@ export const useHealthStore = defineStore('health', () => {
   /** Reads whether agents can run for this account, and why not. */
   const loadState = () => read(sections, 'state', () => useHealthApi().state())
 
+  // The switch for private content, here or in Settings, decides whether agents can work.
+  watch(() => useSessionStore().privateProcessing?.allow_external, (now, before) => {
+    if (before !== undefined && now !== undefined && sections.value.state) loadState()
+  })
+
   /** Reads everything for the page, first the account, which makes its workspace. */
   async function loadAll () {
     const valid = inSession()

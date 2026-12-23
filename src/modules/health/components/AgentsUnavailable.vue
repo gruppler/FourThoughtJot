@@ -8,15 +8,15 @@
       </template>
       <template v-else>
         <div data-test="agents-reason" class="jot-selectable">{{ inference.reason }}</div>
-        <div class="text-grey-7">{{ t(inference.can_configure ? "health.agentsConfigure" : "health.agentsAskAdmin") }}</div>
-        <q-btn v-if="inference.can_configure" data-test="agents-settings" class="jot-h44 self-start" outline no-caps color="primary" :label="t('health.settings')" to="/health/settings" />
+        <div v-if="!inference.can_configure" class="text-grey-7">{{ t("health.agentsAskAdmin") }}</div>
+        <q-btn v-else data-test="agents-models" class="jot-h44 self-start" outline no-caps color="primary" :label="t('health.chooseModels')" to="/admin/models?for=health" />
       </template>
     </q-card-section>
   </q-card>
 </template>
 
 <script>
-import { computed, defineComponent, watch } from "vue";
+import { computed, defineComponent } from "vue";
 import { useI18n } from "vue-i18n";
 import PrivateProcessing from "components/PrivateProcessing.vue";
 import { useSessionStore } from "stores/session";
@@ -25,7 +25,7 @@ import { useHealthStore } from "../stores/health.js";
 /**
  * Why no agent can work for this account, and what fixes it: for private
  * content, the person's own switch, which stays as they left it; otherwise,
- * whom to ask.
+ * whom to ask, or for an administrator, where to choose the models.
  */
 export default defineComponent({
   name: "AgentsUnavailable",
@@ -38,9 +38,6 @@ export default defineComponent({
     const needsPermission = computed(() =>
       Boolean(session.privateProcessing?.eligible) && !session.privateProcessing.allow_external && /private content/i.test(inference.value.reason ?? "")
     );
-    watch(() => session.privateProcessing?.allow_external, (now, before) => {
-      if (before !== undefined && now !== undefined) health.loadState();
-    });
     return { t: useI18n().t, inference, needsPermission };
   },
 });

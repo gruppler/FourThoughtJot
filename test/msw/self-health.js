@@ -38,6 +38,7 @@ export function selfHealth (changes = {}) {
     proposals: [],
     messages: [],
     revision: 0,
+    account: 'acct-alice',
     nurse: () => [],
     // Self-Health's own model settings, as `/api/inference` keeps them.
     models: {
@@ -59,7 +60,7 @@ export function selfHealth (changes = {}) {
   }
   const isReading = (e) => ['statement', 'reflection'].includes(e.type)
   const handlers = {
-    'GET /api/account': () => ({ authenticated: true, account: { account_id: 'acct-alice' } }),
+    'GET /api/account': () => ({ authenticated: true, account: { account_id: state.account } }),
     'GET /api/self-health/account-state': () => ({ account_id: 'acct-alice', inference: state.inference, models: [], account: {} }),
     'GET /api/dashboard/trackable_defs': () => ({
       defs: state.definitions.map((d) => ({ ...d, reading_count: state.entries.filter((e) => isReading(e) && e.tag === d.tag).length }))

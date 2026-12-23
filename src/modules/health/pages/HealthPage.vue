@@ -1,11 +1,6 @@
 <template>
   <q-page class="health-page q-pa-md jot-stack">
-    <div class="row items-center no-wrap">
-      <h1 class="col text-h5 q-ma-none">{{ t("health.title") }}</h1>
-      <q-btn data-test="health-settings" class="jot-square44" flat round :icon="icons.settings" :aria-label="t('health.settings')" to="/health/settings">
-        <q-tooltip>{{ t("health.settings") }}</q-tooltip>
-      </q-btn>
-    </div>
+    <h1 class="text-h5 q-ma-none">{{ t("health.title") }}</h1>
 
     <q-banner v-if="health.refused" data-test="refused" rounded class="health-page__banner" role="alert">
       <div class="text-weight-medium">{{ t("health.refused") }}</div>
@@ -70,7 +65,6 @@
 <script>
 import { computed, defineComponent, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import ICONS from "src/icons.js";
 import AgentsUnavailable from "../components/AgentsUnavailable.vue";
 import HealthExcerpt from "../components/HealthExcerpt.vue";
 import HealthSection from "../components/HealthSection.vue";
@@ -114,7 +108,7 @@ export default defineComponent({
     const report = computed(() => health.data("reports")?.latest?.report.context_summary ?? "");
     const story = computed(() => health.data("story")?.active?.case_study ?? "");
 
-    return { t: useI18n().t, icons: ICONS, FIRST, SHOWN, health, report, story, early, starting, offline: () => globalThis.navigator?.onLine === false };
+    return { t: useI18n().t, FIRST, SHOWN, health, report, story, early, starting, offline: () => globalThis.navigator?.onLine === false };
   },
 });
 </script>

@@ -173,9 +173,9 @@ The page is the "How are you feeling today?" field, three suggestions that fill 
 `account-state` reports whether a model is available and why not. Records, trends, reports, and the story stay readable. In place of the Nurse's field, the page states the reason and offers what fixes it:
 
 - **Private processing is off:** Jot's existing switch, inline, with its existing explanation. It is never turned on for the person.
-- **No agent access or no model:** "Ask your node's administrator", or for an administrator, a link to Health settings.
+- **No agent access or no model:** "Ask your node's administrator", or for an administrator, a button to choose Health's models.
 
-**Health settings** (`/health/settings`, at the gear on the Health page, added 2026-12-23): Self-Health's own pages can't open under `/apps/self-health`, so its settings are here. Everyone eligible has the private content switch. An administrator has the models, by the same component as **Admin › Models** (`ModelSettings.vue`), over Self-Health's own `/api/inference`; a member reads who chooses them. Passwords stay in Jot's Settings.
+**Settings** (added 2026-12-23): Self-Health's own pages can't open under `/apps/self-health`, so Jot has its settings, among Jot's own rather than on a page of Health's. **Admin › Models** switches between Iris and each module with `models`, here Health's, by the same component (`ModelSettings.vue`) over Self-Health's own `/api/inference`; `?for=health` opens Health's. The private content switch and the password are the account's, already in Jot's Settings.
 
 ## Sharing the chat
 

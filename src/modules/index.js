@@ -7,6 +7,8 @@ import health from './health/index.js'
  * - `prefix`: where the node's address serves it (`/apps/<name>`)
  * - `nav`: `{ to, icon, label }`, its entry in the navigation (`label` is an i18n key)
  * - `routes`: children of `AppLayout`, with `meta: { auth: true, module: id }`
+ * - `models`: optional, a component with its agents' model settings, shown to
+ *   administrators on Admin's Models page
  * - `messages`: its text by locale, read as `t('<id>.<key>')`
  * - `probe(session)`: resolves whether the server offers it to this account.
  *   It must change nothing there, and rejects when it cannot tell.
