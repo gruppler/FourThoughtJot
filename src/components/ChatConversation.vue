@@ -483,20 +483,6 @@
               <q-tooltip>{{ t("referToThought", { name: irisName }) }}</q-tooltip>
             </q-btn>
             <q-btn
-              v-if="features.commands"
-              data-test="chat-commands-open"
-              round
-              flat
-              :color="shown === 'commands' ? 'primary' : undefined"
-              :icon="icons.commands"
-              :aria-label="t('Commands')"
-              :aria-expanded="String(shown === 'commands')"
-              :disable="!chat.loaded"
-              @click="toggleCommands"
-            >
-              <q-tooltip>{{ t("Commands") }}</q-tooltip>
-            </q-btn>
-            <q-btn
               v-if="documents.available"
               data-test="chat-documents-open"
               round
@@ -523,6 +509,20 @@
               @click="record"
             >
               <q-tooltip>{{ recordLabel }}</q-tooltip>
+            </q-btn>
+            <q-btn
+              v-if="features.commands"
+              data-test="chat-commands-open"
+              round
+              flat
+              :color="shown === 'commands' ? 'primary' : undefined"
+              :icon="icons.commands"
+              :aria-label="t('Commands')"
+              :aria-expanded="String(shown === 'commands')"
+              :disable="!chat.loaded"
+              @click="toggleCommands"
+            >
+              <q-tooltip>{{ t("Commands") }}</q-tooltip>
             </q-btn>
           </div>
           <q-input
