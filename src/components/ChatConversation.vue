@@ -145,7 +145,7 @@
             <router-link :to="threadPrompt(message.content)">{{ t("this thread") }}</router-link>.
           </div>
           <template v-else-if="referencesOf(message.content).references.length">
-            <div v-if="referencesOf(message.content).text" class="chat-page__text jot-selectable">{{ referencesOf(message.content).text }}</div>
+            <chat-text v-if="referencesOf(message.content).text" :text="referencesOf(message.content).text" />
             <div data-test="message-references" class="chat-page__references column">
               <thought-reference
                 v-for="reference in referencesOf(message.content).references"
@@ -158,7 +158,7 @@
               />
             </div>
           </template>
-          <div v-else class="chat-page__text jot-selectable">{{ message.content }}</div>
+          <chat-text v-else :text="message.content" />
         </div>
           <div v-if="!chat.running && editing !== index" data-test="message-actions" class="chat-page__actions row items-center justify-end no-wrap">
             <template v-if="message.versions?.length > 1">
@@ -602,6 +602,7 @@ export const threadPrompt = (content) => {
 import ICONS from "src/icons.js";
 import { useRouteDialog } from "src/composables/route-dialog.js";
 import StakeProposal from "components/StakeProposal.vue";
+import ChatText from "components/ChatText.vue";
 import ChatReferences from "components/ChatReferences.vue";
 import ChatDocuments from "components/ChatDocuments.vue";
 import ChatRecorder from "components/ChatRecorder.vue";
@@ -633,7 +634,7 @@ const REGENERATE_HINTS = [
 
 export default defineComponent({
   name: "ChatConversation",
-  components: { StakeProposal, ChatReferences, ChatDocuments, ChatRecorder, ChatPanel, ThoughtReference, UndoToast },
+  components: { StakeProposal, ChatReferences, ChatText, ChatDocuments, ChatRecorder, ChatPanel, ThoughtReference, UndoToast },
   props: {
     title: { type: String, required: true },
     // Whether this account may talk to the agent.

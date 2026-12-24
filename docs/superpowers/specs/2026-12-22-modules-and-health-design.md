@@ -109,7 +109,7 @@ Lately
 
 ### Telling the Nurse
 
-- The field at the top sends a message to the Nurse and opens the conversation (`/health/chat`), where the answer arrives.
+- The field at the top sends a message to the Nurse and opens the conversation (`/health/chat`), where the answer arrives. The field's question goes with it, quoted above the message, so that "good" or "fine" isn't taken as a reply to whatever the Nurse said last.
 - What the Nurse proposes waits for approval, as Iris's proposals do. The conversation and the Health page both show what is waiting.
 - Thoughts reuse `StakeProposal`. A reading gets a sibling card: name, value, unit, and the Nurse's note, with Stake.
 - Self-Health has no way to discard a proposal. **Not now** hides it on this device, with Undo **(call)**.

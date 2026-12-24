@@ -313,7 +313,7 @@ describe('ChatPage', () => {
       expect(findAll(wrapper, 'chat-reference')).toHaveLength(0)
       // Shown as the text, then the thought, as a thought's references are.
       const message = find(wrapper, 'message-user')
-      expect(message.find('.chat-page__text').text()).toBe('Is this still true?')
+      expect(message.find('.chat-text').text()).toBe('Is this still true?')
       expect(message.findAll('[data-test="message-reference"]').map((r) => r.text())).toEqual(['The river is rising.'])
     })
 

@@ -16,6 +16,10 @@
     {
       "type": "added",
       "description": "Administrators choose which models Health's agents use in Admin, on the Models page, beside Iris's."
+    },
+    {
+      "type": "changed",
+      "description": "In chats, lines you quote with `>` at the start of a message are shown as a quotation."
     }
   ],
   "deploy": "To show Health, serve Self-Health under /apps/self-health, as the README describes."

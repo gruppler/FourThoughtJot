@@ -3,12 +3,13 @@ import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-v
 import { reading, stamp } from '../../msw/self-health.js'
 import { openHealth, until } from './mount.js'
 import { setupPage } from './setup-page.js'
+import { dayOf } from 'src/modules/health/rules.js'
 
 installQuasarPlugin()
 setupPage()
 
 const prediction = (tags = ['fiber', 'weight'], values = [30, -2], ago = 14) =>
-  reading(JSON.stringify(tags), JSON.stringify(values), ago, { type: 'prediction', evaluate_at: stamp(1).slice(0, 10) })
+  reading(JSON.stringify(tags), JSON.stringify(values), ago, { type: 'prediction', evaluate_at: dayOf(Date.parse(stamp(1))) })
 const kept = [reading('weight', 176, 15), reading('weight', 174.6, 2), reading('fiber', 20, 10), reading('fiber', 28, 5)]
 const opened = async (entries, changes) => {
   const page = await openHealth('/health', { entries, ...changes })
