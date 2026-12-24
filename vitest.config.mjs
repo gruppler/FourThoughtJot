@@ -36,6 +36,7 @@ export default defineConfig({
         'src/boot/**',
         '**/*.d.ts',
         'src/i18n/**',
+        'src/modules/*/i18n/**',
         'src-pwa/register-service-worker.js',
         '.quasar/**',
         'src-bex/www/**',

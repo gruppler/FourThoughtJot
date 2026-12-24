@@ -35,6 +35,11 @@ $type-inks-dark: (
   "secondary": $secondary,
 );
 
+// How wide a page read as one column gets: the feed, a thread, and Health.
+:root {
+  --jot-column: 760px;
+}
+
 @each $name, $value in $types {
   .text-#{$name} {
     color: $value !important;
@@ -150,6 +155,13 @@ $type-inks-dark: (
     height: 30px;
     min-height: 30px;
   }
+  // Quasar centres a dense label in 40px.
+  &.q-field--dense:not(.q-field--float) .q-field__label {
+    top: 12px;
+  }
+}
+.q-btn.jot-h44 {
+  min-height: 44px;
 }
 .jot-square44 {
   width: 44px;
@@ -236,6 +248,8 @@ body,
   // Opaque and plain, as Quasar's cards and menus: for what floats over the
   // page (bars once they cast a shadow, lists that open over content).
   --jot-surface: #fff;
+  // Data drawn on a surface: lines, bars, and dots.
+  --jot-chart: #0277bd;
   // The surface lightly shaded, and more for hover: still opaque. The page's
   // texture never shows through content. A translucent background is only
   // for something already on an opaque surface (a card, menu or dialog), and
@@ -247,6 +261,7 @@ body,
 .body--dark {
   --jot-page-background: #{$page-background-dark};
   --jot-surface: #{$dark};
+  --jot-chart: #039be5;
   // Declared again: a custom property's var() resolves where it is declared.
   --jot-surface-tint: color-mix(in srgb, var(--jot-surface) 92%, #7f7f7f);
   --jot-surface-hover: color-mix(in srgb, var(--jot-surface) 84%, #7f7f7f);

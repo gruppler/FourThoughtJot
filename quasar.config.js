@@ -18,14 +18,16 @@ try {
  * rewrites `Host` to the target and `proxyReq` sets `Origin` to match.
  * Rhizome also rejects `Sec-Fetch-Site: cross-site` and `same-site`; through
  * this proxy the browser sends `same-origin`, which passes.
- * An invalid `target` throws when the config loads.
+ * An invalid `target` throws when the config loads. `prefix` is removed from
+ * the path, for another Rhizome app served beside the node.
  */
-function rhizomeProxy (target, { ws = false } = {}) {
+function rhizomeProxy (target, { ws = false, prefix = '' } = {}) {
   const origin = new URL(target).origin
   return {
     target,
     changeOrigin: true,
     ws,
+    ...(prefix && { rewrite: (path) => path.slice(prefix.length) || '/' }),
     configure: (proxy) => {
       proxy.on('proxyReq', (req) => req.setHeader('origin', origin))
       // A websocket upgrade is a different request event, with the same check.
@@ -36,6 +38,8 @@ function rhizomeProxy (target, { ws = false } = {}) {
 
 export default configure(function (ctx) {
   const rhizomeUrl = process.env.RHIZOME_URL || envParsed.RHIZOME_URL || 'http://127.0.0.1:4444'
+
+  const selfHealthUrl = process.env.SELF_HEALTH_URL || envParsed.SELF_HEALTH_URL
 
   return {
     boot: ['i18n'],
@@ -67,7 +71,7 @@ export default configure(function (ctx) {
           {
             // Locale directories only: the plugin compiles every matched file
             // as a message resource, which would empty `src/i18n/index.js`.
-            include: [resolve(__dirname, './src/i18n/*/**')],
+            include: [resolve(__dirname, './src/i18n/*/**'), resolve(__dirname, './src/modules/*/i18n/*/**')],
             compositionOnly: false,
             fullInstall: true
           }
@@ -82,6 +86,7 @@ export default configure(function (ctx) {
       proxy: {
         '/api': rhizomeProxy(rhizomeUrl),
         '/ws': rhizomeProxy(rhizomeUrl, { ws: true }),
+        ...(selfHealthUrl && { '/apps/self-health': rhizomeProxy(selfHealthUrl, { ws: true, prefix: '/apps/self-health' }) }),
         '/.well-known/rhizome': rhizomeProxy(rhizomeUrl)
       }
     },

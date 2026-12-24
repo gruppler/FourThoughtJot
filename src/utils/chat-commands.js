@@ -10,7 +10,8 @@ import ICONS from 'src/icons.js'
  *
  * `prompt` keys name i18n messages, with a variant for when thoughts are
  * attached (`…Attached`) and one for when none are. `requires` is
- * `'references'` (some thought attached) or `'stake'` (stake access).
+ * `'references'` (some thought attached) or `'stake'` (stake access). `help`
+ * names its description, `cmd<Name>Help` unless given.
  */
 export const CHAT_COMMANDS = Object.freeze([
   { name: 'synthesize', icon: ICONS.cmd_synthesize, prompt: 'cmdSynthesize' },
@@ -29,9 +30,9 @@ export function commandQuery (text) {
   return match ? match[1].toLowerCase() : null
 }
 
-/** The commands open to this speaker now, those starting with `query` first, then those containing it. */
-export function matchCommands (query, { canStake = false, attached = 0 } = {}) {
-  const open = CHAT_COMMANDS.filter((command) =>
+/** Those of `commands` open to this speaker now, those starting with `query` first, then those containing it. */
+export function matchCommands (query, { canStake = false, attached = 0, commands = CHAT_COMMANDS } = {}) {
+  const open = commands.filter((command) =>
     (command.requires !== 'stake' || canStake) && (command.requires !== 'references' || attached > 0))
   const q = String(query ?? '').toLowerCase()
   return [

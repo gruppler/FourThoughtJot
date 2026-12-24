@@ -697,6 +697,8 @@ const defaults = {
     return HttpResponse.json({ run_id: params.id, status: run.status, ...(run.result ? { result: run.result } : {}), ...(run.error ? { error: run.error } : {}) })
   },
 
+  // No other Rhizome app is served beside the node.
+  'GET /apps/self-health/api/account': () => HttpResponse.json({ error: 'Not Found' }, { status: 404 }),
   'GET /api/account': () => {
     const acct = currentAccount()
     return HttpResponse.json(acct ? payload(acct) : { authenticated: false })

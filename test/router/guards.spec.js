@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
+import { HttpResponse, http } from 'msw'
+import { NODE, server } from '../msw/server.js'
 import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, memoryRouter, resetApp } from '../helpers/app.js'
 import createAppRouter, { authGuard } from 'src/router/index.js'
+import { MODULES } from 'src/modules/index.js'
 import routes from 'src/router/routes.js'
 import { leavingSession, watchSessionExpiry } from 'src/router/session-redirect.js'
 import { useSessionStore } from 'src/stores/session.js'
@@ -17,7 +20,8 @@ const testRoutes = [
   { path: '/login', component: Stub },
   { path: '/options', component: Stub },
   { path: '/chat', component: Stub, meta: { auth: true, chat: true } },
-  { path: '/admin', component: Stub, meta: { auth: true, admin: true } }
+  { path: '/admin', component: Stub, meta: { auth: true, admin: true } },
+  { path: '/health', component: Stub, meta: { auth: true, module: 'health' } }
 ]
 
 async function routerWithGuard () {
@@ -43,6 +47,21 @@ describe('authGuard', () => {
     const router = await routerWithGuard()
     await router.push('/chat')
     expect(router.currentRoute.value.path).toBe('/')
+  })
+
+  it("opens another app's pages only where the node's address offers it", async () => {
+    rhizome.signIn('alice')
+    const router = await routerWithGuard()
+    await router.push('/health')
+    expect(router.currentRoute.value.path).toBe('/')
+  })
+
+  it("opens another app's pages where it does", async () => {
+    rhizome.signIn('alice')
+    server.use(http.get(`${NODE}/apps/self-health/api/account`, () => HttpResponse.json({ account: { account_id: 'acct-alice' } })))
+    const router = await routerWithGuard()
+    await router.push('/health')
+    expect(router.currentRoute.value.path).toBe('/health')
   })
 
   it('lets only administrators into the node administration', async () => {
@@ -100,6 +119,8 @@ describe('routes', () => {
       ['compose', true],
       ['settings', true],
       ['admin', true],
+      // Every page of a module needs a session.
+      ...MODULES.flatMap((module) => module.routes.map((r) => [r.path, true])),
       ['options', false]
     ])
   })

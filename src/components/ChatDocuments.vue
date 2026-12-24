@@ -60,9 +60,8 @@
 import { defineComponent, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { format } from "quasar";
-import { useIrisName } from "src/composables/iris-name.js";
-import { ACCEPT, isTranscript, useChatDocumentsStore } from "stores/chat-documents";
-import { useChatStore } from "stores/chat";
+import { useConversation } from "src/composables/conversation.js";
+import { ACCEPT, isTranscript } from "stores/chat-documents";
 import { useSessionStore } from "stores/session";
 import ChatPanel from "components/ChatPanel.vue";
 import ICONS from "src/icons.js";
@@ -79,8 +78,7 @@ export default defineComponent({
   emits: ["update:open"],
   setup(_props, { emit }) {
     const { t } = useI18n();
-    const store = useChatDocumentsStore();
-    const chat = useChatStore();
+    const { chat, documents: store, name: irisName } = useConversation();
     const picker = ref(null);
     function pick(event) {
       const files = [...event.target.files];
@@ -92,7 +90,7 @@ export default defineComponent({
       emit("update:open", false);
       chat.reviewRecording(doc);
     }
-    return { t, icons: ICONS, irisName: useIrisName(), session: useSessionStore(), store, chat, picker, pick, review, ACCEPT, isTranscript, humanStorageSize: format.humanStorageSize };
+    return { t, icons: ICONS, irisName, session: useSessionStore(), store, chat, picker, pick, review, ACCEPT, isTranscript, humanStorageSize: format.humanStorageSize };
   },
 });
 </script>

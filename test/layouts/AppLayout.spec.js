@@ -4,11 +4,12 @@ import { RouterView } from 'vue-router'
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
 import { QDrawer, QFooter, QLayout, QRouteTab, QTooltip } from 'quasar'
-import { HttpResponse } from 'msw'
+import { HttpResponse, http } from 'msw'
 import { NODE, server } from '../msw/server.js'
 import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
+import { useModulesStore } from 'src/stores/modules.js'
 import { useOutboxStore } from 'src/stores/outbox.js'
 import AppLayout from 'src/layouts/AppLayout.vue'
 import OutboxBadge from 'src/components/OutboxBadge.vue'
@@ -39,7 +40,10 @@ async function mountLayout ({ wide = false, login = 'alice' } = {}) {
       children: [
         { path: '', component: Page('feed') },
         { path: 'compose', component: Page('compose') },
-        { path: 'settings', component: Page('settings') }
+        { path: 'settings', component: Page('settings') },
+        { path: 't/:id', component: Page('thread') },
+        { path: 'health/chat', component: Page('nurse') },
+        { path: 'health', component: { data: () => ({ typed: '' }), render () { return h('input', { value: this.typed, onInput: (e) => { this.typed = e.target.value } }) } }, meta: { module: 'health' } }
       ]
     },
     { path: '/login', component: Page('login') }
@@ -49,7 +53,7 @@ async function mountLayout ({ wide = false, login = 'alice' } = {}) {
     attachTo: document.body,
     global: { plugins: plugins(router) }
   })
-  wrapper.findComponent(AppLayout).vm.$q.screen.gt.xs = wide
+  Object.assign(wrapper.findComponent(AppLayout).vm.$q.screen.gt, { xs: wide, sm: false })
   await flushPromises()
   return { router, wrapper }
 }
@@ -63,6 +67,25 @@ async function openMenu (wrapper) {
 }
 
 describe('AppLayout', () => {
+  it.each([[true, '/health'], [false, '/']])("clears a module's page for another account, offered it: %s", async (offered, path) => {
+    const { router, wrapper } = await mountLayout()
+    const modules = useModulesStore()
+    vi.spyOn(modules, 'supports').mockResolvedValue(offered)
+    await router.push('/health')
+    await wrapper.find('input').setValue('Past illnesses')
+    const session = useSessionStore()
+    const { account } = session
+    // The same account again keeps what it typed.
+    session.account = { ...account }
+    await flushPromises()
+    expect(wrapper.find('input').element.value).toBe('Past illnesses')
+    session.account = { ...account, speaker: { ...account.speaker, speaker_id: 'spk-other' } }
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe(path)
+    expect(wrapper.html()).not.toContain('Past illnesses')
+    if (offered) expect(wrapper.find('input').element.value).toBe('')
+  })
+
   it("opens What's new once after an update with unseen releases, as its setting asks", async () => {
     shouldShowAfterUpdate.mockReturnValueOnce(true)
     const { router } = await mountLayout()
@@ -174,6 +197,43 @@ describe('AppLayout', () => {
     await items[2].trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/settings')
+  })
+
+  it('names its entries when full, with the pages of the open section and the thread opened from it', async () => {
+    server.use(http.get(`${NODE}/apps/self-health/api/account`, () => HttpResponse.json({ account: { account_id: 'acct-alice' } })))
+    const { router, wrapper } = await mountLayout({ wide: true })
+    const pages = () => wrapper.findAll('[data-test="rail-page"]').map((p) => [p.text(), p.attributes('aria-current')])
+    const lit = () => wrapper.findAll('[data-test="rail-item"]').filter((i) => i.classes('q-item--active')).map((i) => i.text())
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Health'))
+    expect(pages()).toEqual([])
+    await find(wrapper, 'rail-toggle').trigger('click')
+    expect(useSettingsStore().nav).toBe('full')
+    expect(wrapper.findComponent(QDrawer).props('mini')).toBe(false)
+    await router.push('/health/chat')
+    await flushPromises()
+    expect(lit()).toEqual(['Health'])
+    expect(pages()).toEqual([['Nurse', 'page'], ['Trends', undefined], ['Reports', undefined], ['Story', undefined]])
+    await router.push('/t/1')
+    await flushPromises()
+    expect(lit()).toEqual(['Health'])
+    expect(pages().at(-1)).toEqual(['Thread', 'page'])
+    await find(wrapper, 'rail-toggle').trigger('click')
+    expect(pages()).toEqual([])
+    expect(lit()).toEqual(['Health'])
+  })
+
+  it('keeps the tab of a thread and of a section\'s own page lit on narrow screens', async () => {
+    server.use(http.get(`${NODE}/apps/self-health/api/account`, () => HttpResponse.json({ account: { account_id: 'acct-alice' } })))
+    const { router, wrapper } = await mountLayout()
+    const lit = () => wrapper.findAll('[role="tab"][aria-selected="true"]').map((tab) => tab.text())
+    await vi.waitFor(() => expect(wrapper.find('.q-footer').text()).toContain('Health'))
+    await router.push('/t/1')
+    await vi.waitFor(() => expect(lit()).toEqual(['Feed']))
+    await router.push('/health/chat')
+    await vi.waitFor(() => expect(lit()).toEqual(['Health']))
+    await router.push('/t/1')
+    await flushPromises()
+    expect(lit()).toEqual(['Health'])
   })
 
   it('keeps the header and the side rail fixed while the page scrolls', async () => {

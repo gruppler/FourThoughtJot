@@ -6,7 +6,7 @@ import { join } from 'node:path'
 export const NODE_FILE = join(__dirname, '.node.json')
 
 /**
- * `{ url, home, pids: { rhizome, vite? }, appUrl?, admin?, member? }` as
+ * `{ url, home, pids: { rhizome, health?, vite? }, healthUrl?, appUrl?, admin?, member? }` as
  * written by global setup; the optional fields are missing while it runs.
  */
 export function readNode () {

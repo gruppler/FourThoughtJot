@@ -1,0 +1,26 @@
+{
+  "bump": "minor",
+  "changes": [
+    {
+      "type": "added",
+      "description": "Where the node also serves Self-Health, a Health page lets you tell its Nurse how you are, log readings, and see your trends."
+    },
+    {
+      "type": "added",
+      "description": "The conversation with the Nurse takes references to thoughts and has commands of its own, such as `/recap`."
+    },
+    {
+      "type": "added",
+      "description": "Health suggests the next useful step, such as asking the Doctor for a report, checking a prediction, or having your story written."
+    },
+    {
+      "type": "added",
+      "description": "Administrators choose which models Health's agents use in Admin, on the Models page, beside Iris's."
+    },
+    {
+      "type": "changed",
+      "description": "In chats, lines you quote with `>` at the start of a message are shown as a quotation."
+    }
+  ],
+  "deploy": "To show Health, serve Self-Health under /apps/self-health, as the README describes."
+}

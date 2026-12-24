@@ -81,7 +81,7 @@
 <script>
 import { computed, defineComponent } from "vue";
 import { useI18n } from "vue-i18n";
-import { useChatStore } from "stores/chat";
+import { useConversation } from "src/composables/conversation.js";
 import { useThoughtSearch } from "src/composables/thought-search.js";
 import { mentionText } from "src/utils/mentions.js";
 import { useMentionNames } from "src/composables/mention-names.js";
@@ -111,7 +111,7 @@ export default defineComponent({
   emits: ["update:open", "update:references"],
   setup(props, { emit }) {
     const { t } = useI18n();
-    const chat = useChatStore();
+    const { chat } = useConversation();
     const nameOf = useMentionNames();
     const own = computed(() => props.references !== null);
     const list = computed(() => (own.value ? props.references : chat.attached));

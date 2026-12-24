@@ -5,6 +5,7 @@ import { ALLOWED_DOMAINS, ALLOWED_TIERS, normalizeDomain } from 'src/constants/f
 
 const DARK_MODES = ['auto', true, false]
 const OPEN_IN = ['panel', 'tab']
+const NAVS = ['auto', 'full', 'mini']
 const BOOLEANS = [true, false]
 
 /**
@@ -15,7 +16,9 @@ const BOOLEANS = [true, false]
  * thought or casting a vote directly asks first (`confirmStakes`), and
  * whether Iris thinks before answering where the node can (`thinkFirst`), and
  * whether What's new opens after an update (`whatsNewAfterUpdate`), and
- * whether the app takes a new version by itself (`autoUpdate`). Stored
+ * whether the app takes a new version by itself (`autoUpdate`), and whether
+ * the navigation beside the page has names (`nav`: `'full'`, `'mini'`, or
+ * `'auto'`, by the window's width). Stored
  * fields that are not valid values are ignored on `load()`.
  */
 export const useSettingsStore = defineStore('settings', () => {
@@ -27,6 +30,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const thinkFirst = ref(false)
   const whatsNewAfterUpdate = ref(true)
   const autoUpdate = ref(true)
+  const nav = ref('auto')
 
   let loading = null
   // Fields set since the running `load()` started. Their values are newer than
@@ -35,7 +39,7 @@ export const useSettingsStore = defineStore('settings', () => {
 
   /** Writes the current settings. Best-effort: a storage failure is ignored. */
   function persist () {
-    const value = { dark: dark.value, defaultTier: defaultTier.value, defaultDomain: defaultDomain.value, openIn: openIn.value, confirmStakes: confirmStakes.value, thinkFirst: thinkFirst.value, whatsNewAfterUpdate: whatsNewAfterUpdate.value, autoUpdate: autoUpdate.value }
+    const value = { dark: dark.value, defaultTier: defaultTier.value, defaultDomain: defaultDomain.value, openIn: openIn.value, confirmStakes: confirmStakes.value, thinkFirst: thinkFirst.value, whatsNewAfterUpdate: whatsNewAfterUpdate.value, autoUpdate: autoUpdate.value, nav: nav.value }
     return getKV().set(KEYS.settings, value).then(() => {}, () => {})
   }
 
@@ -57,7 +61,8 @@ export const useSettingsStore = defineStore('settings', () => {
       [confirmStakes, 'confirmStakes', BOOLEANS],
       [thinkFirst, 'thinkFirst', BOOLEANS],
       [whatsNewAfterUpdate, 'whatsNewAfterUpdate', BOOLEANS],
-      [autoUpdate, 'autoUpdate', BOOLEANS]
+      [autoUpdate, 'autoUpdate', BOOLEANS],
+      [nav, 'nav', NAVS]
     ]
     let applied = false
     for (const [field, key, allowed] of fields) {
@@ -155,5 +160,13 @@ export const useSettingsStore = defineStore('settings', () => {
     return persist()
   }
 
-  return { dark, defaultTier, defaultDomain, openIn, confirmStakes, thinkFirst, whatsNewAfterUpdate, autoUpdate, load, setDark, setDefaults, setOpenIn, setConfirmStakes, setThinkFirst, setWhatsNewAfterUpdate, setAutoUpdate }
+  /** Sets whether the side navigation has names. Throws `RangeError` for anything but `'auto'`, `'full'`, or `'mini'`. */
+  function setNav (value) {
+    if (!NAVS.includes(value)) throw new RangeError('nav must be auto, full, or mini')
+    nav.value = value
+    dirty.add('nav')
+    return persist()
+  }
+
+  return { dark, defaultTier, defaultDomain, openIn, confirmStakes, thinkFirst, whatsNewAfterUpdate, autoUpdate, nav, load, setDark, setDefaults, setOpenIn, setConfirmStakes, setThinkFirst, setWhatsNewAfterUpdate, setAutoUpdate, setNav }
 })

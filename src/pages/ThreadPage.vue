@@ -443,7 +443,7 @@ export default defineComponent({
   box-shadow: 0 4px 6px -2px rgba(0, 0, 0, 0.6);
 }
 .thread-page {
-  max-width: 720px;
+  max-width: var(--jot-column);
   margin: 0 auto;
   /* Room for the Iris button over the last thought. */
   padding-bottom: 88px;
