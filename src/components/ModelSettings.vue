@@ -111,7 +111,13 @@
               :loading="modelsLoading"
               :label="t('Chat model')"
               :hint="words.chatHint"
-            />
+            >
+              <template #no-option>
+                <q-item>
+                  <q-item-section class="text-grey-7">{{ modelsLoading ? t("Loading models…") : t("No models are available.") }}</q-item-section>
+                </q-item>
+              </template>
+            </q-select>
             <q-select
               v-model="helper"
               data-test="admin-models-helper"
@@ -123,7 +129,13 @@
               :loading="modelsLoading"
               :label="t('Helper model')"
               :hint="t('helperModelHint')"
-            />
+            >
+              <template #no-option>
+                <q-item>
+                  <q-item-section class="text-grey-7">{{ modelsLoading ? t("Loading models…") : t("No models are available.") }}</q-item-section>
+                </q-item>
+              </template>
+            </q-select>
           </template>
         </q-card-section>
       </q-card>

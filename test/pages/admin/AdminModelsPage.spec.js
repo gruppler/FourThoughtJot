@@ -66,6 +66,22 @@ describe('AdminModelsPage', () => {
     expect(find(wrapper, 'admin-models-subscription').exists()).toBe(false)
   })
 
+  it('opens a choice before the models have come, and fills it when they do', async () => {
+    let answer
+    const wait = new Promise((resolve) => { answer = resolve })
+    server.use(http.get('*/api/inference/models', async () => {
+      await wait
+      return HttpResponse.json({ models: [{ id: 'qwen3:8b', name: 'Qwen 3', tools: true }, { id: 'qwen3:1.7b', name: 'Qwen 3 small', tools: true }] })
+    }))
+    const { wrapper } = await mountAdmin()
+    const listed = () => document.querySelector('.q-menu')?.textContent ?? ''
+    await find(wrapper, 'admin-models-chat').trigger('click')
+    await vi.waitFor(() => expect(listed()).toContain('Loading models…'))
+    answer()
+    await vi.waitFor(() => expect(listed()).toContain('Qwen 3 small'))
+    expect(listed()).not.toContain('Loading models…')
+  })
+
   it('keeps a model that cannot use tools out of the chat choice', async () => {
     const { wrapper } = await mountAdmin()
     const chat = select(wrapper, 'admin-models-chat').props('options')

@@ -671,6 +671,8 @@ export default {
   "Open People": "Open People",
   "Model settings could not be read.": "Model settings could not be read.",
   "Models could not be read.": "Models could not be read.",
+  "Loading models…": "Loading models…",
+  "No models are available.": "No models are available.",
   "The model settings changed elsewhere. This page now shows them.": "The model settings changed elsewhere. This page now shows them.",
   "The model settings could not be saved.": "The model settings could not be saved.",
   "ChatGPT could not be connected.": "ChatGPT could not be connected.",

@@ -1,0 +1,9 @@
+{
+  "bump": "patch",
+  "changes": [
+    {
+      "type": "fixed",
+      "description": "In Admin, on the Models page, a list of models opened before the models have loaded now opens and fills in, where the tap did nothing."
+    }
+  ]
+}
