@@ -344,6 +344,7 @@ import { useSettingsStore } from "stores/settings";
 import { useRouteDialog } from "src/composables/route-dialog.js";
 import { typeColor } from "src/utils/type-color.js";
 import { mentionText } from "src/utils/mentions.js";
+import { speakerName } from "src/utils/speaker-name.js";
 import { useMentionNames } from "src/composables/mention-names.js";
 import { useMentionPicker } from "src/composables/mention-picker.js";
 import { useCapabilitiesStore } from "src/stores/capabilities.js";
@@ -584,7 +585,7 @@ export default defineComponent({
 
     const replyCaption = computed(() => {
       const speaker = composer.replyTarget?.speaker;
-      return speaker ? t("Replying to {name}", { name: speaker }) : t("Replying to");
+      return speaker ? t("Replying to {name}", { name: speakerName(speaker) }) : t("Replying to");
     });
 
     return {

@@ -70,6 +70,24 @@ describe('ThoughtCard', () => {
     expect(find(wrapper, 'remote').exists()).toBe(false)
   })
 
+  it('keeps its time up to date while it is shown, without counting seconds', async () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-05T12:00:00Z') })
+    try {
+      const wrapper = mountCard({ timestamp: '2026-12-05T11:59:40Z', last_reply_at: '2026-12-05T11:59:50Z' })
+      expect(find(wrapper, 'time').text()).toBe('now')
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(find(wrapper, 'time').text()).toBe('1 minute ago')
+      expect(find(wrapper, 'last-reply').text()).toContain('1 minute ago')
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("shows an app's author by name, without its account code", () => {
+    expect(find(mountCard({ username: 'nurse [9b3b6ee6b545]' }), 'speaker').text()).toBe('nurse')
+  })
+
   it('falls back to the local name, then a shortened speaker id', async () => {
     expect(find(mountCard({ username: undefined, local_username: 'Far Friend' }), 'speaker').text()).toBe('Far Friend')
     expect(find(mountCard({ username: undefined, speaker_id: 'spk-short' }), 'speaker').text()).toBe('spk-short')

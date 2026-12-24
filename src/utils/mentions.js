@@ -1,3 +1,5 @@
+import { speakerName } from './speaker-name.js'
+
 // Discord's mention markup, as thoughts staked through a Discord bot carry it:
 // users `<@id>` or `<@!id>`, roles `<@&id>`, channels `<#id>`.
 const MENTION = /<(@!?|@&|#)(\d{5,25})>/g
@@ -80,7 +82,7 @@ function discordParts (text, nameOf) {
 
 /** How a mention reads: `@name`, or `@user`, `@role`, `#channel` when unnamed. */
 export const mentionLabel = ({ kind, name }) =>
-  kind === 'channel' ? '#channel' : `@${name || (kind === 'role' ? 'role' : 'user')}`
+  kind === 'channel' ? '#channel' : `@${speakerName(name) || (kind === 'role' ? 'role' : 'user')}`
 
 /** `text` with each mention as plain text, for previews. */
 export const mentionText = (text, nameOf) =>

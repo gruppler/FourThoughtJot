@@ -39,6 +39,21 @@ describe('useMentionableStore', () => {
     expect(store.speakers[2]).toMatchObject({ node_id: 'peer-1', speaker_id: 'src-carol' })
   })
 
+  it("lists an app's author by name alone, keeping the account code where two would read the same", async () => {
+    rhizome.state.accessibleSpeakers = {
+      nodes: [],
+      speakers: [
+        { source_node_id: 'rhizome:home', source_id: 'n1', username: 'nurse [aaaaaaaaaaaa]' },
+        { source_node_id: 'peer-1', source_id: 'n2', username: 'nurse [bbbbbbbbbbbb]' },
+        { source_node_id: 'peer-1', source_id: 'c1', username: 'coach [aaaaaaaaaaaa]' },
+        { source_node_id: 'peer-1', source_id: 'c2', username: 'coach [bbbbbbbbbbbb]' }
+      ]
+    }
+    const store = useMentionableStore()
+    await store.load()
+    expect(store.speakers.map((s) => s.name)).toEqual(['nurse', 'coach [aaaaaaaaaaaa]', 'coach [bbbbbbbbbbbb]', 'nurse'])
+  })
+
   it('matches names that start with the query before names that contain it', async () => {
     const store = useMentionableStore()
     await store.load()

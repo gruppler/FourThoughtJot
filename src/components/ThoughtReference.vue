@@ -21,7 +21,7 @@
     <template v-if="brief && expanded && known" #caption>
       {{ caption(known) }} ·
       <span data-test="reference-time">
-        {{ relativeTime(known.timestamp, locale) }}
+        {{ relativeTime(known.timestamp, locale, now) }}
         <q-tooltip>{{ formatTimestamp(known.timestamp) }}</q-tooltip>
       </span>
     </template>
@@ -46,7 +46,7 @@
           :color="typeColor(known.type).color"
         />
         <span data-test="reference-time" class="text-caption text-grey-7 thought-reference__time">
-          {{ relativeTime(known.timestamp, locale) }}
+          {{ relativeTime(known.timestamp, locale, now) }}
           <q-tooltip>{{ formatTimestamp(known.timestamp) }}</q-tooltip>
         </span>
       </div>
@@ -82,6 +82,8 @@ import { computed, defineComponent, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { ALLOWED_DOMAINS, ALLOWED_TIERS, ALLOWED_TYPES } from "src/constants/fourthought.js";
 import { formatTimestamp, relativeTime } from "src/utils/relative-time.js";
+import { speakerName } from "src/utils/speaker-name.js";
+import { useNow } from "src/composables/now.js";
 import { mentionText } from "src/utils/mentions.js";
 import { useMentionNames } from "src/composables/mention-names.js";
 import { typeColor } from "src/utils/type-color.js";
@@ -131,6 +133,7 @@ export default defineComponent({
   emits: ["open"],
   setup(props) {
     const { t, locale } = useI18n();
+    const now = useNow();
     const nameOf = useMentionNames();
     const plain = (text) => mentionText(text ?? "", nameOf);
 
@@ -160,7 +163,7 @@ export default defineComponent({
 
     const label = (value) => (KNOWN.has(value) ? t(capitalize(value)) : value);
     const caption = (entry) =>
-      [entry.local_username || entry.username || entry.speaker_id, entry.type && label(entry.type)].filter(Boolean).join(" · ");
+      [speakerName(entry.local_username || entry.username || entry.speaker_id), entry.type && label(entry.type)].filter(Boolean).join(" · ");
 
     // A thought's own verity and valence, as meters, without the votes' average.
     function scores(entry) {
@@ -195,7 +198,7 @@ export default defineComponent({
     });
 
     return {
-      t, locale, icons: ICONS, plain, expanded, known, unavailable, shown, toggle, caption, scores,
+      t, locale, now, icons: ICONS, plain, expanded, known, unavailable, shown, toggle, caption, scores,
       whyUnavailable, typeColor, relativeTime, formatTimestamp,
     };
   },

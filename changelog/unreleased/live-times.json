@@ -1,0 +1,13 @@
+{
+  "bump": "patch",
+  "changes": [
+    {
+      "type": "changed",
+      "description": "Times such as 5 minutes ago now stay up to date while they are on the page, and anything under a minute reads now."
+    },
+    {
+      "type": "changed",
+      "description": "Speakers that belong to an app, such as a nurse, show just their name, without the code in brackets."
+    }
+  ]
+}

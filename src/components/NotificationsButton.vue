@@ -110,7 +110,7 @@
           >
             <q-item-section>
               <q-item-label class="text-weight-medium">
-                {{ t("sentRequestTitle", { what: t(requestedLabel(item)), who: (item.recipients || []).join(", ") }) }}
+                {{ t("sentRequestTitle", { what: t(requestedLabel(item)), who: (item.recipients || []).map(speakerName).join(", ") }) }}
               </q-item-label>
               <q-item-label caption>{{ date(item) }} · {{ t(item.status) }}</q-item-label>
               <q-item-label v-if="item.error" caption class="text-negative jot-selectable">
@@ -150,6 +150,7 @@ import { previewKey, useNotificationsStore } from "stores/notifications";
 import { TYPE_HEX, typeColor } from "src/utils/type-color.js";
 import { useFeedStore } from "stores/feed";
 import { ADMIN_EVENTS, notificationRoute, requestedLabel } from "src/utils/notification.js";
+import { speakerName } from "src/utils/speaker-name.js";
 import { mentionText } from "src/utils/mentions.js";
 import { useMentionNames } from "src/composables/mention-names.js";
 import ICONS from "src/icons.js";
@@ -173,7 +174,7 @@ export default defineComponent({
     const buttonLabel = computed(() =>
       notifications.unread ? t("unreadNotifications", notifications.unread) : t("Notifications")
     );
-    const name = (item) => item.sender?.name || t("Someone");
+    const name = (item) => speakerName(item.sender?.name) || t("Someone");
     const title = (item) => {
       if (item.event === "reply") return t("{name} replied to your thought", { name: name(item) });
       if (item.event === "vote") return t("{name} voted on your thought", { name: name(item) });
@@ -185,7 +186,7 @@ export default defineComponent({
     const date = (item) =>
       item.created_at ? new Date(item.created_at * 1000).toLocaleString(locale.value) : "";
     const subtitle = (item) =>
-      ADMIN_EVENTS.has(item.event) ? `${t("For administrators")} · ${date(item)}` : `${t("For {who}", { who: item.recipient_name || t("you") })} · ${date(item)}`;
+      ADMIN_EVENTS.has(item.event) ? `${t("For administrators")} · ${date(item)}` : `${t("For {who}", { who: speakerName(item.recipient_name) || t("you") })} · ${date(item)}`;
 
     // A node asking to connect is decided here or on the admin page.
     const decidable = (item) => item.event === "connection" && item.sender?.node_id && ["unread", "read"].includes(item.status);
@@ -206,7 +207,7 @@ export default defineComponent({
     }
 
     const preview = (item) => notifications.previews[previewKey(item)];
-    const speakerOf = (entry) => entry.username || entry.local_username || entry.speaker_id || "";
+    const speakerOf = (entry) => speakerName(entry.username || entry.local_username || entry.speaker_id);
     // Each request shows the thought it asks about, read once per session.
     async function shown() {
       notifications.refresh();
@@ -227,7 +228,7 @@ export default defineComponent({
     onMounted(() => notifications.start());
     onBeforeUnmount(() => notifications.stop());
 
-    return { t, plain, icons: ICONS, notifications, buttonLabel, title, subtitle, date, open, shown, preview, speakerOf, typeColor, TYPE_HEX, requestedLabel, decidable, deciding, decideFailed, decide };
+    return { t, plain, icons: ICONS, notifications, buttonLabel, title, subtitle, date, open, shown, preview, speakerOf, speakerName, typeColor, TYPE_HEX, requestedLabel, decidable, deciding, decideFailed, decide };
   },
 });
 </script>

@@ -62,6 +62,8 @@ import { computed, defineComponent } from "vue";
 import { useI18n } from "vue-i18n";
 import { useSessionStore } from "stores/session";
 import { relativeTime } from "src/utils/relative-time.js";
+import { speakerName } from "src/utils/speaker-name.js";
+import { useNow } from "src/composables/now.js";
 import { typeColor } from "src/utils/type-color.js";
 
 const isScore = (value) => typeof value === "number" && Number.isFinite(value);
@@ -90,6 +92,7 @@ export default defineComponent({
   },
   setup(props) {
     const { t, locale } = useI18n();
+    const now = useNow();
     const session = useSessionStore();
 
     const isQuestion = computed(() => props.entry?.type === "question");
@@ -121,7 +124,7 @@ export default defineComponent({
       };
     });
 
-    const when = (timestamp) => relativeTime(timestamp, locale.value) || null;
+    const when = (timestamp) => relativeTime(timestamp, locale.value, now.value) || null;
 
     const voterRows = computed(() =>
       (props.voters ?? [])
@@ -129,7 +132,7 @@ export default defineComponent({
         .map((voter) => ({
           key: `voter-${voter.speakerId}`,
           kind: voter.iris ? "iris" : "voter",
-          label: voter.name,
+          label: speakerName(voter.name),
           detail: voter.iris ? "Iris" : when(voter.timestamp),
           verity: voter.verity,
           valence: voter.valence,
@@ -142,7 +145,7 @@ export default defineComponent({
           key: "original",
           kind: "original",
           label: t("Original"),
-          detail: props.entry?.username || null,
+          detail: speakerName(props.entry?.username) || null,
           ...original.value,
         },
       ];

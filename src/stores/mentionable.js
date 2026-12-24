@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { useRhizome } from 'src/services/rhizome/index.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { ownNodeId } from 'src/utils/node-id.js'
+import { distinctNames } from 'src/utils/speaker-name.js'
 
 /** How long a read list of speakers is used before it is read again. */
 export const SPEAKERS_TTL_MS = 60_000
@@ -31,7 +32,7 @@ export const useMentionableStore = defineStore('mentionable', () => {
         nodeId.value = own
         const names = new Map((data?.nodes ?? []).map((n) => [n.node_id, n.name]))
         const seen = new Set()
-        speakers.value = (data?.speakers ?? []).flatMap((s) => {
+        const found = (data?.speakers ?? []).flatMap((s) => {
           const node = s.source_node_id || s.serving_node_id
           const name = (s.local_username || s.username || '').trim()
           if (!node || !s.source_id || !name) return []
@@ -40,7 +41,9 @@ export const useMentionableStore = defineStore('mentionable', () => {
           seen.add(key)
           const local = node === own
           return [{ key, node_id: node, speaker_id: s.source_id, name, nodeName: local ? '' : s.node_name || names.get(node) || node, local }]
-        }).sort((a, b) => Number(b.local) - Number(a.local) || a.name.localeCompare(b.name))
+        })
+        const shown = distinctNames(found.map((s) => ({ name: s.name, node: s.node_id })))
+        speakers.value = found.map((s, i) => ({ ...s, name: shown[i] })).sort((a, b) => Number(b.local) - Number(a.local) || a.name.localeCompare(b.name))
         loaded.value = true
         readAt = Date.now()
       })

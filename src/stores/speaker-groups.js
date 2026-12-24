@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useRhizome } from 'src/services/rhizome/index.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { ownNodeId } from 'src/utils/node-id.js'
+import { distinctNames } from 'src/utils/speaker-name.js'
 
 /** A member's key, as Rhizome saves it: `speaker:{node_id}:{speaker_id}`. */
 export const memberKey = (nodeId, speakerId) => `speaker:${nodeId}:${speakerId}`
@@ -64,15 +65,19 @@ export const useSpeakerGroupsStore = defineStore('speakerGroups', () => {
     const data = await useRhizome().speakerGroupChoices()
     if (started !== epoch) return
     const seen = new Set()
-    choices.value = (data?.speakers ?? []).flatMap((s) => {
+    const found = (data?.speakers ?? []).flatMap((s) => {
       const node = s.source_node_id || s.serving_node_id
       const id = s.source_id
       if (!node || !id) return []
       const key = memberKey(node, id)
       if (seen.has(key)) return []
       seen.add(key)
-      const name = `@${s.local_username || s.username || id}`
-      return [{ key, label: node === nodeId.value ? name : `${name} · ${s.node_name || node}`, local: node === nodeId.value }]
+      return [{ key, name: s.local_username || s.username || id, node, nodeName: s.node_name || node }]
+    })
+    const shown = distinctNames(found)
+    choices.value = found.map(({ key, node, nodeName }, i) => {
+      const local = node === nodeId.value
+      return { key, label: local ? `@${shown[i]}` : `@${shown[i]} · ${nodeName}`, local }
     })
   }
 

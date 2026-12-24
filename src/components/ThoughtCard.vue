@@ -93,7 +93,7 @@
             @click.stop
             @keydown.enter.stop
             @keydown.space.stop
-            >{{ mentionLabel(part.mention) }}<q-tooltip>{{ t('speakerFilterTip', { name: part.mention.name }) }}</q-tooltip></router-link
+            >{{ mentionLabel(part.mention) }}<q-tooltip>{{ t('speakerFilterTip', { name: speakerName(part.mention.name) }) }}</q-tooltip></router-link
           ><span
             v-else-if="part.mention"
             data-test="mention"
@@ -281,6 +281,8 @@ import { useIrisName } from "src/composables/iris-name.js";
 import { useChatStore } from "stores/chat";
 import { ALLOWED_DOMAINS, ALLOWED_TIERS, ALLOWED_TYPES } from "src/constants/fourthought.js";
 import { formatTimestamp, relativeTime } from "src/utils/relative-time.js";
+import { speakerName } from "src/utils/speaker-name.js";
+import { useNow } from "src/composables/now.js";
 import { speakerFeedRoute, speakerRoute } from "src/utils/feed-query.js";
 import { ownNodeId } from "src/utils/node-id.js";
 import { averageVote } from "src/utils/average-vote.js";
@@ -398,7 +400,7 @@ export default defineComponent({
     const nameOf = useMentionNames();
     const textParts = computed(() => mentionParts(props.entry.thought, nameOf, props.entry.mentions));
     const mentionTip = ({ kind, id, name }) =>
-      kind === "speaker" ? t("mentionPeer", { name }) : t(kind === "channel" ? "mentionChannel" : kind === "role" ? "mentionRole" : "mentionUser", { id });
+      kind === "speaker" ? t("mentionPeer", { name: speakerName(name) }) : t(kind === "channel" ? "mentionChannel" : kind === "role" ? "mentionRole" : "mentionUser", { id });
     // A named speaker opens the feed of their thoughts: this node's, or their peer's.
     const ownNode = ref(null);
     onMounted(() => {
@@ -406,7 +408,7 @@ export default defineComponent({
     });
     const mentionLink = (mention) =>
       mention.kind === "speaker" && ownNode.value
-        ? speakerFeedRoute(mention.speaker_id, mention.name, mention.node_id === ownNode.value ? "" : mention.node_id)
+        ? speakerFeedRoute(mention.speaker_id, speakerName(mention.name), mention.node_id === ownNode.value ? "" : mention.node_id)
         : null;
 
     const colors = computed(() => typeColor(props.entry.type));
@@ -415,12 +417,13 @@ export default defineComponent({
     const speakerTip = computed(() => t("speakerFilterTip", { name: speaker.value }));
     const speaker = computed(() => {
       const { username, local_username: local, speaker_id: id = "" } = props.entry;
-      if (username || local) return username || local;
+      if (username || local) return speakerName(username || local);
       return id.length > MAX_ID ? `${id.slice(0, MAX_ID - 2)}…` : id;
     });
-    const time = computed(() => relativeTime(props.entry.timestamp, locale.value));
+    const now = useNow();
+    const time = computed(() => relativeTime(props.entry.timestamp, locale.value, now.value));
     // The thread's latest reply, as an activity-ordered feed gives it.
-    const lastReply = computed(() => (props.entry.last_reply_at ? relativeTime(props.entry.last_reply_at, locale.value) : ""));
+    const lastReply = computed(() => (props.entry.last_reply_at ? relativeTime(props.entry.last_reply_at, locale.value, now.value) : ""));
     // The exact time, in the browser's own date and time format.
     const fullTime = computed(() => formatTimestamp(props.entry.timestamp));
     const label = (value) => (KNOWN.has(value) ? t(capitalize(value)) : value);
@@ -575,7 +578,7 @@ export default defineComponent({
       textParts,
       locale,
       typeColor,
-      relativeTime,
+      speakerName,
       formatTimestamp,
       mentionLabel,
       mentionTip,

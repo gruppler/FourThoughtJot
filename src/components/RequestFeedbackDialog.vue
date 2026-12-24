@@ -72,6 +72,7 @@ import { mentionText } from "src/utils/mentions.js";
 import { useMentionNames } from "src/composables/mention-names.js";
 import ICONS from "src/icons.js";
 import { ownNodeId } from "src/utils/node-id.js";
+import { distinctNames } from "src/utils/speaker-name.js";
 
 const newRequestId = () =>
   globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`;
@@ -117,11 +118,14 @@ export default defineComponent({
         const data = await useRhizome().accessibleSpeakers();
         nodes.value = data.nodes ?? [];
         // Rhizome 0.1.8 marks speakers who cannot be asked, such as Iris or one without an active account.
-        speakers.value = (data.speakers ?? []).filter((s) => s.feedback_eligible !== false).map((s) => {
-          const node = s.source_node_id || s.serving_node_id;
+        const eligible = (data.speakers ?? []).filter((s) => s.feedback_eligible !== false);
+        const nodeOf = (s) => s.source_node_id || s.serving_node_id;
+        const shown = distinctNames(eligible.map((s) => ({ name: s.local_username || s.username, node: nodeOf(s) })));
+        speakers.value = eligible.map((s, i) => {
+          const node = nodeOf(s);
           return {
             key: `${node}:${s.source_id ?? s.speaker_key}`,
-            label: `${s.local_username || s.username || t("Speaker")} · ${s.node_name || node}`,
+            label: `${shown[i] || t("Speaker")} · ${s.node_name || node}`,
             recipient: s.source_id && node ? { node_id: node, source_id: s.source_id } : null,
           };
         });

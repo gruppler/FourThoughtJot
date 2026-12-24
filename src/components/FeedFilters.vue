@@ -115,7 +115,7 @@
       text-color="on-primary"
       :icon="icons.speaker"
       :label="
-        t('speakerFilter', { name: filters.speakerName || filters.speaker })
+        t('speakerFilter', { name: speakerName(filters.speakerName || filters.speaker) })
       "
       :remove-aria-label="t('Show everyone')"
       @remove="$emit('change', { speaker: '', speakerName: '' })"
@@ -144,6 +144,7 @@ import TimelineRange from "components/TimelineRange.vue";
 import SpeakerGroupDialog from "components/SpeakerGroupDialog.vue";
 import { useSpeakerGroupsStore } from "stores/speaker-groups";
 import { useRouteDialog } from "src/composables/route-dialog.js";
+import { speakerName } from "src/utils/speaker-name.js";
 
 const SEARCH_DELAY = 300;
 
@@ -334,6 +335,7 @@ export default defineComponent({
     const opened = () => feed.loadRange();
 
     return {
+      speakerName,
       t,
       icons: ICONS,
       feed,
