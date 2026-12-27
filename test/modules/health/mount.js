@@ -26,7 +26,8 @@ export async function openHealth (path = '/health', changes = {}, { prepare, log
   await router.push(path)
   const wrapper = mount({ render: () => h(RouterView) }, { attachTo: document.body, global: { plugins: plugins(router) } })
   const store = useHealthStore()
-  if (path.startsWith('/health')) await until(() => store.sections.state && Object.values(store.sections).every((s) => !s.loading))
+  // Your thoughts are Rhizome's: that page reads nothing of Self-Health's.
+  if (path.startsWith('/health') && path !== '/health/thoughts') await until(() => store.sections.state && Object.values(store.sections).every((s) => !s.loading))
   await flushPromises()
   const find = (name) => wrapper.find(`[data-test="${name}"]`)
   return { ...fake, router, wrapper, health: store, find, all: (name) => wrapper.findAll(`[data-test="${name}"]`) }

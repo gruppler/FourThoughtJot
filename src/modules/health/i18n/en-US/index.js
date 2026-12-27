@@ -4,6 +4,7 @@ export default {
   navTrends: "Trends",
   navReports: "Reports",
   navStory: "Story",
+  navThoughts: "Thoughts",
 
   // The Nurse's commands
   cmdRecapHelp: "How the last week went",
@@ -173,6 +174,8 @@ export default {
 
   lately: "Lately",
   seeAll: "See all",
+  thoughts: "Your health thoughts",
+  noThoughts: "Nothing yet. What you tell the Nurse, and approve, is listed here.",
 
   // When something is missing
   agentsOff: "The Nurse can't answer right now",

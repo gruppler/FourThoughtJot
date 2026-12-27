@@ -212,7 +212,7 @@ describe('AppLayout', () => {
     await router.push('/health/chat')
     await flushPromises()
     expect(lit()).toEqual(['Health'])
-    expect(pages()).toEqual([['Nurse', 'page'], ['Trends', undefined], ['Reports', undefined], ['Story', undefined]])
+    expect(pages()).toEqual([['Nurse', 'page'], ['Trends', undefined], ['Reports', undefined], ['Story', undefined], ['Thoughts', undefined]])
     await router.push('/t/1')
     await flushPromises()
     expect(lit()).toEqual(['Health'])

@@ -19,7 +19,8 @@ export default {
       { to: '/health/chat', icon: ICONS.nurse, label: 'health.nurse' },
       { to: '/health/trends', icon: ICONS.trends, label: 'health.navTrends' },
       { to: '/health/reports', icon: ICONS.document, label: 'health.navReports' },
-      { to: '/health/story', icon: ICONS.story, label: 'health.navStory' }
+      { to: '/health/story', icon: ICONS.story, label: 'health.navStory' },
+      { to: '/health/thoughts', icon: ICONS.thoughts, label: 'health.navThoughts' }
     ]
   },
   routes: [
@@ -27,6 +28,7 @@ export default {
     { path: 'health/chat', component: () => import('./pages/NursePage.vue'), meta: { ...meta, placesItself: true } },
     { path: 'health/reports', component: () => import('./pages/ReportsPage.vue'), meta },
     { path: 'health/story', component: () => import('./pages/StoryPage.vue'), meta },
+    { path: 'health/thoughts', component: () => import('./pages/ThoughtsPage.vue'), meta },
     { path: 'health/trends', component: () => import('./pages/TrendsPage.vue'), meta },
     { path: 'health/trends/:tag', component: () => import('./pages/TrendPage.vue'), meta }
   ],

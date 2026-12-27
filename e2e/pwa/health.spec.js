@@ -83,12 +83,12 @@ test('the trend, reports, and conversation pages open on their own', async ({ pa
 test('everything to tap is large enough on a phone, and nothing runs off the side', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 760 })
   await login(page)
-  for (const [path, ready] of [['/health', '[data-test="trend"]'], ['/health/reports', '[data-test="report-summary"]'], ['/health/story', '[data-test="draft"], [data-test="story-text"]'], ['/health/trends/weight', '[data-test="trend-chart"]']]) {
+  for (const [path, ready] of [['/health', '[data-test="trend"]'], ['/health/reports', '[data-test="report-summary"]'], ['/health/story', '[data-test="draft"], [data-test="story-text"]'], ['/health/trends/weight', '[data-test="trend-chart"]'], ['/health/thoughts', '[data-test="thoughts"]']]) {
     await page.goto(node().appUrl + path)
     await expect(page.locator(ready).first()).toBeVisible()
     const small = await page.locator('.q-page').evaluate((el) => [...el.querySelectorAll('button, a.q-btn, [role="button"]')]
       // Jot's own thought cards have sizes of their own.
-      .filter((b) => !b.closest('[data-test="lately"]') && b.checkVisibility())
+      .filter((b) => !b.closest('[data-test="lately"], [data-test="thoughts"]') && b.checkVisibility())
       // A segmented control's border is part of its height.
       .map((b) => b.closest('.jot-segmented') ?? b)
       .filter((b) => b.getBoundingClientRect().height < 43.5)
@@ -117,6 +117,23 @@ test('Lately has only the member’s own thoughts, and a thread from it stays He
   await byTest(page, 'rail-page').first().click()
   await expect(page).toHaveURL(/\/health\/chat$/)
   await expect(lit).toHaveText('Health')
+})
+
+test('See all lists the member’s own thoughts, their Nurse’s included', async ({ page }) => {
+  await login(page)
+  await page.goto(`${node().appUrl}/health`)
+  await byTest(page, 'lately-all').click()
+  await expect(page).toHaveURL(/\/health\/thoughts$/)
+  await expect(page.locator('[data-test="rail-page"][aria-current="page"]')).toHaveText('Thoughts')
+  const thoughts = byTest(page, 'thoughts')
+  await expect(thoughts).toContainText('Slept seven hours')
+  await expect(thoughts).toContainText('Walked to work and felt better for it.')
+  await expect(thoughts).not.toContainText('Administrator\'s own headache')
+  await expect(thoughts).not.toContainText('The clinic has moved')
+  await thoughts.getByText('Slept seven hours').click()
+  await expect(page).toHaveURL(/\/t\//)
+  await page.goBack()
+  await expect(thoughts).toContainText('Slept seven hours')
 })
 
 // Last: it changes the models for the tests after it.

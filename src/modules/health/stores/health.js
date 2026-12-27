@@ -7,20 +7,17 @@ import { useModulesStore } from 'src/stores/modules.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { CONVERSATION, useHealthApi } from '../api.js'
 import { keep, kept } from '../device.js'
+import { isOwn, ownQueries } from '../own.js'
 import { PREFIX } from '../prefix.js'
 import { duePredictions, matchingReading, nextStep, numeric, openQuestions, trends, when } from '../rules.js'
 import { NURSE_SOCKET, quietly, resetQueue, useNurseDocumentsStore, useNurseStore } from './nurse.js'
 import { useSetAsideStore } from './set-aside.js'
+import { useOwnThoughtsStore } from './own-thoughts.js'
 
 const AGENTS = ['doctor', 'specialist']
 // How long to keep asking after a field's run while the server is out of reach.
 const FIELD_PATIENCE_MS = 60_000
-// Self-Health names each account's own writer `nurse [<code>]`; a history from before accounts has plain `nurse`.
-const NURSE = /^nurse( \[|$)/
 const newestFirst = (a, b) => when(b.timestamp) - when(a.timestamp)
-
-/** Whether a thought is the person's own, or their Nurse's from what they said. */
-const isOwn = (e) => e.speaker_id === useSessionStore().speakerId || (NURSE.test(e.username) && e.tier === 'private')
 
 // What the page is made of, each read on its own.
 const SECTIONS = {
@@ -36,11 +33,10 @@ const SECTIONS = {
     const versions = await api.versions()
     return { ...versions, active: await api.document(versions.active_version) }
   },
-  // Only the person's own. Their Nurse's have another writer, and are among the private thoughts they can see.
+  // Only the person's own, and their Nurse's.
   lately: async () => {
     const { list } = useRhizome()
-    const found = await Promise.all([{ speaker_id: useSessionStore().speakerId }, { tier: 'private' }]
-      .map(async (whose) => (await list({ domain: 'health', limit: 100, ...whose })).entries))
+    const found = await Promise.all(ownQueries().map(async (query) => (await list({ limit: 100, ...query })).entries))
     return [...new Map(found.flat().filter(isOwn).map((e) => [e.id, e])).values()].sort(newestFirst)
   }
 }
@@ -371,6 +367,7 @@ export const useHealthStore = defineStore('health', () => {
     useNurseStore().reset()
     useNurseDocumentsStore().reset()
     useSetAsideStore().reset()
+    useOwnThoughtsStore().reset()
   }
 
   return {

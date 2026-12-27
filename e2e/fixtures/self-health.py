@@ -6,6 +6,7 @@ Runs only under the e2e node's temporary HOME. Every path is given explicitly,
 so neither Self-Health's personal `local.py` nor the old data beside its code
 is read. No agent runs: what they would have written is seeded.
 """
+from dataclasses import replace
 import json
 import os
 from datetime import datetime, timedelta
@@ -27,6 +28,7 @@ def no_local_config():
 
 health_config._load_local_override = no_local_config
 
+from rhizome.account_authors import setup_account_author  # noqa: E402
 from rhizome.config import RhizomeConfig  # noqa: E402
 from rhizome.speaker_accounts import AccountService  # noqa: E402
 from self_health.app import create_app  # noqa: E402
@@ -108,6 +110,15 @@ def thought(accounts, account, text):
         "interface": "jot", "timestamp": ago(1)})
 
 
+def nurse_thought(node, accounts, account, text):
+    """What the account's own Nurse recorded, by the writer Self-Health gives it."""
+    author = setup_account_author(node, "self-health", account["speaker"]["speaker_id"], "nurse", "nurse", account_service=accounts)
+    accounts.datastore.fourthought.create({
+        "thought": text, "type": "statement", "tier": "private", "domain": "health", "verity": 0.9, "valence": 0.1,
+        "speaker_id": author["author_speaker_id"], "username": author["author_display_name"], "user_id": author["author_speaker_id"],
+        "interface": "self_health_nurse", "timestamp": ago(2)})
+
+
 def main(port, admin_login, admin_password, member_login, member_password):
     data = HOME / ".self-health"
     node = RhizomeConfig.from_env()
@@ -132,6 +143,8 @@ def main(port, admin_login, admin_password, member_login, member_password):
         storage.initialize(scope)
         seed(storage, scope)
         thought(accounts, account, text)
+    member, _ = accounts.authenticate(member_login, member_password)
+    nurse_thought(replace(node, fourthought_db=config.fourthought_db), accounts, member, "Walked to work and felt better for it.")
     app.run(host="127.0.0.1", port=int(port), debug=False, threaded=True)
 
 

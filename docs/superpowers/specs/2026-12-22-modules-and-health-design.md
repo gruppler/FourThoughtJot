@@ -71,7 +71,7 @@ Added 2026-12-23, for all of Jot: threads and a module's pages had no place in t
 - **Sections.** Every page belongs to one entry of the navigation, its section, which stays lit on all of its pages. A thread belongs to the section it was opened from (the feed, Ask Iris, or a module), and a thread opened from that thread stays there. Back, Forward, and a reload find the same section again. A thread opened from anywhere else, such as a link, belongs to the feed.
 - **Beside the page**, from 600 px wide, the navigation has two modes. **Full** has names beside the icons and, below the open section, that section's `pages` and the open thread. **Mini** has icons only, with names as tooltips. The arrow at its foot switches between them, and the choice is kept on the device. Until someone chooses, it is full from 1024 px and mini below **(call)**.
 - **On a phone**, the tabs at the foot have no room for pages. The section's tab stays lit on them and on its threads, and tapping it goes to the section's first page **(call)**. Health's pages are reached from the Health page itself.
-- Health's pages are the Nurse, Trends, Reports, and Your story.
+- Health's pages are the Nurse, Trends, Reports, Story, and Thoughts.
 - The section of each thread is kept for the browser tab only (`sessionStorage`), as the section's address and never the thread's.
 
 ## Serving
@@ -90,7 +90,7 @@ The probe is deliberately not `account-state`: that request creates a health wor
 
 ## The Health page
 
-Route `/health`. One column, in this order. It is as wide as the feed, as are threads, the trends, the reports, and the story (`--jot-column`, added 2026-12-23). **A section exists only when it has something to show.**
+Route `/health`. One column, in this order. It is as wide as the feed, as are threads, the trends, the reports, the story, and the thoughts (`--jot-column`, added 2026-12-23). **A section exists only when it has something to show.**
 
 ```
 How are you feeling today?                    [ ➤ ]
@@ -198,7 +198,7 @@ The person's five newest thoughts in the `health` domain, private or shared, as 
 
 The person's own includes what their Nurse recorded from what they said. Those thoughts have the Nurse as their writer, so they are found among the private thoughts the person can see, by the writer's name (`nurse`, or `nurse [<code>]`).
 
-**See all** opens the feed filtered to the person's own health thoughts. That filter goes by writer, so the Nurse's are not in it.
+**See all** opens `/health/thoughts` (added 2026-12-26), which lists all of the same thoughts, newest first, a page at a time. The feed's own filter goes by writer, so it would leave out the Nurse's. The two listings that hold them, the person's own and the private thoughts they can see, are merged in order as they are read. The list is Rhizome's, so it works while Self-Health doesn't answer. Coming Back from a thread finds it as it was.
 
 ## The first visit
 
