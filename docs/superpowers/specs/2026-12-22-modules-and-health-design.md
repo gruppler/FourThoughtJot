@@ -120,7 +120,7 @@ Lately
 
 ### Telling the Nurse
 
-- The field at the top sends a message to the Nurse and opens the conversation (`/health/chat`), where the answer arrives. The field's question goes with it, quoted above the message, so that "good" or "fine" isn't taken as a reply to whatever the Nurse said last.
+- The field at the top sends a message to the Nurse and opens the conversation (`/health/chat`), where the answer arrives. The field's question goes with it, quoted above the message, so that "good" or "fine" isn't taken as a reply to whatever the Nurse said last. The quote says that the Health page asked, since the Nurse is given the whole message as the member's words.
 - The field and the conversation's message box share one draft (added 2026-12-23), so **Open the conversation** keeps what is typed, and so does coming back. It is held in memory only, and cleared when the account changes. If sending fails, the text returns to the field without the quoted question.
 - What the Nurse proposes waits for approval, as Iris's proposals do. The conversation and the Health page both show what is waiting.
 - Thoughts reuse `StakeProposal`. A reading gets a sibling card: name, value, unit, and the Nurse's note, with Stake.

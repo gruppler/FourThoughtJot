@@ -66,7 +66,7 @@ const SUGGESTIONS = ["sleptWell", "headache", "tookReading"];
 
 /**
  * The field that sends a message to the Nurse and opens the conversation,
- * where the answer comes, with the field's question quoted above it. What is written stays until it is sent.
+ * where the answer comes, with the field's question, and that the page asked it, quoted above. What is written stays until it is sent.
  * `suggest` offers a few beginnings, which fill the field without sending.
  */
 export default defineComponent({
@@ -113,7 +113,8 @@ export default defineComponent({
       }
       health.draft = "";
       // Told what is answered: "good" alone could answer whatever the Nurse said last.
-      const question = `> ${t("health.howAreYou")}`;
+      // And who asked: the Nurse is given all of this as the member's words.
+      const question = `> ${t("health.pageAsked", { question: t("health.howAreYou") })}`;
       const prompt = text.startsWith(question) ? text : `${question}\n\n${text}`;
       nurse.send(prompt).then((sent) => { if (!sent && !health.draft && who() === mine) health.draft = text; });
       router.push("/health/chat");

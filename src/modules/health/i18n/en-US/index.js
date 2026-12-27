@@ -24,6 +24,8 @@ export default {
 
   // Telling the Nurse
   howAreYou: "How are you feeling today?",
+  // Sent to the Nurse above the answer. It says who asked, or the question reads as the member's own.
+  pageAsked: "The Health page asked: {question}",
   tellNurse: "Tell the Nurse",
   intro: "Tell the Nurse in your own words. It turns what you say into private records you approve.",
   openChat: "Open the conversation",

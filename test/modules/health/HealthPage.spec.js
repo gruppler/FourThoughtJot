@@ -105,19 +105,19 @@ describe('telling the Nurse', () => {
     await find('tell-send').trigger('submit')
     await until(() => router.currentRoute.value.path === '/health/chat')
     await until(() => runsOf('nurse').length)
-    expect(runsOf('nurse')[0]).toMatchObject({ prompt: '> How are you feeling today?\n\nI slept badly', agent_kwargs: { conversation_id: 'jot-health-conversation' } })
+    expect(runsOf('nurse')[0]).toMatchObject({ prompt: '> The Health page asked: How are you feeling today?\n\nI slept badly', agent_kwargs: { conversation_id: 'jot-health-conversation' } })
     await until(() => wrapper.text().includes('Ready for review.'))
-    expect(find('chat-quote').text()).toBe('How are you feeling today?')
+    expect(find('chat-quote').text()).toBe('The Health page asked: How are you feeling today?')
     expect(find('message-user').text()).toContain('I slept badly')
     expect(find('message-user').text()).not.toContain('>')
   })
 
   it('asks the question once, where the message has it already', async () => {
     const { find, runsOf } = await openHealth()
-    await find('tell-input').setValue('> How are you feeling today?\n\nGood')
+    await find('tell-input').setValue('> The Health page asked: How are you feeling today?\n\nGood')
     await find('tell-send').trigger('submit')
     await until(() => runsOf('nurse').length)
-    expect(runsOf('nurse')[0].prompt).toBe('> How are you feeling today?\n\nGood')
+    expect(runsOf('nurse')[0].prompt).toBe('> The Health page asked: How are you feeling today?\n\nGood')
   })
 
   it('keeps the message when Self-Health does not answer', async () => {
