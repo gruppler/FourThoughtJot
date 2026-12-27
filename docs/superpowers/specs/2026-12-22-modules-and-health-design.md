@@ -1,6 +1,6 @@
 # Jot modules, and Health as the first
 
-Status: approved 2026-12-22. Lines marked **(call)** are the author's decisions, not the user's.
+Status: approved 2026-12-22, and built. Changes the user asked for after trying it are marked with the date they were added. Lines marked **(call)** are the author's decisions, not the user's.
 
 ## Why
 
@@ -51,17 +51,28 @@ Jot will host a better interface for it, through a seam other Rhizome applicatio
 | --- | --- |
 | `id` | `health`. Route names and storage keys start with it |
 | `prefix` | Where its server is, on the node's address: `/apps/self-health` |
-| `nav` | `{ to, icon, label }`, with the label an i18n key |
+| `nav` | `{ to, icon, label, pages }`, with the label an i18n key. `pages` are its own pages, each `{ to, icon, label }` |
 | `routes` | Children of `AppLayout`, loaded lazily, with `meta: { auth: true, module: id }` |
+| `models` | Optional: a component with its agents' model settings, for Admin › Models |
 | `messages` | Its text, merged into Jot's |
-| `probe(api, session)` | Resolves whether the server offers it to this account |
+| `probe(session)` | Resolves whether the server offers it to this account |
 | `reset()` | Forgets everything held for the account |
 
 - **Availability.** A `modules` store probes each module after sign-in and keeps the answer until the session, speaker, or node changes. `has(id)` is false until known. A definite "no" is kept; a network failure is not, and is asked again on the next page change **(call)**.
-- **Navigation.** `AppLayout` inserts available modules after Ask Iris. A route guard waits for the probe and sends an unavailable module's address to the feed.
+- **Navigation.** `AppLayout` inserts available modules after Ask Iris (see "Navigation" below). A route guard waits for the probe and sends an unavailable module's address to the feed.
 - **Reset.** `reset-on-session.js` calls every module's `reset()`.
 - **API.** `createClient` splits into a requester (transport, CSRF, and errors), which takes an optional path prefix, and Rhizome's methods. A module builds its client on the same requester, so the extension's relay works unchanged.
 - **Sessions.** Both servers share the account store, the `rhizome_session` cookie, and a CSRF token derived from the session, so Jot's login and token work for both. A module's 401 makes Jot check `/api/account` again; only that answer can end the session.
+
+## Navigation
+
+Added 2026-12-23, for all of Jot: threads and a module's pages had no place in the navigation.
+
+- **Sections.** Every page belongs to one entry of the navigation, its section, which stays lit on all of its pages. A thread belongs to the section it was opened from (the feed, Ask Iris, or a module), and a thread opened from that thread stays there. Back, Forward, and a reload find the same section again. A thread opened from anywhere else, such as a link, belongs to the feed.
+- **Beside the page**, from 600 px wide, the navigation has two modes. **Full** has names beside the icons and, below the open section, that section's `pages` and the open thread. **Mini** has icons only, with names as tooltips. The arrow at its foot switches between them, and the choice is kept on the device. Until someone chooses, it is full from 1024 px and mini below **(call)**.
+- **On a phone**, the tabs at the foot have no room for pages. The section's tab stays lit on them and on its threads, and tapping it goes to the section's first page **(call)**. Health's pages are reached from the Health page itself.
+- Health's pages are the Nurse, Trends, Reports, and Your story.
+- The section of each thread is kept for the browser tab only (`sessionStorage`), as the section's address and never the thread's.
 
 ## Serving
 
@@ -79,7 +90,7 @@ The probe is deliberately not `account-state`: that request creates a health wor
 
 ## The Health page
 
-Route `/health`. One column, in this order. **A section exists only when it has something to show.**
+Route `/health`. One column, in this order. It is as wide as the feed, as are threads, the trends, the reports, and the story (`--jot-column`, added 2026-12-23). **A section exists only when it has something to show.**
 
 ```
 How are you feeling today?                    [ ➤ ]
@@ -104,12 +115,13 @@ Your story so far
   "Sleep and evening caffeine appear linked…"    Read it
 
 Lately
-  (health thoughts, as Jot's cards)
+  (your own health thoughts, as Jot's cards)
 ```
 
 ### Telling the Nurse
 
 - The field at the top sends a message to the Nurse and opens the conversation (`/health/chat`), where the answer arrives. The field's question goes with it, quoted above the message, so that "good" or "fine" isn't taken as a reply to whatever the Nurse said last.
+- The field and the conversation's message box share one draft (added 2026-12-23), so **Open the conversation** keeps what is typed, and so does coming back. It is held in memory only, and cleared when the account changes. If sending fails, the text returns to the field without the quoted question.
 - What the Nurse proposes waits for approval, as Iris's proposals do. The conversation and the Health page both show what is waiting.
 - Thoughts reuse `StakeProposal`. A reading gets a sibling card: name, value, unit, and the Nurse's note, with Stake.
 - Self-Health has no way to discard a proposal. **Not now** hides it on this device, with Undo **(call)**.
@@ -117,6 +129,26 @@ Lately
 - **New conversation** clears the messages, on both pages. Waiting proposals stay, because they belong to the person rather than the messages.
 - Self-Health dates a reading when it is approved. A reading that has waited since an earlier day says "Will be recorded as today" on its card.
 - Jot reads the review preference and never changes it. When review is off, entries are staked at once and the conversation shows them as recorded.
+
+### The conversation with the Nurse
+
+Added 2026-12-23: the conversation has the same buttons as Iris's, where they make sense for the Nurse.
+
+- **References.** A message can point at thoughts, picked and sent as in Iris's chat.
+- **Commands.** The Nurse has its own. It notes, looks things up, and explains; what it all means is the Doctor's work, so no command asks for that **(call, including the list)**.
+
+| Command | What it asks for |
+| --- | --- |
+| `/recap` | How the last week went |
+| `/compare` | This week beside the one before |
+| `/gaps` | What hasn't been recorded lately |
+| `/note` | To record something, or what the attached thoughts say |
+| `/explain` | Something, or the attached thoughts, in plain words |
+| `/visit` | Help getting ready for an appointment |
+| `/clear` | A new conversation |
+
+- **Thinking first** is offered only once Self-Health says its Nurse can (the `thinking` feature). It doesn't yet.
+- Lines quoted with `> ` at the start of a message, followed by an empty line, are drawn as a quotation, in Iris's chat too. That is how the Health page's question appears.
 
 ### Readings
 
@@ -162,7 +194,11 @@ After any story run, whatever its outcome, or a dismissed draft, 4 and 6 stay aw
 
 ### Lately
 
-Private and shared thoughts in the `health` domain that the person can see, from Rhizome's own feed API, as Jot's `ThoughtCard`. **See all** opens the feed filtered to Health.
+The person's five newest thoughts in the `health` domain, private or shared, as Jot's `ThoughtCard`. Only their own (changed 2026-12-23): other people's health thoughts stay in the feed, though their replies to and votes on the person's thoughts appear as usual.
+
+The person's own includes what their Nurse recorded from what they said. Those thoughts have the Nurse as their writer, so they are found among the private thoughts the person can see, by the writer's name (`nurse`, or `nurse [<code>]`).
+
+**See all** opens the feed filtered to the person's own health thoughts. That filter goes by writer, so the Nurse's are not in it.
 
 ## The first visit
 
@@ -182,7 +218,7 @@ The page is the "How are you feeling today?" field, three suggestions that fill 
 `ChatPage.vue` and the chat store are written around Iris. They split into:
 
 - `createChatStore(id, backend)`: conversation, runs, streaming, polling, and proposals. Iris's store becomes one use of it, with its public behaviour unchanged.
-- `ChatConversation.vue`: messages, progress, proposals, documents, recorder, and composer. `ChatPage` keeps only what is Iris's.
+- `ChatConversation.vue`: messages, progress, proposals, documents, recorder, and composer. `ChatPage` keeps only what is Iris's. The page around it provides the agent's stores, name, commands, and whether it takes references, and may provide a draft shared with another field.
 - A **backend** maps the calls each server names differently. The Nurse uses `/api/nurse/{run,status,cancel,runs,history,documents,stakes}` and `/ws/nurse/<run>`, and takes `history`, `conversation_id`, and `model` inside `agent_kwargs`.
 
 Features a server doesn't advertise in `/runs` stay hidden, as today: for the Nurse, thinking first, keeping answer versions, and thread discussion. The Doctor and the Specialist use the same run-following code without a conversation. A run in progress is found again after a reload through the run ID kept for the session.
@@ -206,6 +242,7 @@ This split lands first, as its own commit, with every existing chat test passing
 
 - Unit tests for the module store and guard, the requester's prefix, the probe's refusals, the "What's next" rules, the prediction comparison, the automatic approval rule, and the chart's shapes.
 - `serve.mjs` tests for `/apps/`: prefix removal, forwarded headers, websockets, and unlisted apps.
+- Unit tests for the navigation: which section a page or thread belongs to, including after Back and a reload, and the two modes.
 - Mocked API tests for the Health pages, in the existing style.
 - An end-to-end test with a throwaway Rhizome and a throwaway Self-Health sharing its account store. Model output is replaced by seeded records. It must never touch `~/.self-health` or `~/.rhizome`. It runs only where a Self-Health checkout is present (`SELF_HEALTH_DIR`, default `../self-health`) and is skipped in CI, which has no access to that repository **(call)**.
 - Light, dark, and phone-sized screenshots, per `docs/ui-style-guide.md`.
