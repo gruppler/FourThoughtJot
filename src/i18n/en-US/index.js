@@ -524,7 +524,7 @@ export default {
   dictationHint: "This browser can't turn your speech into text on this device. Use your keyboard's microphone, or type. When you save, {name} proposes thoughts from it for you to stake.",
   Download: "Download",
   "Not now": "Not now",
-  discardAllConfirm: "Discard every stake {name} proposed here? This can't be undone.",
+  stakesDiscarded: "Stake discarded | {count} stakes discarded",
   "An earlier try to stake this may have worked. Check your thoughts before proposing it again.": "An earlier try to stake this may have worked. Check your thoughts before proposing it again.",
   irisStakesUnreviewed: "{name} stakes without asking you first.",
   "Ask me first": "Ask me first",

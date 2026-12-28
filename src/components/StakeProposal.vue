@@ -204,7 +204,8 @@ const number = (value, fallback) => (typeof value === "number" && Number.isFinit
  * staked as, its type, text and scores, and the thoughts it replies to and
  * refers to (as reference strips, or the proposal it names). Edit changes the
  * type, domain, tier, text and scores before staking, a reply's tier held to
- * its parent's, and takes away references where the node allows it; Stake saves it through the node, Discard drops it. A reply
+ * its parent's, and takes away references where the node allows it; Stake saves it through the node,
+ * Discard drops it (the chat offers to undo that for a while). A reply
  * to another proposal waits until that one is staked. Nothing is saved until
  * Stake. One from the node's review queue (`queued`) changes only in its text
  * and scores, and is discarded only with the rest of the queue.
@@ -358,6 +359,9 @@ export default defineComponent({
     // Only the fields that differ from the proposal go to the node (a reply's tier taken from its parent too),
     // or from an edit the node keeps to it, which would otherwise stand.
     async function stake() {
+      // One it referred to may be discarded, on offer to undo: that is final now, and its links go.
+      await chat.settleDiscard();
+      await nextTick();
       const shown = { ...current.value, references: references.value };
       const noted = props.proposal.speaker_edits ?? {};
       const differs = (field) => !sameValue(shown[field], props.proposal[field]) || (field in noted && !sameValue(shown[field], noted[field]));

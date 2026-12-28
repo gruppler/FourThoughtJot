@@ -37,11 +37,18 @@ test('what Iris proposes to the review queue is edited, staked, and discarded in
   expect(await listOnNode(page, changed)).toHaveLength(0)
 
   await byTest(page, 'proposals-discard-all').click()
-  await byTest(page, 'discard-all-confirm').click()
+  await expect(byTest(page, 'proposal')).toHaveCount(0)
+  await expect(byTest(page, 'proposal-discarded')).toContainText('Stake discarded')
+  if (process.env.JOT_E2E_SHOTS) await page.screenshot({ path: `${process.env.JOT_E2E_SHOTS}/proposal-discarded.png` })
+  await byTest(page, 'toast-undo').click()
+  await expect(byTest(page, 'proposal')).toHaveCount(1)
+  // Discarded again, a refresh before the offer ends still tells the node.
+  await byTest(page, 'proposals-discard-all').click()
   await expect(byTest(page, 'proposal')).toHaveCount(0)
   await page.reload()
   await expect(byTest(page, 'composer')).toBeVisible()
   await expect(byTest(page, 'proposal')).toHaveCount(0)
+  await expect.poll(async () => (await (await page.request.get(`${node().appUrl}/api/chat/stakes`)).json()).entries.length).toBe(0)
   expect(await listOnNode(page, dropped)).toHaveLength(0)
 })
 

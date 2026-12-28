@@ -1094,6 +1094,9 @@ describe('discussing a thread', () => {
 })
 
 describe('deciding on proposals', () => {
+  // A discard the node was not told of is kept for the next visit.
+  afterEach(() => localStorage.clear())
+
   async function waiting (...list) {
     rhizome.state.features = ['stake_confirmation']
     rhizome.state.proposals.push(...list)
@@ -1131,7 +1134,8 @@ describe('deciding on proposals', () => {
     await chat.load()
     await vi.waitFor(() => expect(chat.proposals).toHaveLength(1))
     const refusing = held('POST /api/chat/proposals/:id', () => HttpResponse.json({ error: 'boom' }, { status: 500 }))
-    const discarded = chat.discardProposal('p1')
+    chat.discardProposal('p1')
+    const discarded = chat.settleDiscard()
     await arrived(refusing)
     chat.reset()
     refusing.release()
@@ -1139,10 +1143,112 @@ describe('deciding on proposals', () => {
     expect(chat.proposalErrors).toEqual({})
   })
 
+  describe('discarded', () => {
+    const statusOf = (id) => rhizome.state.proposals.find((p) => p.id === id).status
+    const shown = (chat) => chat.proposals.map((p) => p.id)
+    const kept = () => Object.keys(localStorage).filter((k) => k.startsWith('fourthought-proposal-discards:'))
+
+    it('goes at once, and comes back as it was with undo', async () => {
+      const chat = await waiting(proposal('p1'), proposal('p2', { reply_to: 'proposal:p1' }))
+      keepEdits('p1', { thought: 'Mine.' }, false)
+      await chat.discardProposal('p1')
+      expect(shown(chat)).toEqual(['p2'])
+      // Read again meanwhile, it stays hidden, and its edits stay kept.
+      await chat.loadProposals()
+      expect(shown(chat)).toEqual(['p2'])
+      chat.undoDiscard()
+      expect(chat.discarded).toBeNull()
+      expect(shown(chat)).toEqual(['p1', 'p2'])
+      expect(chat.proposals[1].reply_to).toBe('proposal:p1')
+      expect(keptEdits('p1').edits).toEqual({ thought: 'Mine.' })
+      expect(statusOf('p1')).toBe('pending')
+      expect(kept()).toEqual([])
+      // With nothing on offer, it does nothing.
+      chat.undoDiscard()
+      expect(shown(chat)).toEqual(['p1', 'p2'])
+    })
+
+    it('takes the links to it from the others once the node is told', async () => {
+      const chat = await waiting(proposal('p1'), proposal('p2', { reply_to: 'proposal:p1' }))
+      await chat.discardProposal('p1')
+      expect(await chat.settleDiscard()).toBe(true)
+      expect(chat.proposals.map((p) => [p.id, p.reply_to])).toEqual([['p2', null]])
+    })
+
+    it('reads nothing into the store when it is reset while those links are read', async () => {
+      const chat = await waiting(proposal('p1'), proposal('p2', { reply_to: 'proposal:p1' }))
+      const gate = held('GET /api/chat/proposals', () => HttpResponse.json({ proposals: [proposal('p2')] }))
+      await chat.discardProposal('p1')
+      const settled = chat.settleDiscard()
+      await arrived(gate)
+      chat.reset()
+      gate.release()
+      expect(await settled).toBe(false)
+      expect(chat.proposals).toEqual([])
+    })
+
+    it('is final once another is, which is then the one to undo', async () => {
+      const chat = await waiting(proposal('p1'), proposal('p2'))
+      await chat.discardProposal('p1')
+      await chat.discardProposal('p2')
+      await vi.waitFor(() => expect(statusOf('p1')).toBe('discarded'))
+      chat.undoDiscard()
+      expect(shown(chat)).toEqual(['p2'])
+      expect(statusOf('p2')).toBe('pending')
+      await vi.waitFor(() => expect(kept()).toEqual([]))
+    })
+
+    it('is told to the node before the next message, so Iris knows', async () => {
+      const chat = await waiting(proposal('p1'))
+      await chat.discardProposal('p1')
+      let then
+      server.events.on('request:start', ({ request }) => {
+        if (new URL(request.url).pathname === '/api/chat/run') then = statusOf('p1')
+      })
+      await chat.send('What next?')
+      expect(then).toBe('discarded')
+      expect(chat.discarded).toBeNull()
+    })
+
+    it('is told to the node on the next visit when the page closed first', async () => {
+      const first = await waiting(proposal('p1'), proposal('p2'))
+      await first.discardProposal('p1')
+      expect(kept()).toHaveLength(1)
+      first.reset()
+      await first.load()
+      await vi.waitFor(() => expect(statusOf('p1')).toBe('discarded'))
+      await vi.waitFor(() => expect(kept()).toEqual([]))
+      expect(shown(first)).toEqual(['p2'])
+    })
+
+    it('shows it again, with why, when the node will not discard it', async () => {
+      const chat = await waiting(proposal('p1'))
+      fail('POST /api/chat/proposals/:id', 503, 'busy')
+      await chat.discardProposal('p1')
+      expect(await chat.settleDiscard()).toBe(false)
+      expect(shown(chat)).toEqual(['p1'])
+      expect(chat.proposalErrors).toEqual({ p1: 'busy' })
+    })
+
+    it('starts no answer when the store is reset while the node is told', async () => {
+      const chat = await waiting(proposal('p1'))
+      const gate = held('POST /api/chat/proposals/:id', () => HttpResponse.json({ proposal: {} }))
+      const runs = pathsTo('POST', '/api/chat/run')
+      await chat.discardProposal('p1')
+      const sent = chat.send('What next?')
+      await arrived(gate)
+      chat.reset()
+      gate.release()
+      await sent
+      expect(runs).toEqual([])
+    })
+  })
+
   it('ends the session when deciding finds the speaker signed out', async () => {
     const chat = await waiting(proposal('p1'))
     fail('POST /api/chat/proposals/:id', 401, 'authentication required')
-    expect(await chat.discardProposal('p1')).toBe(false)
+    await chat.discardProposal('p1')
+    expect(await chat.settleDiscard()).toBe(false)
     expect(useSessionStore().status).toBe('anonymous')
     expect(chat.proposalErrors).toEqual({ p1: 'authentication required' })
   })
@@ -1239,9 +1345,26 @@ describe('answers kept and set aside', () => {
     expect(asides).toEqual([])
   })
 
+  it('sets nothing aside when the store is reset while a discard is told', async () => {
+    const chat = await talked([{ role: 'user', content: 'One' }, { role: 'assistant', content: 'First.', run_id: 'r-old' }], ['stake_confirmation', 'proposal_set_aside'])
+    rhizome.state.proposals.push(proposal('p1'))
+    await chat.loadProposals()
+    const asides = requestsTo('POST', '/api/chat/proposal-runs')
+    const gate = held('POST /api/chat/proposals/:id', () => HttpResponse.json({ proposal: {} }))
+    await chat.discardProposal('p1')
+    const removing = chat.remove(1)
+    await arrived(gate)
+    chat.reset()
+    gate.release()
+    await removing
+    localStorage.clear()
+    expect(asides).toEqual([])
+  })
+
   it('keeps the proposals shown when the node answers without them', async () => {
-    const chat = await talked([{ role: 'user', content: 'One' }, { role: 'assistant', content: 'First.', run_id: 'r-old' }], ['proposal_set_aside'])
-    chat.proposals = [proposal('kept')]
+    const chat = await talked([{ role: 'user', content: 'One' }, { role: 'assistant', content: 'First.', run_id: 'r-old' }], ['stake_confirmation', 'proposal_set_aside'])
+    rhizome.state.proposals.push(proposal('kept'))
+    await chat.loadProposals()
     server.use(...rhizome({ 'POST /api/chat/proposal-runs': () => HttpResponse.json({}) }))
     expect(await chat.remove(1)).toBe(true)
     expect(chat.proposals.map((p) => p.id)).toEqual(['kept'])
@@ -1384,6 +1507,10 @@ describe("the node's review queue", () => {
   const queue = (entries = [], review = true) => { rhizome.state.stakeQueue = { conversation_id: 'c1', review, entries } }
   const own = (id) => ({ id, owner: 'spk-alice', status: 'pending', author: 'agent', thought: `Own ${id}.`, type: 'statement', domain: 'cognicism', tier: 'local', verity: 0.5, valence: 0, reply_to: null, references: [] })
   const ids = (chat) => chat.proposals.map((p) => p.id)
+  const discardEvery = (chat) => {
+    chat.discardAll()
+    return chat.settleDiscard()
+  }
   const loaded = async () => {
     const chat = await signedIn()
     await chat.loadProposals()
@@ -1493,13 +1620,53 @@ describe("the node's review queue", () => {
     rhizome.state.proposals.push(own('mine'))
     queue([queued('a'), queued('b')])
     const chat = await loaded()
-    expect(await chat.discardAll()).toBe(true)
+    chat.discardAll()
+    expect(chat.proposals).toEqual([])
+    expect(rhizome.state.stakeQueue.entries).toHaveLength(2)
+    expect(await chat.settleDiscard()).toBe(true)
     expect(chat.proposals).toEqual([])
     expect(rhizome.state.stakeQueue.entries).toEqual([])
     expect(rhizome.state.proposals[0].status).toBe('discarded')
     // Nothing left to discard asks the node for nothing.
     const clears = requestsTo('POST', '/api/chat/stakes')
-    expect(await chat.discardAll()).toBe(true)
+    chat.discardAll()
+    expect(await chat.settleDiscard()).toBe(true)
+    expect(clears).toEqual([])
+  })
+
+  it('brings them all back with undo', async () => {
+    queue([queued('a'), queued('b')])
+    const chat = await loaded()
+    const clears = requestsTo('POST', '/api/chat/stakes')
+    chat.discardAll()
+    chat.undoDiscard()
+    expect(ids(chat)).toEqual(['a', 'b'])
+    expect(await chat.settleDiscard()).toBe(true)
+    expect(clears).toEqual([])
+  })
+
+  it('discards none when the queue has taken another since, and shows them all', async () => {
+    queue([queued('a')])
+    const chat = await loaded()
+    chat.discardAll()
+    rhizome.state.stakeQueue.entries.push(queued('b'))
+    expect(await chat.settleDiscard()).toBe(false)
+    expect(ids(chat)).toEqual(['a', 'b'])
+    expect(rhizome.state.stakeQueue.entries).toHaveLength(2)
+  })
+
+  it('drops the queue read before a discard once the store is reset', async () => {
+    queue([queued('a')])
+    const chat = await loaded()
+    let answer
+    server.use(...rhizome({ 'GET /api/chat/stakes': () => new Promise((resolve) => { answer = () => resolve(HttpResponse.json({ review: true, entries: [] })) }) }))
+    const clears = requestsTo('POST', '/api/chat/stakes')
+    chat.discardAll()
+    const settled = chat.settleDiscard()
+    await vi.waitFor(() => expect(answer).toBeTypeOf('function'))
+    chat.reset()
+    answer()
+    expect(await settled).toBe(false)
     expect(clears).toEqual([])
   })
 
@@ -1509,7 +1676,8 @@ describe("the node's review queue", () => {
     queue([queued('a')])
     const chat = await loaded()
     server.use(...rhizome({ 'POST /api/chat/proposals/:id': () => HttpResponse.json({ error: 'busy' }, { status: 503 }) }))
-    expect(await chat.discardAll()).toBe(false)
+    chat.discardAll()
+    expect(await chat.settleDiscard()).toBe(false)
     expect(ids(chat)).toEqual(['mine'])
     expect(chat.proposalErrors.mine).toBe('busy')
   })
@@ -1518,7 +1686,8 @@ describe("the node's review queue", () => {
     queue([queued('a')])
     const chat = await loaded()
     server.use(...rhizome({ 'POST /api/chat/stakes/clear': () => HttpResponse.json({ error: 'Staking is not enabled for this account' }, { status: 403 }) }))
-    expect(await chat.discardAll()).toBe(false)
+    chat.discardAll()
+    expect(await chat.settleDiscard()).toBe(false)
     expect(ids(chat)).toEqual(['a'])
     expect(chat.error.message).toBe('Staking is not enabled for this account')
   })
@@ -1542,8 +1711,8 @@ describe("the node's review queue", () => {
   })
 
   it.each([
-    ['discarding', 'POST /api/chat/stakes/clear', (chat) => chat.discardAll(), 200],
-    ['a refused discard', 'POST /api/chat/stakes/clear', (chat) => chat.discardAll(), 403],
+    ['discarding', 'POST /api/chat/stakes/clear', discardEvery, 200],
+    ['a refused discard', 'POST /api/chat/stakes/clear', discardEvery, 403],
     ['asking first', 'PUT /api/chat/stakes/review', (chat) => chat.askFirst(), 200],
     ['a refused asking first', 'PUT /api/chat/stakes/review', (chat) => chat.askFirst(), 403],
     ['a refused stake', 'POST /api/chat/stakes/:id/approve', (chat) => chat.stakeProposal('a'), 400],
@@ -1551,9 +1720,12 @@ describe("the node's review queue", () => {
       rhizome.state.stakeQueue.entries[0].payload.thought = 'Changed elsewhere.'
       return chat.stakeProposal('a')
     }, 200],
-    ['discarding its own first', 'POST /api/chat/proposals/:id', (chat) => {
-      chat.proposals = [own('mine'), ...chat.proposals]
-      return chat.discardAll()
+    ['discarding its own first', 'POST /api/chat/proposals/:id', async (chat) => {
+      rhizome.state.features = ['stake_confirmation']
+      rhizome.state.proposals.push(own('mine'))
+      chat.reset()
+      await chat.loadProposals()
+      return discardEvery(chat)
     }, 200]
   ])('drops the outcome of %s once the store is reset', async (_what, route, act, status) => {
     queue([queued('a')], false)

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useSessionStore } from 'src/stores/session.js'
-import { keepEdits, keepOnly, keptEdits } from 'src/utils/proposal-edits.js'
+import { keepDiscards, keepEdits, keepOnly, keptDiscards, keptEdits } from 'src/utils/proposal-edits.js'
 
 const KEY = 'fourthought-proposal-edits:https://node.test\nspk-alice'
 
@@ -18,6 +18,31 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals()
   localStorage.clear()
+})
+
+describe('discards not yet told', () => {
+  it('are kept across a refresh for the speaker, and forgotten with none left', () => {
+    keepDiscards(['7'])
+    setActivePinia(createPinia())
+    as('spk-alice')
+    expect(keptDiscards()).toEqual(['7'])
+    as('spk-bob')
+    expect(keptDiscards()).toEqual([])
+    as('spk-alice')
+    keepDiscards([])
+    expect(Object.keys(localStorage).filter((k) => k.startsWith('fourthought-proposal-discards:'))).toEqual([])
+  })
+
+  it('are none while signed out, or where they cannot be read or kept', () => {
+    as(null)
+    keepDiscards(['7'])
+    expect(keptDiscards()).toEqual([])
+    as('spk-alice')
+    localStorage.setItem('fourthought-proposal-discards:https://node.test\nspk-alice', '{')
+    expect(keptDiscards()).toEqual([])
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem () { throw new Error('full') }, clear () {} })
+    expect(() => keepDiscards(['7'])).not.toThrow()
+  })
 })
 
 describe('proposal-edits', () => {

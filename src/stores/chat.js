@@ -58,6 +58,8 @@ const responseOf = (result) => (typeof result?.response === 'string' ? result.re
  * client, with the chat methods of `createClient` under the same names, and
  * `socketPath` is where its runs' websockets are, before the run's id.
  * Edits to its proposals are kept in this browser unless `keepsEdits` is false.
+ * A discarded proposal is hidden, and its server told only once the offer to
+ * undo ends (`settleDiscard`), unless `undoesDiscards` is false: then at once.
  *
  * `send(text)` saves the message, starts a run with the earlier messages as
  * history, follows it (the websocket where the page shares the node's origin,
@@ -72,10 +74,11 @@ const responseOf = (result) => (typeof result?.response === 'string' ? result.re
  *
  * `reset()` forgets everything and drops every answer still out.
  */
-export const createChatStore = (id, { api, socketPath, keepsEdits = true }) => defineStore(id, () => {
+export const createChatStore = (id, { api, socketPath, keepsEdits = true, undoesDiscards = true }) => defineStore(id, () => {
   const keepEdits = keepsEdits ? proposalEdits.keepEdits : () => {}
   const keepOnly = keepsEdits ? proposalEdits.keepOnly : () => {}
   const keptEdits = keepsEdits ? proposalEdits.keptEdits : () => null
+  const { keepDiscards, keptDiscards } = proposalEdits
   const messages = ref([])
   // The conversation before the last deletion, while it can be undone.
   const removed = ref(null)
@@ -97,7 +100,12 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true }) => d
   const error = ref(null)
   // Stakes Iris proposed, awaiting the speaker (oldest first), and whether
   // the node asks at all: null until known, false where it stakes at once.
-  const proposals = ref([])
+  const every = ref([])
+  // Those discarded here that the node still has: on offer to undo, or being told of now.
+  const hidden = ref([])
+  const proposals = computed(() => every.value.filter((p) => !hidden.value.includes(p.id)))
+  // The ids of the proposals just discarded, while that can be undone.
+  const discarded = ref(null)
   const confirmsStakes = ref(null)
   // Whether the node's review queue (0.1.8) holds what Iris stakes for the speaker; null on a node without one.
   const review = ref(null)
@@ -231,15 +239,16 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true }) => d
           own: known.has('proposal_reference_edits'),
           queued: queue === undefined ? referenceEdits.value.queued : Boolean(queue?.references)
         }
-        const queued = queue === undefined ? proposals.value.filter((p) => p.queued) : queue?.proposals ?? []
-        proposals.value = [...(Array.isArray(data?.proposals) ? data.proposals : []), ...queued]
+        const queued = queue === undefined ? every.value.filter((p) => p.queued) : queue?.proposals ?? []
+        every.value = [...(Array.isArray(data?.proposals) ? data.proposals : []), ...queued]
         if (queue !== undefined) {
           noQueue = !queue
           review.value = queue?.review ?? null
           confirmsStakes.value = confirms || Boolean(queue?.review)
         }
         // Edits kept for proposals no longer waiting (staked or discarded elsewhere) go.
-        keepOnly(proposals.value.map((p) => p.id))
+        keepOnly(every.value.map((p) => p.id))
+        finishDiscards()
       }
     } catch (err) {
       if (started === epoch && err?.kind === 'auth') useSessionStore().expire()
@@ -276,17 +285,17 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true }) => d
   })
 
   function propose (proposal) {
-    if (!proposal?.id || proposals.value.some((p) => p.id === proposal.id)) return
-    proposals.value = [...proposals.value, proposal]
+    if (!proposal?.id || every.value.some((p) => p.id === proposal.id)) return
+    every.value = [...every.value, proposal]
   }
 
   // Iris revised a proposal in place (same id), or withdrew it.
   function revised (proposal) {
     if (!proposal?.id) return
-    proposals.value = proposals.value.map((p) => (p.id === proposal.id ? proposal : p))
+    every.value = every.value.map((p) => (p.id === proposal.id ? proposal : p))
   }
   function withdrawn (id) {
-    proposals.value = proposals.value.filter((p) => p.id !== id)
+    every.value = every.value.filter((p) => p.id !== id)
   }
 
   async function decide (id, act) {
@@ -298,21 +307,21 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true }) => d
     try {
       const data = await act()
       if (started !== epoch) return null
-      proposals.value = proposals.value.filter((p) => p.id !== id)
+      every.value = every.value.filter((p) => p.id !== id)
       keepEdits(id, null, false)
       // Proposals linked to it were rewritten on the node (to the stake, or unlinked).
-      if (proposals.value.some((p) => linksTo(p, id))) loadProposals()
+      if (every.value.some((p) => linksTo(p, id))) loadProposals()
       return data
     } catch (err) {
       if (started !== epoch) return null
       if (err?.kind === 'auth') useSessionStore().expire()
       const still = err?.status === 409 && err?.data?.proposal?.status === 'pending' ? err.data.proposal : null
       // Already staked or discarded elsewhere: it no longer waits here.
-      if (!still && (err?.status === 404 || err?.status === 409)) proposals.value = proposals.value.filter((p) => p.id !== id)
+      if (!still && (err?.status === 404 || err?.status === 409)) every.value = every.value.filter((p) => p.id !== id)
       else {
         if (still) revised(still)
         // The queue refuses one changed or gone elsewhere: show it as it is now.
-        else if (err?.status === 400 && proposals.value.find((p) => p.id === id)?.queued) await loadProposals()
+        else if (err?.status === 400 && every.value.find((p) => p.id === id)?.queued) await loadProposals()
         if (started !== epoch) return null
         proposalErrors.value = { ...proposalErrors.value, [id]: err?.message || 'Could not save' }
       }
@@ -343,6 +352,7 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true }) => d
     const started = epoch
     const tried = new Set()
     try {
+      await settleDiscard()
       for (;;) {
         const waiting = new Set(proposals.value.map((p) => p.id))
         const next = proposalTree.value.map(({ proposal }) => proposal)
@@ -352,7 +362,7 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true }) => d
         const staker = stakers.get(next.id)
         const entry = staker ? await staker() : await stakeProposal(next.id)
         // Its replies now name the stake: read them as rewritten before staking them.
-        if (entry && proposals.value.some((p) => linksTo(p, next.id))) {
+        if (entry && every.value.some((p) => linksTo(p, next.id))) {
           await loadProposals()
           // And let their cards take the rewritten links up.
           await nextTick()
@@ -365,7 +375,7 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true }) => d
 
   /** Stakes proposal `id`, with `edits` to its fields. Resolves the saved entry, or null. */
   const stakeProposal = async (id, edits) => {
-    const proposal = proposals.value.find((p) => p.id === id)
+    const proposal = every.value.find((p) => p.id === id)
     const act = proposal?.queued ? () => stakeQueued(proposal, edits) : () => api().stakeProposal(id, edits)
     return (await decide(id, act))?.entry ?? null
   }
@@ -384,31 +394,109 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true }) => d
     return { entry: { id: result.record_ids[0] } }
   }
 
-  /** Discards proposal `id`. Resolves whether it was. */
-  const discardProposal = async (id) => Boolean(await decide(id, () => api().discardProposal(id)))
+  const hide = (ids) => {
+    hidden.value = ids
+    keepDiscards(ids)
+  }
+
+  // The discards the node is being told of, by proposal id, and the last of them.
+  const settling = new Set()
+  let settled = Promise.resolve(true)
+
+  /** Offers to undo the discard of proposals `ids`, hidden now; one offered before is final. */
+  function offerUndo (ids) {
+    settleDiscard()
+    removed.value = null
+    hide([...hidden.value, ...ids])
+    discarded.value = ids
+  }
+
+  /** Brings back the proposals just discarded. */
+  function undoDiscard () {
+    const back = discarded.value ?? []
+    discarded.value = null
+    hide(hidden.value.filter((id) => !back.includes(id)))
+  }
 
   /**
-   * Discards every waiting proposal. The review queue discards only all of
-   * its own at once. Resolves whether all went.
+   * Ends the offer to undo and tells the node of the discard, so what follows
+   * (a message, a stake) finds it done. Resolves whether the node discarded
+   * all; one it did not is shown again, with why.
    */
-  async function discardAll () {
+  function settleDiscard () {
+    const ids = discarded.value
+    if (ids) {
+      discarded.value = null
+      tellDiscards(ids)
+    }
+    return settled
+  }
+
+  function tellDiscards (ids) {
+    for (const id of ids) settling.add(id)
+    const before = settled
+    settled = discardOnNode(ids).then(async (gone) => (await before) && gone)
+    // Only what is still being told counts against the next.
+    const mine = settled
+    mine.then(() => { if (settled === mine) settled = Promise.resolve(true) })
+  }
+
+  async function discardOnNode (ids) {
     const started = epoch
-    const own = proposals.value.filter((p) => !p.queued)
-    const gone = await Promise.all(own.map((p) => discardProposal(p.id)))
+    const going = every.value.filter((p) => ids.includes(p.id))
+    const gone = await Promise.all(going.filter((p) => !p.queued).map((p) => decide(p.id, () => api().discardProposal(p.id))))
     if (started !== epoch) return false
-    if (proposals.value.some((p) => p.queued)) {
-      try {
-        await api().clearStakeQueue()
-      } catch (err) {
-        if (started === epoch) fail(err)
+    const cleared = !going.some((p) => p.queued) || await clearQueue(ids)
+    if (started !== epoch) return false
+    // Those that referred to one read as the node rewrote them.
+    if (proposals.value.some((p) => ids.some((id) => linksTo(p, id)))) await loadProposals()
+    if (started !== epoch) return false
+    for (const id of ids) settling.delete(id)
+    hide(hidden.value.filter((id) => !ids.includes(id)))
+    return cleared && gone.every(Boolean)
+  }
+
+  /** Empties the review queue, which discards only all it holds, unless it now holds more than `ids`. */
+  async function clearQueue (ids) {
+    const started = epoch
+    try {
+      const now = await readQueue()
+      if (started !== epoch) return false
+      if (now?.proposals.some((p) => !ids.includes(p.id))) {
+        every.value = [...every.value.filter((p) => !p.queued), ...now.proposals]
         return false
       }
-      if (started !== epoch) return false
-      proposals.value = proposals.value.filter((p) => !p.queued)
-      keepOnly(proposals.value.map((p) => p.id))
+      await api().clearStakeQueue()
+    } catch (err) {
+      if (started === epoch) fail(err)
+      return false
     }
-    return gone.every(Boolean)
+    if (started !== epoch) return false
+    every.value = every.value.filter((p) => !p.queued)
+    keepOnly(every.value.map((p) => p.id))
+    return true
   }
+
+  /** Tells the node of discards left from a visit that ended before it was told. */
+  function finishDiscards () {
+    if (!undoesDiscards) return
+    const open = (id) => settling.has(id) || Boolean(discarded.value?.includes(id))
+    const kept = [...new Set([...hidden.value, ...keptDiscards()])]
+      .filter((id) => open(id) || every.value.some((p) => p.id === id))
+    if (kept.length || hidden.value.length) hide(kept)
+    const left = kept.filter((id) => !open(id))
+    if (left.length) tellDiscards(left)
+  }
+
+  /** Discards proposal `id`, on offer to undo where the store does that. Resolves whether it was. */
+  async function discardProposal (id) {
+    if (!undoesDiscards) return Boolean(await decide(id, () => api().discardProposal(id)))
+    offerUndo([id])
+    return true
+  }
+
+  /** Discards every waiting proposal, on offer to undo. */
+  const discardAll = () => offerUndo(proposals.value.map((p) => p.id))
 
   /** Has the node ask before staking what Iris proposes, where it has a review queue. */
   async function askFirst () {
@@ -461,6 +549,9 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true }) => d
     try {
       // Asking a node that cannot think would be refused, or dropped.
       if (thinks.value === null) thinks.value = (await chatFeatures()).has('thinking')
+      if (!valid()) return
+      // The agent is to know what was discarded before it answers.
+      await settleDiscard()
       if (!valid()) return
       // A backend that must wait first asks `valid` before it starts anything.
       const { run_id: id } = await api().chatRun({
@@ -517,7 +608,7 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true }) => d
       if (JSON.stringify(edits) === JSON.stringify(known)) return
       try {
         const { proposal } = await api().noteProposalEdits(p.id, edits)
-        if (proposal?.id) proposals.value = proposals.value.map((q) => (q.id === p.id ? { ...q, speaker_edits: proposal.speaker_edits ?? {} } : q))
+        if (proposal?.id) every.value = every.value.map((q) => (q.id === p.id ? { ...q, speaker_edits: proposal.speaker_edits ?? {} } : q))
       } catch {}
     }))
   }
@@ -634,9 +725,11 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true }) => d
     const started = epoch
     try {
       if (!(await chatFeatures()).has('proposal_set_aside')) return false
+      await settleDiscard()
+      if (started !== epoch) return false
       const data = await api().showProposalRun(show, aside)
       if (started === epoch && Array.isArray(data?.proposals)) {
-        proposals.value = [...data.proposals, ...proposals.value.filter((p) => p.queued)]
+        every.value = [...data.proposals, ...every.value.filter((p) => p.queued)]
       }
       return true
     } catch (err) {
@@ -720,6 +813,7 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true }) => d
       const { thinking: _thinking, run_id: _run, ...rest } = message
       const shown = { ...rest, content: next.content, versions, ...(next.thinking ? { thinking: next.thinking } : {}), ...(next.run_id ? { run_id: next.run_id } : {}) }
       if (!(await save(before.map((m, i) => (i === index ? shown : m))))) return false
+      settleDiscard()
       removed.value = before
       removedProposals = { show: gone.run_id ?? null, aside: next.run_id ? [next.run_id] : [] }
       await showProposalsOf(next.run_id ?? null, gone.run_id ? [gone.run_id] : [])
@@ -728,6 +822,7 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true }) => d
     const count = message.role === 'user' && before[index + 1]?.role === 'assistant' ? 2 : 1
     const deleted = before.slice(index, index + count)
     if (!(await save([...before.slice(0, index), ...before.slice(index + count)]))) return false
+    settleDiscard()
     removed.value = before
     const answer = deleted.find((m) => m.role === 'assistant')
     removedProposals = { show: answer?.run_id ?? null, aside: [] }
@@ -793,7 +888,11 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true }) => d
     keepsChats.value = false
     streaming.value = ''
     thinking.value = ''
-    proposals.value = []
+    every.value = []
+    hidden.value = []
+    discarded.value = null
+    settling.clear()
+    settled = Promise.resolve(true)
     confirmsStakes.value = null
     review.value = null
     referenceEdits.value = { own: false, queued: false }
@@ -819,7 +918,7 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true }) => d
   return {
     messages, revision, loaded, loading, running, steps, streaming, thinking, thinks, keepsChats, error, attached, attach, detach,
     keepEdits, keptEdits, canEditReferences, proposals, proposalTree, confirmsStakes, registerStaker, stakeAll, stakingAll, deciding, proposalErrors,
-    load, send, reviewRecording, discuss, retry, stop, clear, reset, loadProposals, stakeProposal, discardProposal, discardAll, review, askFirst,
+    load, send, reviewRecording, discuss, retry, stop, clear, reset, loadProposals, stakeProposal, discardProposal, discardAll, discarded, undoDiscard, settleDiscard, review, askFirst,
     removed, regenerate, showVersion, edit, remove, undoRemove
   }
 })

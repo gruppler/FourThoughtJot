@@ -369,7 +369,8 @@ describe('StakeProposal', () => {
       expect(findAll(wrapper, 'proposal-reference')).toHaveLength(2)
       expect(find(wrapper, 'proposal-thought').text()).toBe('Edited.')
       wrapper.unmount()
-      chat.proposals = [{ ...chat.proposals[0], references: undefined }]
+      delete rhizome.state.proposals[0].references
+      await chat.loadProposals()
       chat.keepEdits('p1', { references: [1] }, false)
       expect(find(mountOne(chat, router), 'proposal-references').exists()).toBe(false)
     })
@@ -409,6 +410,7 @@ describe('StakeProposal', () => {
     const before = rhizome.state.entries.length
     await find(wrapper, 'proposal-discard').trigger('click')
     await vi.waitFor(() => expect(chat.proposals).toEqual([]))
+    expect(await chat.settleDiscard()).toBe(true)
     expect(rhizome.state.proposals[0].status).toBe('discarded')
     expect(rhizome.state.entries).toHaveLength(before)
   })

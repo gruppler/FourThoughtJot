@@ -47,17 +47,6 @@
       </q-card>
     </q-dialog>
 
-    <q-dialog :model-value="discarding" data-test="discard-all-dialog" @update:model-value="setDiscarding">
-      <q-card>
-        <q-card-section class="text-h6">{{ t("Discard all") }}</q-card-section>
-        <q-card-section class="q-pt-none">{{ t("discardAllConfirm", { name: irisName }) }}</q-card-section>
-        <q-card-actions align="right">
-          <q-btn v-close-popup flat :label="t('Cancel')" />
-          <q-btn v-close-popup data-test="discard-all-confirm" flat color="negative" :label="t('Discard')" @click="chat.discardAll()" />
-        </q-card-actions>
-      </q-card>
-    </q-dialog>
-
     <div v-if="!allowed" data-test="not-allowed" class="q-pa-md text-grey">
       <slot name="not-allowed">{{ t("irisNotEnabled", { name: irisName }) }}</slot>
     </div>
@@ -340,7 +329,7 @@
               no-caps
               :label="t('Discard all')"
               :disable="chat.running || chat.stakingAll"
-              @click="setDiscarding(true)"
+              @click="chat.discardAll()"
             />
             <q-btn
               v-if="chat.proposals.length > 1"
@@ -375,7 +364,7 @@
 
       <!-- Kept in view at the bottom while the page scrolls. -->
       <div class="chat-page__bottom">
-        <!-- A deletion can be undone for a while; the toast floats above the bar, over the chat. -->
+        <!-- A deletion, or a discarded proposal, can be undone for a while; the toast floats above the bar, over the chat. -->
         <div class="chat-page__toast">
           <undo-toast
             data-test="message-deleted"
@@ -385,6 +374,15 @@
             :duration="UNDO_MS"
             @undo="chat.undoRemove()"
             @update:model-value="(open) => { if (!open) chat.removed = null; }"
+          />
+          <undo-toast
+            data-test="proposal-discarded"
+            :model-value="Boolean(chat.discarded)"
+            :offer="chat.discarded"
+            :message="t('stakesDiscarded', chat.discarded?.length ?? 0)"
+            :duration="UNDO_MS"
+            @undo="chat.undoDiscard()"
+            @update:model-value="(open) => { if (!open) chat.settleDiscard(); }"
           />
         </div>
         <q-banner
@@ -891,6 +889,8 @@ export default defineComponent({
     const versionOf = (message) => Math.max(0, message.versions?.findIndex((v) => v.content === message.content) ?? 0);
     // A deletion can be undone for a while (`UndoToast`), then the offer goes.
     const UNDO_MS = 10000;
+    // Leaving takes the offer to undo a discard with it.
+    onBeforeUnmount(() => chat.settleDiscard());
 
     // The page scrolls, not the messages: its own scrollbar, at its edge.
     const headerEl = ref(null);
@@ -972,7 +972,6 @@ export default defineComponent({
     }
 
     const { open: confirming, setOpen: setConfirming } = useRouteDialog("clear-chat");
-    const { open: discarding, setOpen: setDiscarding } = useRouteDialog("discard-proposals");
     // The page is exactly the viewport's height, so only the messages scroll
     // and the composer stays at the bottom.
     // At least the window's height, so a short conversation keeps the composer at the bottom.
@@ -1083,8 +1082,6 @@ export default defineComponent({
       stop,
       confirming,
       setConfirming,
-      discarding,
-      setDiscarding,
       fill,
     };
   },

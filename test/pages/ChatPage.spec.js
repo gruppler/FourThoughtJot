@@ -762,6 +762,17 @@ describe('ChatPage stake proposals', () => {
     await find(wrapper, 'proposal-discard').trigger('click')
     await flushPromises()
     expect(find(wrapper, 'proposals').exists()).toBe(false)
+    // Undo brings it back; once the offer ends, the node is told.
+    const toast = () => wrapper.findAllComponents(UndoToast).find((c) => c.props('message') === 'Stake discarded')
+    expect(rhizome.state.proposals[1].status).toBe('pending')
+    toast().vm.$emit('undo')
+    await flushPromises()
+    expect(findAll(wrapper, 'proposal')).toHaveLength(1)
+    await find(wrapper, 'proposal-discard').trigger('click')
+    toast().vm.$emit('update:modelValue', true)
+    expect(useChatStore().discarded).toEqual(['p2'])
+    toast().vm.$emit('update:modelValue', false)
+    await flushPromises()
     expect(rhizome.state.proposals[1].status).toBe('discarded')
     expect(rhizome.state.entries).toHaveLength(before + 1)
   })
@@ -895,13 +906,14 @@ describe('ChatPage stake proposals', () => {
     await find(wrapper, 'proposal-input').setValue('The river may crest on Saturday.')
     await find(wrapper, 'proposal-domain-tier').find('[data-tier="private"]').trigger('click')
     // She changes the verity of the proposal as edited: the edited words stay, now hers too.
-    chat.proposals = [{ ...chat.proposals[0], thought: 'The river may crest on Saturday.', verity: 0.9, speaker_edits: { thought: 'The river may crest on Saturday.', tier: 'private' } }]
+    Object.assign(rhizome.state.proposals[0], { thought: 'The river may crest on Saturday.', verity: 0.9, speaker_edits: { thought: 'The river may crest on Saturday.', tier: 'private' } })
+    await chat.loadProposals()
     await flushPromises()
     expect(find(wrapper, 'proposal-input').element.value).toBe('The river may crest on Saturday.')
     // She rewords it: her words replace the edit; the Speaker's tier stays.
     const reworded = { thought: 'The river will crest this weekend.', verity: 0.9, speaker_edits: { tier: 'private' } }
     Object.assign(rhizome.state.proposals[0], reworded)
-    chat.proposals = [{ ...chat.proposals[0], ...reworded }]
+    await chat.loadProposals()
     await flushPromises()
     expect(find(wrapper, 'proposal-input').element.value).toBe('The river will crest this weekend.')
     expect(find(wrapper, 'proposal-heading').text()).toContain('Private')
@@ -1626,17 +1638,18 @@ describe('ChatPage details', () => {
 describe("ChatPage with the node's review queue", () => {
   const entry = (id) => ({ id, status: 'pending', payload: { thought: `Proposed ${id}.`, type: 'statement', domain: 'cognicism', tier: 'local', verity: 0.7, valence: 0.1, reply_to: null, references: [], author: 'agent' } })
 
-  it('discards all it holds once that is confirmed', async () => {
+  it('discards all it holds once the offer to undo is over', async () => {
     rhizome.state.stakeQueue = { conversation_id: 'c1', review: true, entries: [entry('a'), entry('b')] }
     const { wrapper } = await mountChat()
     await vi.waitFor(() => expect(findAll(wrapper, 'proposal')).toHaveLength(2))
     expect(find(wrapper, 'unconfirmed').exists()).toBe(false)
     await find(wrapper, 'proposals-discard-all').trigger('click')
-    await vi.waitFor(() => expect(document.querySelector('[data-test="discard-all-confirm"]')).not.toBeNull())
-    expect(rhizome.state.stakeQueue.entries).toHaveLength(2)
-    document.querySelector('[data-test="discard-all-confirm"]').click()
     await vi.waitFor(() => expect(find(wrapper, 'proposals').exists()).toBe(false))
-    expect(rhizome.state.stakeQueue.entries).toEqual([])
+    expect(find(wrapper, 'proposal-discarded').text()).toContain('2 stakes discarded')
+    expect(rhizome.state.stakeQueue.entries).toHaveLength(2)
+    // Leaving the page ends it.
+    wrapper.unmount()
+    await vi.waitFor(() => expect(rhizome.state.stakeQueue.entries).toEqual([]))
   })
 
   it('offers to be asked first where Iris stakes at once', async () => {

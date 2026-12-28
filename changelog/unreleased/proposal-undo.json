@@ -1,0 +1,9 @@
+{
+  "bump": "patch",
+  "changes": [
+    {
+      "type": "added",
+      "description": "Discarding a stake Iris proposes, or all of them, can be undone for a few seconds."
+    }
+  ]
+}

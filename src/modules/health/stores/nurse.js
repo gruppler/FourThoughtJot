@@ -59,9 +59,10 @@ const backend = () => {
 
 /**
  * The conversation with the Nurse. What it proposes is about the person's
- * health, so edits to it are not kept in the browser.
+ * health, so edits to it are not kept in the browser. "Not now" hides one here,
+ * with an undo of its own (`useSetAsideStore`).
  */
-export const useNurseStore = createChatStore('health-nurse', { api: backend, socketPath: NURSE_SOCKET, keepsEdits: false })
+export const useNurseStore = createChatStore('health-nurse', { api: backend, socketPath: NURSE_SOCKET, keepsEdits: false, undoesDiscards: false })
 
 export const useNurseDocumentsStore = createDocumentsStore('health-nurse-documents', { api: backend })
 
