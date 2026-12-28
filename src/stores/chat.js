@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { useRhizome } from 'src/services/rhizome/index.js'
 import { followRun, runSocketUrl } from 'src/services/runs.js'
 import { useSessionStore } from 'src/stores/session.js'
@@ -191,15 +191,20 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true }) => d
     } catch {}
   }
 
+  // Whether references can be taken from the node's own proposals, and from those of its review queue.
+  const referenceEdits = ref({ own: false, queued: false })
+  /** Whether the node lets the speaker take references from `proposal` before staking it. */
+  const canEditReferences = (proposal) => referenceEdits.value[proposal.queued ? 'queued' : 'own']
+
   // Whether the node has no review queue, so it is not asked for one again.
   let noQueue = false
   /** The review queue's setting and waiting proposals, null on a node without one, or undefined when it could not be read. */
   async function readQueue () {
     if (noQueue) return null
     try {
-      const { conversation_id, review: on, entries } = await api().stakeQueue()
+      const { conversation_id, review: on, reference_edits: references, entries } = await api().stakeQueue()
       const waiting = (Array.isArray(entries) ? entries : []).filter((e) => e.status !== 'staked')
-      return { review: Boolean(on), proposals: waiting.map((e) => fromQueue(e, conversation_id)) }
+      return { review: Boolean(on), references: Boolean(references), proposals: waiting.map((e) => fromQueue(e, conversation_id)) }
     } catch (err) {
       if (err?.kind === 'auth') throw err
       return err?.status === 404 ? null : undefined
@@ -222,6 +227,10 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true }) => d
     try {
       const [data, queue] = await Promise.all([confirms ? api().chatProposals() : null, readQueue()])
       if (started === epoch) {
+        referenceEdits.value = {
+          own: known.has('proposal_reference_edits'),
+          queued: queue === undefined ? referenceEdits.value.queued : Boolean(queue?.references)
+        }
         const queued = queue === undefined ? proposals.value.filter((p) => p.queued) : queue?.proposals ?? []
         proposals.value = [...(Array.isArray(data?.proposals) ? data.proposals : []), ...queued]
         if (queue !== undefined) {
@@ -343,7 +352,11 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true }) => d
         const staker = stakers.get(next.id)
         const entry = staker ? await staker() : await stakeProposal(next.id)
         // Its replies now name the stake: read them as rewritten before staking them.
-        if (entry && proposals.value.some((p) => linksTo(p, next.id))) await loadProposals()
+        if (entry && proposals.value.some((p) => linksTo(p, next.id))) {
+          await loadProposals()
+          // And let their cards take the rewritten links up.
+          await nextTick()
+        }
       }
     } finally {
       if (started === epoch) stakingAll.value = false
@@ -783,6 +796,7 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true }) => d
     proposals.value = []
     confirmsStakes.value = null
     review.value = null
+    referenceEdits.value = { own: false, queued: false }
     noQueue = false
     deciding.value = {}
     proposalErrors.value = {}
@@ -804,7 +818,7 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true }) => d
 
   return {
     messages, revision, loaded, loading, running, steps, streaming, thinking, thinks, keepsChats, error, attached, attach, detach,
-    keepEdits, keptEdits, proposals, proposalTree, confirmsStakes, registerStaker, stakeAll, stakingAll, deciding, proposalErrors,
+    keepEdits, keptEdits, canEditReferences, proposals, proposalTree, confirmsStakes, registerStaker, stakeAll, stakingAll, deciding, proposalErrors,
     load, send, reviewRecording, discuss, retry, stop, clear, reset, loadProposals, stakeProposal, discardProposal, discardAll, review, askFirst,
     removed, regenerate, showVersion, edit, remove, undoRemove
   }

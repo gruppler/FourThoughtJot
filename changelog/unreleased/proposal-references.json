@@ -1,0 +1,9 @@
+{
+  "bump": "minor",
+  "changes": [
+    {
+      "type": "added",
+      "description": "Press Edit on a stake Iris or the Nurse proposes to remove references from it before staking, where the node supports it."
+    }
+  ]
+}

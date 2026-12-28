@@ -98,6 +98,30 @@ describe('what waits', () => {
   })
 })
 
+describe('a thought the Nurse proposes', () => {
+  const payload = { thought: 'I sleep worse after coffee.', type: 'reflection', domain: 'health', tier: 'private', verity: 0.8, valence: -0.2, author: 'agent', reply_to: null, references: [1, 2] }
+  const edits = (calls) => calls.filter((c) => c.path.endsWith('/text')).map((c) => c.body)
+
+  it('loses the references removed from it before it is staked', async () => {
+    const { wrapper, find, calls } = await openHealth('/health', { proposals: [{ id: 'p-1', kind: 'thought', status: 'pending', created_at: stamp(0), payload }] })
+    await find('proposal-edit').trigger('click')
+    await wrapper.findAll('[data-test="proposal-reference-remove"]')[0].trigger('click')
+    await find('proposal-stake').trigger('click')
+    await until(() => !find('proposal').exists())
+    expect(edits(calls)).toMatchObject([{ thought: payload.thought, references: [2] }])
+  })
+
+  it('says nothing of its references when only its words change', async () => {
+    const { find, calls } = await openHealth('/health', { proposals: [{ id: 'p-1', kind: 'thought', status: 'pending', created_at: stamp(0), payload }] })
+    await find('proposal-edit').trigger('click')
+    await find('proposal-input').setValue('I sleep badly after coffee.')
+    await find('proposal-stake').trigger('click')
+    await until(() => !find('proposal').exists())
+    expect(edits(calls)).toMatchObject([{ thought: 'I sleep badly after coffee.' }])
+    expect(edits(calls)[0]).not.toHaveProperty('references')
+  })
+})
+
 describe('telling the Nurse', () => {
   it('sends the message, and opens the conversation', async () => {
     const { find, wrapper, router, runsOf } = await openHealth()

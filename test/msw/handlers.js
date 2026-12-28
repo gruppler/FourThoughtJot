@@ -394,8 +394,8 @@ const voteRows = (parent) => rhizome.state.votes
 const has = (feature) => Boolean(rhizome.state.features?.includes(feature))
 
 const queueState = () => {
-  const { conversation_id, review, entries } = rhizome.state.stakeQueue
-  return { owner: currentAccount().speaker.speaker_id, conversation_id, review, entries: entries.map((e) => ({ kind: 'thought', record_id: null, created_at: '2026-12-22T11:00:00', ...e })) }
+  const { conversation_id, review, reference_edits, entries } = rhizome.state.stakeQueue
+  return { owner: currentAccount().speaker.speaker_id, conversation_id, review, reference_edits, entries: entries.map((e) => ({ kind: 'thought', record_id: null, created_at: '2026-12-22T11:00:00', ...e })) }
 }
 /** A write to the review queue: `act(data, account)` answers the body, or the words of a 400. */
 async function queueWrite (request, act) {
@@ -905,7 +905,7 @@ const defaults = {
     const runs = Object.entries(rhizome.state.chatRuns)
       .filter(([, run]) => run.speaker_id === acct.speaker.speaker_id)
       .map(([run_id, run]) => ({ run_id, status: run.status }))
-    const features = ['run_cancel', 'stake_confirmation', 'response_stream', 'thinking', 'conversations', 'answer_versions', 'proposal_links', 'proposal_set_aside'].filter(has)
+    const features = ['run_cancel', 'stake_confirmation', 'response_stream', 'thinking', 'conversations', 'answer_versions', 'proposal_links', 'proposal_set_aside', 'proposal_reference_edits'].filter(has)
     return HttpResponse.json({ runs, ...(features.length ? { features } : {}) })
   },
 
@@ -980,7 +980,10 @@ const defaults = {
       return 'Scores changed elsewhere. Refresh before editing again.'
     }
     const { thought, verity = payload.verity, valence = payload.valence } = data
-    return Object.assign(payload, { thought: thought.trim(), verity, valence })
+    // An older queue takes no notice of `references`.
+    const references = (rhizome.state.stakeQueue.reference_edits && data.references) || payload.references
+    if (references?.some((ref) => !payload.references.includes(ref))) return 'References may only be removed from a proposal, not added.'
+    return Object.assign(payload, { thought: thought.trim(), verity, valence, references })
   }),
 
   'POST /api/chat/stakes/:id/approve': ({ request, params }) => queueWrite(request, (data, acct) => {
@@ -1040,6 +1043,9 @@ const defaults = {
     if (!proposal) return error(404, 'proposal not found')
     if (proposal.status !== 'pending') return error(409, `proposal already ${proposal.status}`)
     const { action, edits: sent = {} } = await body(request)
+    // Like Rhizome (`proposal_reference_edits`): references may only be taken away.
+    if (sent.references && !has('proposal_reference_edits')) return error(400, 'edits may only change its fields')
+    if (sent.references?.some((ref) => !proposal.references.includes(ref))) return error(400, 'references may only be removed from a proposal, not added')
     if (action === 'edit') {
       if (rhizome.state.proposalEditsUnsupported) return error(400, 'action must be stake or discard')
       proposal.speaker_edits = { ...sent }
@@ -1073,7 +1079,7 @@ const defaults = {
       id: rhizome.state.nextId++,
       timestamp: new Date().toISOString(),
       reply_to: proposal.reply_to ?? null,
-      references: (proposal.references ?? []).filter((r) => !String(r).startsWith('proposal:')),
+      references: (fields.references ?? []).filter((r) => !String(r).startsWith('proposal:')),
       thought: fields.thought,
       type: fields.type,
       domain: fields.domain,

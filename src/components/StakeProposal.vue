@@ -26,7 +26,7 @@
 
     <div v-if="!editing" class="stake-proposal__text jot-selectable" data-test="proposal-thought">{{ current.thought }}</div>
 
-    <div v-if="referenceIds.length || referencedProposals.length" data-test="proposal-references" class="stake-proposal__links column no-wrap">
+    <div v-if="referenceIds.length || referencedProposals.length || (editing && removed)" data-test="proposal-references" class="stake-proposal__links column no-wrap">
       <div class="text-caption text-grey-7">{{ t("Refers to") }}</div>
       <thought-reference
         v-for="id in referenceIds"
@@ -36,10 +36,50 @@
         :loading="entryOf(id) === undefined"
         data-test="proposal-reference"
         @open="open(id)"
-      />
-      <div v-for="other in referencedProposals" :key="other.id" data-test="proposal-reference-proposal" class="stake-proposal__link text-caption">
-        {{ t("Your proposal") }}: “{{ other.thought }}”
+      >
+        <template v-if="removable" #actions>
+          <q-btn
+            data-test="proposal-reference-remove"
+            class="thought-strip__action"
+            flat
+            size="sm"
+            :icon="icons.close"
+            :aria-label="t('Remove reference')"
+            :disable="busy"
+            @click.stop="removeReference(id)"
+            @keydown.enter.stop
+            @keydown.space.stop
+          >
+            <q-tooltip>{{ t("Remove reference") }}</q-tooltip>
+          </q-btn>
+        </template>
+      </thought-reference>
+      <div v-for="other in referencedProposals" :key="other.id" data-test="proposal-reference-proposal" class="stake-proposal__link text-caption row items-center no-wrap">
+        <div class="col">{{ t("Your proposal") }}: “{{ other.thought }}”</div>
+        <q-btn
+          v-if="removable"
+          data-test="proposal-reference-remove"
+          class="stake-proposal__remove"
+          flat
+          size="sm"
+          :icon="icons.close"
+          :aria-label="t('Remove reference')"
+          :disable="busy"
+          @click="removeReference(`proposal:${other.id}`)"
+        >
+          <q-tooltip>{{ t("Remove reference") }}</q-tooltip>
+        </q-btn>
       </div>
+      <q-btn
+        v-if="removable && removed"
+        data-test="proposal-references-restore"
+        class="self-start"
+        flat
+        no-caps
+        :label="t('restoreReferences', { count: removed }, removed)"
+        :disable="busy"
+        @click="set({ references: proposal.references })"
+      />
     </div>
 
     <template v-if="!editing">
@@ -143,6 +183,7 @@ import { useI18n } from "vue-i18n";
 import { useConversation } from "src/composables/conversation.js";
 import { linkedProposal, QUEUE_EDITABLE } from "stores/chat";
 import { useRhizome } from "src/services/rhizome/index.js";
+import { carryReferences, sameValue } from "src/utils/proposal-references.js";
 import { ALLOWED_TYPES } from "src/constants/fourthought.js";
 import { TYPE_HEX, typeColor } from "src/utils/type-color.js";
 import ICONS from "src/icons.js";
@@ -154,7 +195,7 @@ import TypePicker from "components/TypePicker.vue";
 import DomainTierPicker, { tierAllowed } from "components/DomainTierPicker.vue";
 
 const capitalize = (word) => word[0].toUpperCase() + word.slice(1);
-const EDITABLE = ["thought", "type", "domain", "tier", "verity", "valence"];
+const EDITABLE = ["thought", "type", "domain", "tier", "verity", "valence", "references"];
 const percent = (fraction) => `${Math.round(fraction * 1000) / 10}%`;
 const number = (value, fallback) => (typeof value === "number" && Number.isFinite(value) ? value : fallback);
 
@@ -163,7 +204,7 @@ const number = (value, fallback) => (typeof value === "number" && Number.isFinit
  * staked as, its type, text and scores, and the thoughts it replies to and
  * refers to (as reference strips, or the proposal it names). Edit changes the
  * type, domain, tier, text and scores before staking, a reply's tier held to
- * its parent's; Stake saves it through the node, Discard drops it. A reply
+ * its parent's, and takes away references where the node allows it; Stake saves it through the node, Discard drops it. A reply
  * to another proposal waits until that one is staked. Nothing is saved until
  * Stake. One from the node's review queue (`queued`) changes only in its text
  * and scores, and is discarded only with the rest of the queue.
@@ -190,15 +231,26 @@ export default defineComponent({
     }, { flush: "pre" });
     // Those the node keeps (made in another browser) when this one kept none.
     const edits = ref(kept?.edits ?? { ...(props.proposal.speaker_edits ?? {}) });
+    // Kept from before its references changed, a choice among them no longer fits.
+    if (edits.value.references?.some((ref) => !(props.proposal.references ?? []).includes(ref))) {
+      const { references: _stale, ...others } = edits.value;
+      edits.value = others;
+    }
     watch([edits, editing], ([now, open]) => chat.keepEdits(props.proposal.id, now, open));
     // Iris revised it: an edit to a field she changed to something else gives way to hers.
     watch(() => props.proposal, (now, was) => {
       const left = Object.fromEntries(Object.entries(edits.value).filter(([field, value]) =>
-        now[field] === was[field] || now[field] === value || (now.speaker_edits ?? {})[field] === value));
-      if (Object.keys(left).length !== Object.keys(edits.value).length) edits.value = left;
+        [was[field], value].some((known) => sameValue(now[field], known)) || sameValue((now.speaker_edits ?? {})[field], value)));
+      // Another proposal it refers to was staked or went: the references kept follow.
+      if (edits.value.references && !left.references) {
+        const references = carryReferences(was.references, now.references ?? [], edits.value.references);
+        if (references) left.references = references;
+      }
+      if (!sameValue(Object.entries(left), Object.entries(edits.value))) edits.value = left;
     });
 
-    const editable = props.proposal.queued ? QUEUE_EDITABLE : EDITABLE;
+    const editable = props.proposal.queued ? [...QUEUE_EDITABLE, "references"] : EDITABLE;
+    const editsReferences = computed(() => chat.canEditReferences(props.proposal));
     const current = computed(() => ({
       thought: props.proposal.thought ?? "",
       type: props.proposal.type,
@@ -210,6 +262,7 @@ export default defineComponent({
       valence: number(props.proposal.valence, 0),
       ...edits.value,
     }));
+    const references = computed(() => (editsReferences.value && edits.value.references) || (props.proposal.references ?? []));
     const set = (patch) => {
       edits.value = { ...edits.value, ...patch };
     };
@@ -241,11 +294,15 @@ export default defineComponent({
     });
     // A reference to the thought it replies to shows once, as its parent.
     const referenceIds = computed(() =>
-      [...new Set((props.proposal.references ?? []).filter((ref) => !linkedProposal(ref)).map(String))].filter((id) => id !== parentId.value)
+      [...new Set(references.value.filter((ref) => !linkedProposal(ref)).map(String))].filter((id) => id !== parentId.value)
     );
     const referencedProposals = computed(() =>
-      (props.proposal.references ?? []).map((ref) => waitingProposal(linkedProposal(ref))).filter(Boolean)
+      references.value.map((ref) => waitingProposal(linkedProposal(ref))).filter(Boolean)
     );
+    // While it is edited, references can be taken away, and those taken put back.
+    const removable = computed(() => editing.value && editsReferences.value);
+    const removed = computed(() => (props.proposal.references ?? []).length - references.value.length);
+    const removeReference = (id) => set({ references: references.value.filter((ref) => String(ref) !== String(id)) });
     const waitsFor = computed(() => parentProposal.value);
 
     // The thoughts it links to, read once each so their words show (`null`: unavailable).
@@ -298,12 +355,17 @@ export default defineComponent({
 
     const stakeable = computed(() => Boolean(current.value.thought.trim()) && !waitsFor.value && !props.proposal.unverified);
 
-    // Only the fields that differ from the proposal go to the node (a reply's tier taken from its parent too).
+    // Only the fields that differ from the proposal go to the node (a reply's tier taken from its parent too),
+    // or from an edit the node keeps to it, which would otherwise stand.
     async function stake() {
-      const shown = current.value;
+      const shown = { ...current.value, references: references.value };
+      const noted = props.proposal.speaker_edits ?? {};
+      const differs = (field) => !sameValue(shown[field], props.proposal[field]) || (field in noted && !sameValue(shown[field], noted[field]));
       const changed = Object.fromEntries(
-        editable.filter(
-          (field) => (field in edits.value || field === "tier") && (shown[field] !== props.proposal[field] || (field === "tier" && privateOnly.value))
+        editable.filter((field) =>
+          field === "references"
+            ? editsReferences.value && field in edits.value && differs(field)
+            : (field in edits.value || field === "tier") && (differs(field) || (field === "tier" && privateOnly.value))
         ).map((field) => [
           field,
           field === "thought" ? shown.thought.trim() : shown[field],
@@ -337,6 +399,9 @@ export default defineComponent({
       parentId,
       referenceIds,
       referencedProposals,
+      removable,
+      removed,
+      removeReference,
       waitsFor,
       stakeable,
       tierLimit,
@@ -368,6 +433,9 @@ export default defineComponent({
   margin-top: 4px;
   color: var(--card-ink, inherit);
   overflow-wrap: anywhere;
+}
+.stake-proposal__remove {
+  min-width: 40px;
 }
 .stake-proposal__editor {
   gap: 10px;

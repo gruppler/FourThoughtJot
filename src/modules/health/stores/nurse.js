@@ -37,10 +37,11 @@ const backend = () => {
     removeChatDocument: api.removeDocument,
     clearChatDocuments: api.clearDocuments,
     async stakeQueue () {
-      const { review, entries } = await api.proposals()
+      const { review, reference_edits, entries } = await api.proposals()
       return {
         conversation_id: CONVERSATION,
         review,
+        reference_edits,
         entries: useSetAsideStore().shown(entries)
           .filter((e) => e.kind !== 'definition')
           // A reading is drawn by its `kind`, with what it measures.

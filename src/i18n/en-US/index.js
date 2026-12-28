@@ -430,6 +430,8 @@ export default {
   "Couldn't load speakers": "Couldn't load speakers",
   mentionChannel: "Discord channel {id}",
   Remove: "Remove",
+  "Remove reference": "Remove reference",
+  restoreReferences: "Put back {count} reference | Put back {count} references",
   "Change password": "Change password",
   Timeline: "Timeline",
   Stop: "Stop",

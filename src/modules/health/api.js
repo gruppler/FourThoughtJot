@@ -1,5 +1,6 @@
 import { useRequester } from 'src/services/rhizome/index.js'
 import { inferenceCalls } from 'src/services/rhizome/inference.js'
+import { sameValue } from 'src/utils/proposal-references.js'
 import { PREFIX } from './prefix.js'
 
 /**
@@ -64,13 +65,15 @@ export function useHealthApi () {
       })
       return { result: { ...result, record_ids: result.record_ids ?? (result.entries ?? []).map((e) => e.id) } }
     },
-    editProposal: (id, { thought, verity, valence, original }) => put(`/api/nurse/stakes/${at(id)}/text`, {
+    // `references` goes only when changed: the ones to keep, where Self-Health takes that (`reference_edits`).
+    editProposal: (id, { thought, verity, valence, references, original }) => put(`/api/nurse/stakes/${at(id)}/text`, {
       conversation_id: CONVERSATION,
       thought,
       verity,
       valence,
       original: original.thought,
-      original_scores: [original.verity, original.valence]
+      original_scores: [original.verity, original.valence],
+      ...(sameValue(references, original.references) ? {} : { references })
     }),
     nurseHistory: () => get('/api/nurse/history'),
     saveNurseHistory: ({ speaker_id, revision, messages, completed_run_id }) =>

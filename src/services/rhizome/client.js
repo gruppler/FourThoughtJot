@@ -1,5 +1,6 @@
 import { inferenceCalls } from './inference.js'
 import { RhizomeError, classify } from './errors.js'
+import { sameValue } from 'src/utils/proposal-references.js'
 
 const MAX_DISTILL = 50000
 
@@ -217,13 +218,15 @@ export function createClient (options) {
     stakeQueue: () => get('/api/chat/stakes'),
     clearStakeQueue: () => post('/api/chat/stakes/clear', {}),
     setStakeReview: (review) => put('/api/chat/stakes/review', { review }),
-    editQueuedStake: (id, { conversation_id, thought, verity, valence, original }) => put(`/api/chat/stakes/${encodeURIComponent(id)}/text`, {
+    // `references` goes only when changed: the ones to keep, where the queue takes that (`reference_edits`).
+    editQueuedStake: (id, { conversation_id, thought, verity, valence, references, original }) => put(`/api/chat/stakes/${encodeURIComponent(id)}/text`, {
       conversation_id,
       thought,
       verity,
       valence,
       original: original.thought,
-      original_scores: [original.verity, original.valence]
+      original_scores: [original.verity, original.valence],
+      ...(sameValue(references, original.references) ? {} : { references })
     }),
     approveQueuedStake: (id, { conversation_id, thought, verity, valence }) => post(`/api/chat/stakes/${encodeURIComponent(id)}/approve`, {
       conversation_id,

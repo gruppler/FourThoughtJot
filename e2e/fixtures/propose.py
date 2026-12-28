@@ -1,8 +1,12 @@
 """Puts thoughts in a speaker's review queue, as Iris does in chat, in the datastore under the current HOME.
 
 Usage: propose.py <login> <thought>...
+
+REFERENCES in the environment lists, as JSON, the ids each thought refers to.
 """
 import asyncio
+import json
+import os
 from pathlib import Path
 import sys
 
@@ -25,7 +29,8 @@ def main(login, *thoughts):
         "author_display_name": "Iris",
         "chat_stakes_conversation": store.session(speaker["speaker_id"])["conversation_id"],
     }
-    entry = {"type": "statement", "domain": "cognicism", "verity": 0.7, "valence": 0.1, "author": "speaker", "tier": "local"}
+    entry = {"type": "statement", "domain": "cognicism", "verity": 0.7, "valence": 0.1, "author": "speaker", "tier": "local",
+             "references": json.loads(os.environ.get("REFERENCES", "[]"))}
     result = asyncio.run(store.write({"thoughts": [{**entry, "thought": t} for t in thoughts]}, context))
     if result["queued"] != len(thoughts):
         raise SystemExit(f"not queued: {result}")

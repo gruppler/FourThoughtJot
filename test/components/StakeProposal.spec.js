@@ -309,6 +309,101 @@ describe('StakeProposal', () => {
     expect(Object.keys(localStorage).filter((k) => k.startsWith('fourthought-proposal-edits:'))).toEqual([])
   })
 
+  describe('its references', () => {
+    beforeEach(() => { rhizome.state.features = ['stake_confirmation', 'proposal_reference_edits'] })
+    const open = (wrapper) => find(wrapper, 'proposal-edit').trigger('click')
+    const staked = () => rhizome.state.entries.at(-1)
+
+    it('can be removed while it is edited, and put back', async () => {
+      const { wrapper } = await mountProposal({ references: [1, 2] })
+      expect(find(wrapper, 'proposal-reference-remove').exists()).toBe(false)
+      await open(wrapper)
+      expect(find(wrapper, 'proposal-references-restore').exists()).toBe(false)
+      await findAll(wrapper, 'proposal-reference-remove')[0].trigger('click')
+      expect(findAll(wrapper, 'proposal-reference')).toHaveLength(1)
+      await find(wrapper, 'proposal-reference-remove').trigger('click')
+      expect(findAll(wrapper, 'proposal-reference')).toHaveLength(0)
+      expect(find(wrapper, 'proposal-references-restore').text()).toBe('Put back 2 references')
+      await find(wrapper, 'proposal-references-restore').trigger('click')
+      expect(findAll(wrapper, 'proposal-reference')).toHaveLength(2)
+      await findAll(wrapper, 'proposal-reference-remove')[0].trigger('click')
+      const seen = decisions()
+      await find(wrapper, 'proposal-stake').trigger('click')
+      await vi.waitFor(() => expect(staked()).toMatchObject({ thought: 'The river will crest on Friday.', references: [2] }))
+      expect(seen).toEqual([{ action: 'stake', edits: { references: [2] } }])
+    })
+
+    it('are not listed at all once every one is gone and the editor is closed', async () => {
+      const { wrapper } = await mountProposal({ references: [1] })
+      await open(wrapper)
+      await find(wrapper, 'proposal-reference-remove').trigger('click')
+      expect(find(wrapper, 'proposal-references').exists()).toBe(true)
+      await open(wrapper)
+      expect(find(wrapper, 'proposal-references').exists()).toBe(false)
+    })
+
+    it('stay as proposed on a node that cannot change them, whatever was kept', async () => {
+      rhizome.state.features = ['stake_confirmation']
+      const { chat, router } = await signedIn(proposal({ references: [1, 2] }))
+      chat.keepEdits('p1', { references: [2] }, true)
+      const wrapper = mountOne(chat, router)
+      expect(find(wrapper, 'proposal-reference-remove').exists()).toBe(false)
+      expect(findAll(wrapper, 'proposal-reference')).toHaveLength(2)
+      await find(wrapper, 'proposal-stake').trigger('click')
+      await vi.waitFor(() => expect(staked()).toMatchObject({ thought: 'The river will crest on Friday.', references: [1, 2] }))
+    })
+
+    it('put back here are staked, though the node noted them removed', async () => {
+      const { wrapper } = await mountProposal({ references: [1, 2], speaker_edits: { references: [2] } })
+      expect(findAll(wrapper, 'proposal-reference')).toHaveLength(1)
+      await open(wrapper)
+      await find(wrapper, 'proposal-references-restore').trigger('click')
+      await find(wrapper, 'proposal-stake').trigger('click')
+      await vi.waitFor(() => expect(staked()).toMatchObject({ thought: 'The river will crest on Friday.', references: [1, 2] }))
+    })
+
+    it('are all shown again when those kept no longer fit the proposal', async () => {
+      const { chat, router } = await signedIn(proposal({ references: [1, 2] }))
+      chat.keepEdits('p1', { thought: 'Edited.', references: ['proposal:gone'] }, false)
+      const wrapper = mountOne(chat, router)
+      expect(findAll(wrapper, 'proposal-reference')).toHaveLength(2)
+      expect(find(wrapper, 'proposal-thought').text()).toBe('Edited.')
+      wrapper.unmount()
+      chat.proposals = [{ ...chat.proposals[0], references: undefined }]
+      chat.keepEdits('p1', { references: [1] }, false)
+      expect(find(mountOne(chat, router), 'proposal-references').exists()).toBe(false)
+    })
+
+    it('that name another proposal can be removed, and the rest follow one that is staked', async () => {
+      const { wrapper, chat } = await mountProposal(
+        { references: [1, 'proposal:p2', 'proposal:p3'] },
+        proposal({ id: 'p2', thought: 'The dam is full.' }), proposal({ id: 'p3', thought: 'Rain is due.' }))
+      await open(wrapper)
+      await findAll(wrapper, 'proposal-reference-remove')[2].trigger('click')
+      expect(findAll(wrapper, 'proposal-reference-proposal').map((el) => el.text())).toEqual([expect.stringContaining('The dam is full.')])
+      const dam = await chat.stakeProposal('p2')
+      await vi.waitFor(() => expect(chat.proposals.find((p) => p.id === 'p1').references).toEqual([1, dam.id, 'proposal:p3']))
+      await wrapper.setProps({ proposal: chat.proposals.find((p) => p.id === 'p1') })
+      expect(findAll(wrapper, 'proposal-reference')).toHaveLength(2)
+      await find(wrapper, 'proposal-stake').trigger('click')
+      await vi.waitFor(() => expect(staked()).toMatchObject({ thought: 'The river will crest on Friday.', references: [1, dam.id] }))
+    })
+
+    it('give way to those Iris chose since', async () => {
+      const { wrapper, chat } = await mountProposal({ references: [1, 2] })
+      await open(wrapper)
+      await findAll(wrapper, 'proposal-reference-remove')[0].trigger('click')
+      await wrapper.setProps({ proposal: { ...chat.proposals[0], references: [3] } })
+      expect(findAll(wrapper, 'proposal-reference')).toHaveLength(1)
+      expect(find(wrapper, 'proposal-references-restore').exists()).toBe(false)
+      await findAll(wrapper, 'proposal-reference-remove')[0].trigger('click')
+      await wrapper.setProps({ proposal: { ...chat.proposals[0], references: undefined } })
+      expect(find(wrapper, 'proposal-references').exists()).toBe(false)
+      await wrapper.setProps({ proposal: { ...chat.proposals[0], references: [1] } })
+      expect(findAll(wrapper, 'proposal-reference')).toHaveLength(1)
+    })
+  })
+
   it('discards it on the node', async () => {
     const { wrapper, chat } = await mountProposal()
     const before = rhizome.state.entries.length
@@ -399,6 +494,17 @@ describe("a proposal from the node's review queue", () => {
     await find(wrapper, 'proposal-input').setValue('  The river crests Friday.  ')
     await find(wrapper, 'proposal-stake').trigger('click')
     await vi.waitFor(() => expect(rhizome.state.entries.at(-1)).toMatchObject({ thought: 'The river crests Friday.', type: 'prediction', tier: 'local' }))
+  })
+
+  it('loses references only where the queue can take them away', async () => {
+    const { wrapper } = await mountQueued({ references: [1, 2] })
+    await find(wrapper, 'proposal-edit').trigger('click')
+    expect(find(wrapper, 'proposal-reference-remove').exists()).toBe(false)
+    rhizome.state.stakeQueue.reference_edits = true
+    await useChatStore().loadProposals()
+    await findAll(wrapper, 'proposal-reference-remove')[0].trigger('click')
+    await find(wrapper, 'proposal-stake').trigger('click')
+    await vi.waitFor(() => expect(rhizome.state.entries.at(-1)).toMatchObject({ thought: 'The river will crest on Friday.', references: [2] }))
   })
 
   it('keeps its own tier under a narrower thought', async () => {

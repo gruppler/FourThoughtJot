@@ -1,14 +1,15 @@
 import { execFileSync } from 'node:child_process'
 import { join, resolve } from 'node:path'
 import { expect, test } from '@playwright/test'
-import { byTest, listOnNode, login, node, unique } from '../helpers.js'
+import { byTest, listOnNode, login, node, stakeViaApi, unique } from '../helpers.js'
 import { cleanEnv } from '../fixtures/process-utils.js'
 
 /** Has Iris propose `thoughts` to `who`, as her chat does on a node with a review queue. */
-function propose (who, ...thoughts) {
+const propose = (who, ...thoughts) => proposeWith([], who, ...thoughts)
+function proposeWith (references, who, ...thoughts) {
   const dir = resolve(process.env.RHIZOME_DIR || '../rhizome')
   execFileSync(join(dir, '.venv', 'bin', 'python'), [join(__dirname, '../fixtures/propose.py'), who, ...thoughts], {
-    cwd: dir, env: cleanEnv(process.env, node().home), stdio: 'pipe'
+    cwd: dir, env: { ...cleanEnv(process.env, node().home), REFERENCES: JSON.stringify(references) }, stdio: 'pipe'
   })
 }
 
@@ -42,4 +43,30 @@ test('what Iris proposes to the review queue is edited, staked, and discarded in
   await expect(byTest(page, 'composer')).toBeVisible()
   await expect(byTest(page, 'proposal')).toHaveCount(0)
   expect(await listOnNode(page, dropped)).toHaveLength(0)
+})
+
+test('references are removed from a proposal before it is staked', async ({ page }) => {
+  const account = await login(page)
+  const queue = await page.request.get(`${node().appUrl}/api/chat/stakes`)
+  test.skip(!queue.ok() || !(await queue.json()).reference_edits, 'needs a Rhizome that takes references from a proposal')
+  const [kept, dropped, text] = ['kept', 'dropped', 'citing'].map((name) => `The ${unique(name)} source agrees.`)
+  const ids = []
+  for (const thought of [kept, dropped]) {
+    await stakeViaApi(page, { thought })
+    ids.push((await listOnNode(page, thought))[0].id)
+  }
+  proposeWith(ids, account.login, text)
+  await page.goto(`${node().appUrl}/chat`)
+  const proposal = byTest(page, 'proposal')
+  await expect(byTest(proposal, 'proposal-reference')).toHaveCount(2)
+  await expect(byTest(proposal, 'proposal-reference-remove')).toHaveCount(0)
+  await byTest(proposal, 'proposal-edit').click()
+  const row = byTest(proposal, 'proposal-reference').filter({ hasText: dropped })
+  await byTest(row, 'proposal-reference-remove').click()
+  await expect(byTest(proposal, 'proposal-reference')).toHaveCount(1)
+  await expect(byTest(proposal, 'proposal-references-restore')).toHaveText('Put back 1 reference')
+  if (process.env.JOT_E2E_SHOTS) await page.screenshot({ path: `${process.env.JOT_E2E_SHOTS}/proposal-references.png` })
+  await byTest(proposal, 'proposal-stake').click()
+  await expect(proposal).toHaveCount(0)
+  expect((await listOnNode(page, text))[0].references.map(String)).toEqual([String(ids[0])])
 })

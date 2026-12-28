@@ -102,7 +102,7 @@ export function selfHealth (changes = {}) {
       const version = url.searchParams.get('version') ?? state.story.active_version
       return { bundle: [...state.story.versions, state.story.draft].find((v) => v?.version === version), active_version: state.story.active_version }
     },
-    'GET /api/nurse/stakes': () => ({ review: state.review, entries: state.proposals }),
+    'GET /api/nurse/stakes': () => ({ review: state.review, reference_edits: true, entries: state.proposals }),
     'GET /api/nurse/history': () => ({ speaker_id: 'spk-alice', revision: state.revision, messages: state.messages }),
     'PUT /api/nurse/history': async ({ request }) => {
       const { messages } = await wrote(request)
@@ -156,6 +156,11 @@ export function selfHealth (changes = {}) {
     handlers[`POST /api/${agent}/cancel/:id`] = async ({ request }) => { await wrote(request); return { status: 'cancelled' } }
   }
   server.use(
+    http.put(`${BASE}/api/nurse/stakes/:id/text`, async ({ request, params }) => {
+      const { thought, verity, valence, references } = await wrote(request)
+      const { payload } = state.proposals.find((p) => p.id === params.id)
+      return HttpResponse.json(Object.assign(payload, { thought, verity, valence }, references && { references }))
+    }),
     http.post(`${BASE}/api/nurse/stakes/:id/approve`, async ({ request, params }) => {
       await wrote(request)
       const found = state.proposals.find((p) => p.id === params.id)
