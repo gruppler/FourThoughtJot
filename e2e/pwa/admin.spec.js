@@ -21,6 +21,20 @@ test('an administrator reaches Node from the nav, and Network from the side list
   await expect(byTest(page, 'admin-error')).toHaveCount(0)
 })
 
+test('the side list stays below the header as the page scrolls', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 420 })
+  await login(page, 'admin')
+  await page.goto(`${node().appUrl}/admin/network`)
+  await expect(byTest(page, 'admin-peers')).toBeVisible()
+  await page.mouse.move(700, 300)
+  await page.mouse.wheel(0, 300)
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100)
+  const header = await page.locator('.q-header').boundingBox()
+  const nav = await byTest(page, 'admin-nav').boundingBox()
+  expect(nav.y).toBeGreaterThanOrEqual(header.y + header.height)
+  if (process.env.JOT_E2E_SHOTS) await page.screenshot({ path: `${process.env.JOT_E2E_SHOTS}/admin-nav.png` })
+})
+
 test('a member has no Admin tab, and is sent from the page to the feed', async ({ page }) => {
   await login(page)
   await expect(page.locator('a[href="/admin"]')).toHaveCount(0)

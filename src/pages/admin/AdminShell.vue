@@ -145,7 +145,8 @@ export default defineComponent({
 .admin-shell__nav {
   flex: 0 0 200px;
   position: sticky;
-  top: 16px;
+  /* Below the app's header, which covers the top of the page. */
+  top: calc(var(--jot-header-height, 50px) + 16px);
 }
 .admin-shell__nav-item[aria-current="page"] {
   background: var(--jot-surface-tint);
