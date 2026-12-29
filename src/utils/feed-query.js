@@ -8,7 +8,7 @@ const pick = (value, allowed) => (allowed.includes(one(value)) ? one(value) : ''
 
 /**
  * The feed filters a route query names, every other filter at its default.
- * `?source=mine`, `?peer=<node id>`, `?speaker=<speaker id>&name=<label>`,
+ * `?source=mine`, `?source=node`, `?peer=<node id>`, `?speaker=<speaker id>&name=<label>`,
  * `?group=<group id>`, `?from=` and `?to=` (YYYY-MM-DD), and `q`, `type`,
  * `domain`, `tier`. Unknown values fall back to defaults.
  */
@@ -22,7 +22,7 @@ export function filtersFromQuery (query = {}) {
     type: pick(query.type, ALLOWED_TYPES),
     domain: pick(query.domain, ALLOWED_DOMAINS),
     tier: pick(query.tier, ALLOWED_TIERS),
-    source: peer ? { peer: String(peer) } : (one(query.source) === 'mine' && !speaker && !group ? 'mine' : 'all'),
+    source: peer ? { peer: String(peer) } : (['mine', 'node'].includes(one(query.source)) && !speaker && !group ? one(query.source) : 'all'),
     speaker,
     speakerName: speaker ? String(one(query.name)) : '',
     dateStart: day(query.from),
@@ -36,7 +36,7 @@ export function queryFromFilters (filters) {
   const query = {}
   for (const key of ['q', 'type', 'domain', 'tier']) if (filters[key]) query[key] = filters[key]
   if (filters.source?.peer) query.peer = filters.source.peer
-  else if (filters.source === 'mine') query.source = 'mine'
+  else if (['mine', 'node'].includes(filters.source)) query.source = filters.source
   if (filters.source !== 'mine' && filters.speaker) {
     query.speaker = filters.speaker
     if (filters.speakerName) query.name = filters.speakerName

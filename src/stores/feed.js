@@ -7,10 +7,18 @@ import { RhizomeError } from 'src/services/rhizome/errors.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { useVoteSummariesStore } from 'src/stores/vote-summaries.js'
 import { useCapabilitiesStore } from 'src/stores/capabilities.js'
+import { mergeFeeds, stakeOf } from 'src/utils/merge-feeds.js'
 
 export const DEFAULT_FILTERS = Object.freeze({
   q: '', type: '', domain: '', tier: '', source: 'all', speaker: '', speakerName: '', dateStart: '', dateEnd: '', group: ''
 })
+
+/** How long a page waits for peers before it shows without the slow ones, which join it when they answer. */
+export const PEER_PATIENCE_MS = 1000
+/** When to look again after a peer's page came from the node's cache, which it then renews. */
+export const STALE_MS = 4000
+// The tiers a node shows its peers; their search does not narrow by tier itself.
+const SHARED_TIERS = ['local', 'global']
 
 const TEXT_FILTERS = ['q', 'type', 'domain', 'tier']
 
@@ -28,8 +36,9 @@ const plain = (value) => JSON.parse(JSON.stringify(value))
 const isDefault = (filters) => Object.keys(DEFAULT_FILTERS).every((key) => filters[key] === DEFAULT_FILTERS[key])
 
 /**
- * The browse list. `filters.source` is `'all'` (root thoughts), `'mine'`
- * (root thoughts by the signed-in speaker) or `{ peer: node_id }` (a search
+ * The browse list. `filters.source` is `'all'` (root thoughts here and on
+ * every approved peer, newest first, each once), `'node'` (this node's only),
+ * `'mine'` (those of the signed-in speaker) or `{ peer: node_id }` (a search
  * of an approved peer, whose entries are keyed by `stake_id` and marked
  * `remote`). `filters.speaker` narrows this node's thoughts to one speaker
  * id; `speakerName` only labels it. `filters.group` narrows it to a saved
@@ -46,7 +55,8 @@ const isDefault = (filters) => Object.keys(DEFAULT_FILTERS).every((key) => filte
  * page only for the default filters and the same owner, without a cursor;
  * otherwise it is empty. `auth` errors expire the session, as does `'mine'`
  * without a signed-in speaker; any other failure is kept in `error` as
- * `{ kind, message }`. `reset()` forgets everything for a new session.
+ * `{ kind, message }`. A peer that cannot be read is left out and named in
+ * `missing` (node ids). `reset()` forgets everything for a new session.
  */
 export const useFeedStore = defineStore('feed', () => {
   const filters = ref({ ...DEFAULT_FILTERS })
@@ -58,6 +68,7 @@ export const useFeedStore = defineStore('feed', () => {
   const offline = ref(false)
   const error = ref(null)
   const peers = ref([])
+  const missing = ref([])
   /**
    * Thoughts newer than the top of the list, found by `checkNew()` and not
    * shown yet, newest first. `waitingMore` is set when the first page held
@@ -81,6 +92,16 @@ export const useFeedStore = defineStore('feed', () => {
   let moreRun = 0
   // Whether `error` came from `loadMore()`, so `retry()` asks for that page again.
   let moreFailed = false
+  // The peer list on its way, and the peers still to join the first page.
+  let peersLoading = null
+  let joining = null
+
+  /** The peers whose thoughts the filters take in: a speaker or a group is this node's. */
+  function sharing () {
+    const { source, speaker, group, tier } = filters.value
+    if (source !== 'all' || speaker || group || (tier && !SHARED_TIERS.includes(tier))) return []
+    return peers.value.map((peer) => peer.node_id)
+  }
 
   function query () {
     const { source } = filters.value
@@ -152,32 +173,35 @@ export const useFeedStore = defineStore('feed', () => {
     }
   }
 
-  async function fetchPage (cursor) {
-    const peer = filters.value.source?.peer
-    let sent = cursor ? { ...query(), cursor } : query()
-    if (!peer) {
-      let local = localQuery()
-      if (local instanceof Promise) local = await local
-      if (!local) return { entries: [], nextCursor: null }
-      sent = cursor ? { ...local, cursor } : local
-      // A node that can puts a thread whose latest reply is newest first.
-      const capabilities = useCapabilitiesStore()
-      const activity = capabilities.features ? capabilities.has('activity_order') : await capabilities.supports('activity_order')
-      if (activity) sent = { ...sent, sort: 'activity' }
-      const [data, near] = await Promise.all([
-        useRhizome().list({ ...sent, include_votes: 1 }),
-        cursor ? null : nearest(local)
-      ])
-      // The nearest in meaning first, then the thoughts holding the words; later pages hold the words.
-      const shown = new Set((near ?? []).map((entry) => String(entry.id)))
-      const entries = [...(near ?? []), ...data.entries.filter((entry) => !shown.has(String(entry.id)))]
-      // Each entry's vote summary comes with it, so its card needs no request of its own.
-      const summaries = useVoteSummariesStore()
-      for (const entry of entries) if (entry.votes) summaries.put(entry, entry.votes)
-      return { entries, nextCursor: data.next_cursor ?? null }
-    }
-    const data = await useRhizome().peerSearch(peer, sent)
+  /** A page of this node's thoughts, the first `near` of them there for their meaning. */
+  async function localPage (cursor) {
+    let local = localQuery()
+    if (local instanceof Promise) local = await local
+    if (!local) return { entries: [], nextCursor: null }
+    let sent = cursor ? { ...local, cursor } : local
+    // A node that can puts a thread whose latest reply is newest first.
+    const capabilities = useCapabilitiesStore()
+    const activity = capabilities.features ? capabilities.has('activity_order') : await capabilities.supports('activity_order')
+    if (activity) sent = { ...sent, sort: 'activity' }
+    const [data, near] = await Promise.all([
+      useRhizome().list({ ...sent, include_votes: 1 }),
+      cursor ? null : nearest(local)
+    ])
+    // The nearest in meaning first, then the thoughts holding the words; later pages hold the words.
+    const shown = new Set((near ?? []).map((entry) => String(entry.id)))
+    const entries = [...(near ?? []), ...data.entries.filter((entry) => !shown.has(String(entry.id)))]
+    // Each entry's vote summary comes with it, so its card needs no request of its own.
+    const summaries = useVoteSummariesStore()
+    for (const entry of entries) if (entry.votes) summaries.put(entry, entry.votes)
+    return { entries, near: near?.length ?? 0, nextCursor: data.next_cursor ?? null }
+  }
+
+  async function peerPage (peer, cursor) {
+    const data = await useRhizome().peerSearch(peer, {
+      ...query(), include_reply_counts: 1, ...(cursor ? { cursor } : {})
+    })
     return {
+      stale: data.stale === true,
       entries: data.entries.map((entry) => ({
         ...entry,
         id: entry.stake_id,
@@ -187,6 +211,84 @@ export const useFeedStore = defineStore('feed', () => {
         local_username: data.local_names?.[entry.stake_id]
       })),
       nextCursor: data.next_cursor ?? null
+    }
+  }
+
+  /** Reads on in `source` until it has thoughts to give or ends. Only this node's (no `peer`) rejects. */
+  async function refill (source, seen) {
+    let { entries, cursor, more, near = 0, stale = false, failed = false } = source
+    const { tier } = filters.value
+    try {
+      while (more && !entries.length) {
+        const page = await (source.peer ? peerPage(source.peer, cursor) : localPage(cursor))
+        entries = page.entries.filter((entry) => !seen.includes(stakeOf(entry)) && (!source.peer || !tier || entry.tier === tier))
+        near = page.near ?? 0
+        stale ||= page.stale === true
+        more = Boolean(page.nextCursor) && page.nextCursor !== cursor && page.entries.length > 0
+        cursor = page.nextCursor
+      }
+    } catch (err) {
+      if (!source.peer) throw err
+      more = false
+      failed = true
+    }
+    return { ...source, entries, cursor, more, near, stale, failed }
+  }
+
+  /** One page from `sources`, each refilled, whose cursor holds what is left of them. */
+  async function mergedPage (sources, seen) {
+    let entries = []
+    const [local] = sources
+    // Those nearest in meaning stay first, whatever their time.
+    if (local.near) {
+      entries = local.entries.slice(0, local.near)
+      seen = [...seen, ...entries.map(stakeOf)]
+      sources = [{ ...local, entries: local.entries.slice(local.near), near: 0 }, ...sources.slice(1)]
+    }
+    for (;;) {
+      const merged = mergeFeeds(sources, seen)
+      ;({ sources, seen } = merged)
+      entries = [...entries, ...merged.entries]
+      const left = sources.some((source) => source.more || source.entries.length)
+      if (entries.length || !left) {
+        return {
+          entries,
+          nextCursor: left ? { sources, seen } : null,
+          stale: sources.some((source) => source.stale),
+          missing: sources.filter((source) => source.failed).map((source) => source.peer)
+        }
+      }
+      sources = await Promise.all(sources.map((source) => refill(source, merged.seen)))
+    }
+  }
+
+  /**
+   * The first page of the filters, or the one at `cursor`. A first page waits
+   * `patience` ms for peers (as long as they take, if null); without the slow
+   * ones it comes with `late`, the promise of the page they are in.
+   */
+  async function fetchPage (cursor, patience = PEER_PATIENCE_MS) {
+    const peer = filters.value.source?.peer
+    if (peer) return peerPage(peer, cursor)
+    if (cursor?.sources) return mergedPage(await Promise.all(cursor.sources.map((source) => refill(source, cursor.seen))), cursor.seen)
+    if (!cursor && filters.value.source === 'all' && peersLoading) await peersLoading
+    const from = cursor ? [] : sharing()
+    if (!from.length) return localPage(cursor)
+    const start = { entries: [], cursor: null, more: true }
+    const ready = []
+    const remote = Promise.all(from.map((id, i) => refill({ ...start, peer: id }, []).then((source) => (ready[i] = source))))
+    let timer
+    const waited = patience === null
+      ? remote
+      : Promise.race([remote, new Promise((resolve) => { timer = setTimeout(resolve, patience) })])
+    try {
+      const [local] = await Promise.all([refill(start, []), waited])
+      const answered = ready.filter(Boolean)
+      const page = await mergedPage([local, ...answered], [])
+      if (answered.length === from.length) return page
+      return { ...page, late: remote.then((all) => mergedPage([local, ...all], [])) }
+    } finally {
+      clearTimeout(timer)
     }
   }
 
@@ -224,7 +326,7 @@ export const useFeedStore = defineStore('feed', () => {
       nodeUrl,
       filters: filters.value,
       entries: page.entries,
-      nextCursor: page.nextCursor,
+      nextCursor: page.nextCursor?.sources ? null : page.nextCursor,
       savedAt: new Date().toISOString()
     })
     return getKV().set(KEYS.feedLastPage, value).catch(() => {})
@@ -235,11 +337,15 @@ export const useFeedStore = defineStore('feed', () => {
     const started = ++generation
     const asked = owner()
     moreFailed = false
+    joining = null
     loading.value = true
     try {
       const page = await fetchPage(null)
       if (started !== generation) return
       show(page.entries, page.nextCursor)
+      missing.value = page.missing ?? []
+      if (page.late) joining = page.late.then((full) => join(page, full, started, asked), () => {})
+      if (page.stale) lookAgain(started)
       offline.value = false
       error.value = null
       loading.value = false
@@ -251,6 +357,26 @@ export const useFeedStore = defineStore('feed', () => {
     } finally {
       if (started === generation) loading.value = false
     }
+  }
+
+  /** Puts `full`, which slow peers are in, in place of `page`, keeping what came since. */
+  function join (page, full, started, asked) {
+    if (started !== generation) return
+    joining = null
+    const given = new Set(page.entries.map((entry) => entry.id))
+    const since = entries.value.filter((entry) => !given.has(entry.id))
+    const held = new Set(since.map(stakeOf))
+    const list = [...since, ...full.entries.filter((entry) => !held.has(stakeOf(entry)))]
+    byId.value = Object.fromEntries(list.map((entry) => [entry.id, byId.value[entry.id] ?? entry]))
+    ids.value = list.map((entry) => entry.id)
+    nextCursor.value = full.nextCursor
+    missing.value = full.missing
+    if (full.stale) lookAgain(started)
+    return save(full, asked)
+  }
+
+  function lookAgain (started) {
+    setTimeout(() => { if (started === generation) checkNew() }, STALE_MS)
   }
 
   /** Merges `patch` into the filters, clears the list, and loads page 1. */
@@ -267,9 +393,13 @@ export const useFeedStore = defineStore('feed', () => {
     const run = ++moreRun
     loadingMore.value = true
     try {
+      if (joining) await joining
+      if (started !== generation || !nextCursor.value) return
       const page = await fetchPage(nextCursor.value)
       if (started !== generation) return
-      const fresh = page.entries.filter((entry) => !(entry.id in byId.value))
+      const held = new Set(entries.value.map(stakeOf))
+      const fresh = page.entries.filter((entry) => !(entry.id in byId.value) && !held.has(stakeOf(entry)))
+      if (page.missing) missing.value = page.missing
       for (const entry of fresh) byId.value[entry.id] = entry
       ids.value.push(...fresh.map((entry) => entry.id))
       nextCursor.value = page.nextCursor
@@ -324,9 +454,10 @@ export const useFeedStore = defineStore('feed', () => {
   function showNew () {
     if (waitingMore.value) return load()
     const fresh = waiting.value.filter((entry) => !(entry.id in byId.value) || moved(entry))
-    const top = new Set(fresh.map((entry) => entry.id))
+    // A peer's thought shown here gives way to this node's own copy, made by a reply.
+    const top = new Set(fresh.map(stakeOf))
     for (const entry of fresh) byId.value[entry.id] = entry
-    ids.value = [...fresh.map((entry) => entry.id), ...ids.value.filter((id) => !top.has(id))]
+    ids.value = [...fresh.map((entry) => entry.id), ...ids.value.filter((id) => !top.has(stakeOf(byId.value[id])))]
     waiting.value = []
     return Promise.resolve()
   }
@@ -352,7 +483,15 @@ export const useFeedStore = defineStore('feed', () => {
    * Loads the approved peers. A node that does not show them to members, or
    * any other failure but `auth`, leaves the list empty.
    */
-  async function loadPeers () {
+  function loadPeers () {
+    const run = readPeers().finally(() => {
+      if (peersLoading === run) peersLoading = null
+    })
+    peersLoading = run
+    return run
+  }
+
+  async function readPeers () {
     const started = epoch
     let list = []
     try {
@@ -369,8 +508,9 @@ export const useFeedStore = defineStore('feed', () => {
    * Leaves the shown list alone. Rejects with the node's error.
    */
   async function collect ({ maxPages = 100 } = {}) {
-    // A node with `export_scope` writes the CSV of every match itself, in one request.
-    if (!filters.value.source?.peer && await useCapabilitiesStore().supports('export_scope')) {
+    if (peersLoading) await peersLoading
+    // A node with `export_scope` writes the CSV of every match of its own, in one request.
+    if (!filters.value.source?.peer && !sharing().length && await useCapabilitiesStore().supports('export_scope')) {
       const sent = await localQuery()
       if (!sent) return { entries: [], complete: true }
       return { csv: await useRhizome().exportCsv({ ...sent, scope: 'all', order: 'desc' }), complete: true }
@@ -379,7 +519,7 @@ export const useFeedStore = defineStore('feed', () => {
     const seen = new Set()
     let cursor = null
     for (let page = 0; page < maxPages; page++) {
-      const result = await fetchPage(cursor)
+      const result = await fetchPage(cursor, null)
       for (const entry of result.entries) {
         if (seen.has(String(entry.id))) continue
         seen.add(String(entry.id))
@@ -402,7 +542,12 @@ export const useFeedStore = defineStore('feed', () => {
     const peer = filters.value.source?.peer
     try {
       const data = peer ? (await useRhizome().peerContext(peer)).range : await useRhizome().range()
-      if (run === rangeRun) range.value = data?.min && data?.max ? { min: data.min, max: data.max } : null
+      const others = await Promise.all(sharing().map((id) => useRhizome().peerContext(id).then((context) => context.range, () => null)))
+      const known = [data, ...others].filter((one) => one?.min && one?.max)
+      if (run !== rangeRun) return
+      range.value = known.length
+        ? { min: known.map((one) => one.min).sort()[0], max: known.map((one) => one.max).sort().at(-1) }
+        : null
     } catch {
       if (run === rangeRun) range.value = null
     }
@@ -421,6 +566,9 @@ export const useFeedStore = defineStore('feed', () => {
     offline.value = false
     error.value = null
     peers.value = []
+    missing.value = []
+    peersLoading = null
+    joining = null
     anchors.value = {}
     checking = null
     rangeRun++
@@ -443,6 +591,7 @@ export const useFeedStore = defineStore('feed', () => {
     offline,
     error,
     peers,
+    missing,
     load,
     setFilters,
     loadMore,

@@ -86,6 +86,14 @@ describe('useFeedReferencesStore', () => {
     expect(single.map((url) => [url.searchParams.get('id'), url.searchParams.get('peer_id')])).toEqual([['p8', 'peer-1'], ['1', 'peer-1']])
   })
 
+  it("asks each peer for what its own thoughts cite, in a list of everyone's", async () => {
+    rhizome.state.features = ['references_batch']
+    const refs = await signedIn()
+    const batches = asked('/api/fourthought/references')
+    await refs.read([{ id: 3, references: [1] }, { id: 's9', remote: true, peer_id: 'peer-1', references: ['s8', 's7'] }])
+    expect(batches.map((url) => [url.searchParams.get('ids'), url.searchParams.get('peer_id')])).toEqual([['1', null], ['s8,s7', 'peer-1']])
+  })
+
   it('reads what a reply answers, and shows it as its parent', async () => {
     const refs = await signedIn()
     const reply = { id: 'r', reply_to: 2 }

@@ -47,6 +47,8 @@
       </template>
     </q-banner>
 
+    <div v-if="feed.missing.length && !feed.error" data-test="missing" class="text-grey-7 text-caption" role="status">{{ missingMessage }}</div>
+
     <template v-if="feed.loading && !feed.ids.length">
       <thought-card-skeleton v-for="(width, n) in SKELETON_WIDTHS" :key="n" :width="width" />
     </template>
@@ -192,6 +194,9 @@ export default defineComponent({
       if (feed.ids.length) return t("offlineStale");
       return filtered.value ? t("offlineFiltered") : t("offlineEmpty");
     });
+    const missingMessage = computed(() =>
+      t("feedMissing", { nodes: feed.missing.map((id) => feed.peers.find((peer) => peer.node_id === id)?.name || id).join(", ") })
+    );
     const peerName = (entry) =>
       entry.remote ? feed.peers.find((peer) => peer.node_id === entry.peer_id)?.name ?? "" : "";
 
@@ -285,7 +290,7 @@ export default defineComponent({
     const exportFeed = () => feed.collect();
     const exportName = computed(() => {
       const f = feed.filters;
-      const source = f.source?.peer ? peerName({ remote: true, peer_id: f.source.peer }) || f.source.peer : f.source === "mine" ? "mine" : "";
+      const source = f.source?.peer ? peerName({ remote: true, peer_id: f.source.peer }) || f.source.peer : ["mine", "node"].includes(f.source) ? f.source : "";
       return csvName("fourthoughts", source, f.speakerName || f.speaker, f.type, f.domain, f.tier, f.q);
     });
 
@@ -341,6 +346,7 @@ export default defineComponent({
       filtered,
       showEmpty,
       offlineMessage,
+      missingMessage,
       peerName,
       composer,
       isReplying,

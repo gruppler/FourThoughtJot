@@ -11,7 +11,7 @@ const key = (id) => String(id)
 
 /**
  * The thoughts the feed's cards cite, read once each for the source shown
- * (this node, or a peer): `{ entry }`, or `{ unavailable, reason }`. A thought
+ * (a peer, or this node, whose list may hold peers' thoughts too): `{ entry }`, or `{ unavailable, reason }`. A thought
  * already in the feed is used as it is; one that failed on the network is
  * asked for again next time.
  */
@@ -37,23 +37,29 @@ export const useFeedReferencesStore = defineStore('feedReferences', () => {
     forSource(peer)
     const asked = requested
     const current = () => asked === requested
-    const unread = []
+    // Unread ids, by the node to ask: a list of everyone's holds thoughts of several.
+    const unread = new Map()
     // What each cites, and what each reply answers (a person's feed shows replies).
-    for (const id of entries.flatMap((entry) => [...(entry.references ?? []), ...(entry.reply_to != null ? [entry.reply_to] : [])])) {
-      if (requested.has(key(id))) continue
-      requested.add(key(id))
-      const have = inFeed(id, peer)
-      if (have) references.value[key(id)] = { entry: have }
-      else unread.push(id)
+    for (const entry of entries) {
+      const from = peer ?? (entry.remote ? entry.peer_id : null)
+      for (const id of [...(entry.references ?? []), ...(entry.reply_to != null ? [entry.reply_to] : [])]) {
+        if (requested.has(key(id))) continue
+        requested.add(key(id))
+        const have = inFeed(id, from)
+        if (have) references.value[key(id)] = { entry: have }
+        else unread.set(from, [...(unread.get(from) ?? []), id])
+      }
     }
-    if (!unread.length) return
+    if (!unread.size) return
     const batch = await useCapabilitiesStore().supports('references_batch')
     if (!current()) return
-    for (let i = 0; i < unread.length; i += batch ? BATCH : 1) {
-      const chunk = unread.slice(i, i + (batch ? BATCH : 1))
+    const size = batch ? BATCH : 1
+    const chunks = [...unread].flatMap(([from, wanted]) =>
+      Array.from({ length: Math.ceil(wanted.length / size) }, (_, i) => ({ from, chunk: wanted.slice(i * size, (i + 1) * size) })))
+    for (const { from, chunk } of chunks) {
       try {
         if (batch) {
-          const data = await useRhizome().references(chunk, peer ?? undefined)
+          const data = await useRhizome().references(chunk, from ?? undefined)
           if (!current()) return
           for (const id of chunk) {
             const entry = data.entries?.[key(id)]
@@ -61,7 +67,7 @@ export const useFeedReferencesStore = defineStore('feedReferences', () => {
           }
         } else {
           const [id] = chunk
-          const data = await useRhizome().reference(id, peer ?? undefined)
+          const data = await useRhizome().reference(id, from ?? undefined)
           if (current()) references.value[key(id)] = { entry: data.entry }
         }
       } catch (err) {

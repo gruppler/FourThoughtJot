@@ -550,6 +550,7 @@ export default {
   "Write one concise, independently evaluable thought.": "Write one concise, independently evaluable thought.",
 
   Everyone: "Everyone",
+  feedMissing: "Not shown, as they could not be read: thoughts from {nodes}.",
   "All domains": "All domains",
   "All tiers": "All tiers",
   "All types": "All types",

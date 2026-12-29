@@ -4,7 +4,7 @@ import { RouterView } from 'vue-router'
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
 import { QDialog, QPageSticky, QTooltip } from 'quasar'
-import { HttpResponse } from 'msw'
+import { HttpResponse, http } from 'msw'
 import { NODE, server } from '../msw/server.js'
 import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, memoryRouter, plugins, resetApp } from '../helpers/app.js'
@@ -308,6 +308,19 @@ describe('FeedPage', () => {
     })
   })
 
+  it("shows other nodes' thoughts among this one's, saying where each is from and which node is missing", async () => {
+    rhizome.state.peers.push({ node_id: 'peer-2', name: 'Peer Two' })
+    rhizome.state.peerEntries['peer-1'] = [{ stake_id: 's9', origin_node_id: 'peer-1', thought: 'From afar.', type: 'statement', timestamp: '2026-12-02T12:00:00', username: 'Far' }]
+    server.use(http.get(`${NODE}/api/rhizome/v1/peers/peer-2/search`, () => HttpResponse.json({ error: 'down' }, { status: 502 })))
+    const { wrapper, router } = await mountFeed()
+    await vi.waitFor(() => expect(cards(wrapper).map((c) => c.props('entry').id)).toEqual([3, 's9', 1]))
+    expect(cards(wrapper)[1].props('peerName')).toBe('Peer One')
+    expect(find(wrapper, 'missing').text()).toBe('Not shown, as they could not be read: thoughts from Peer Two.')
+    cards(wrapper)[1].vm.$emit('open', cards(wrapper)[1].props('entry'))
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/t/s9?peer=peer-1')
+  })
+
   it('loads more while a cursor exists', async () => {
     const { wrapper } = await mountFeed()
     const more = find(wrapper, 'load-more')
@@ -323,6 +336,7 @@ describe('FeedPage', () => {
     await flushPromises()
     expect(find(wrapper, 'empty').text()).toBe('No thoughts match these filters')
     rhizome.state.entries = []
+    rhizome.state.peerEntries = {}
     await useFeedStore().setFilters({ q: '' })
     await flushPromises()
     expect(find(wrapper, 'empty').text()).toBe('No thoughts yet')

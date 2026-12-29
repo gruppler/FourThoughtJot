@@ -1,0 +1,9 @@
+{
+  "bump": "minor",
+  "changes": [
+    {
+      "type": "added",
+      "description": "Everyone in the feed now includes thoughts from connected nodes, newest first. Choose This node as the source to see only your own node's."
+    }
+  ]
+}

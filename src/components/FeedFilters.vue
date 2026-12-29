@@ -261,6 +261,17 @@ export default defineComponent({
               label: t("Everyone"),
               patch: { source: "all", group: "" },
             },
+            // Without peers, everyone is this node.
+            ...(feed.peers.length
+              ? [
+                  {
+                    value: "node",
+                    label: t("This node"),
+                    icon: ICONS.node,
+                    patch: { source: "node", group: "" },
+                  },
+                ]
+              : []),
             {
               value: "mine",
               label: t("Mine"),

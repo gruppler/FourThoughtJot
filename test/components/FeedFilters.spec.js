@@ -137,9 +137,9 @@ describe('FeedFilters', () => {
     useFeedStore().peers = [{ node_id: 'peer-1', name: 'Peer One' }, { node_id: 'peer-2', name: '' }]
     const wrapper = mountFilters({ ...DEFAULT_FILTERS, source: { peer: 'peer-1' } })
     const items = await menu(wrapper, 'source')
-    expect(labels(items)).toEqual(['Everyone', 'Mine', 'Peer One', 'peer-2'])
+    expect(labels(items)).toEqual(['Everyone', 'This node', 'Mine', 'Peer One', 'peer-2'])
     expect(selected(items)).toEqual(['Peer One'])
-    items[3].click()
+    items[4].click()
     expect(wrapper.emitted('change')).toEqual([[{ source: { peer: 'peer-2' }, group: '' }]])
   })
 
