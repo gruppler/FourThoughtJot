@@ -78,10 +78,25 @@ export function readCorrelation (entry) {
   return tags && r !== null ? { id: entry.id, tags, r, reasoning: entry.reasoning ?? '' } : null
 }
 
-/** The predictions whose day has come and that have no answer yet, newest first, a few at a time. */
-export function duePredictions (entries, answered, now) {
+/**
+ * Whether `tag` had a reading by `time` for a change to be measured from.
+ * `readings` may lack the oldest: where `definitions` count more, it is taken
+ * to have had one.
+ */
+function measuredBy (tag, time, readings, definitions) {
+  const own = readings.filter((e) => e.tag === tag && isReading(e))
+  return own.some((e) => when(e.timestamp) <= time) || (definitions.find((d) => d.tag === tag)?.reading_count ?? 0) > own.length
+}
+
+/**
+ * The predictions to check, newest first, a few at a time: their day has come,
+ * they have no answer yet, and there is something to compare. The Doctor may
+ * predict about what the person never measured, or for the very day it does.
+ */
+export function duePredictions (entries, answered, now, readings, definitions) {
   return entries.map(readPrediction)
-    .filter((p) => p && p.due <= now && !answered.includes(p.id))
+    .filter((p) => p && p.due <= now && dayOf(p.due) > dayOf(p.made) && !answered.includes(p.id) &&
+      measuredBy(p.outcome, p.made, readings, definitions))
     .sort((a, b) => b.due - a.due || b.made - a.made)
     .slice(0, MAX_DUE)
 }

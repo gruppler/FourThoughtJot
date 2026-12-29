@@ -1,13 +1,16 @@
 <template>
   <q-card flat bordered data-test="check">
     <q-card-section class="prediction-check">
-      <div data-test="check-predicted" class="text-body1 jot-selectable">{{ t("health.arrow", said) }}</div>
+      <div>
+        <div data-test="check-made" class="text-caption text-grey-7">{{ t("health.doctorPredicted", { date: date(prediction.made) }) }}</div>
+        <div data-test="check-predicted" class="text-body1 jot-selectable">{{ t("health.arrow", said) }}</div>
+      </div>
       <q-skeleton v-if="!read" type="text" width="70%" />
       <div v-else data-test="check-result" class="jot-selectable">{{ result }}</div>
       <reading-field v-if="read && happened.after === null && health.canRun && health.definition(prediction.outcome)" :tag="prediction.outcome" />
       <template v-if="health.canRun">
-        <div class="row items-center prediction-check__answers" role="group" :aria-label="t('health.didYou')">
-          <span class="prediction-check__asked">{{ t("health.didYou") }}</span>
+        <div class="row items-center prediction-check__answers" role="group" :aria-label="asked">
+          <span class="prediction-check__asked">{{ asked }}</span>
           <q-btn
             v-for="answer in ANSWERS"
             :key="answer"
@@ -19,6 +22,15 @@
             :label="t(`health.${answer}`)"
             :disable="Boolean(state?.busy)"
             @click="health.answerPrediction(prediction, answer)"
+          />
+          <q-btn
+            data-test="check-skip"
+            class="jot-h44"
+            flat
+            no-caps
+            :label="t('health.skip')"
+            :disable="Boolean(state?.busy)"
+            @click="health.skipPrediction(prediction)"
           />
         </div>
         <div v-if="state?.busy" class="row items-center no-wrap q-gutter-x-xs text-caption text-grey-7" role="status"><q-spinner size="14px" /> <span>{{ t("health.tellingNurse") }}</span></div>
@@ -66,7 +78,7 @@ export default defineComponent({
       const name = innerName(outcome);
       const lines = [];
       if (before === null) lines.push(t("health.noBefore", { name, date: date(made) }));
-      if (after === null) lines.push(t("health.noAfter", { name, date: date(made) }));
+      else if (after === null) lines.push(t("health.noAfter", { name, date: date(made) }));
       if (change !== null) {
         const moved = change > 0 ? "health.wentUp" : change < 0 ? "health.wentDown" : "health.stayed";
         lines.push(t(moved, { name, amount: amount(Math.abs(change), unitOf(outcome)) }));
@@ -78,8 +90,12 @@ export default defineComponent({
       else lines.push(t("health.loggedAverage", { name: logged, n: days, average: amount(average, unitOf(action)) }, days));
       return lines.join(" ");
     });
+    const asked = computed(() => {
+      const { action, amount: much, made, due } = props.prediction;
+      return t("health.wasIt", { name: innerName(action), amount: amount(much, unitOf(action)), from: date(made), to: date(due) });
+    });
     const state = computed(() => health.answering[props.prediction.id]);
-    return { t, ANSWERS, health, unanswered, read, happened, said, result, state };
+    return { t, date, asked, ANSWERS, health, unanswered, read, happened, said, result, state };
   },
 });
 </script>

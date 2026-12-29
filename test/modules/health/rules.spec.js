@@ -51,20 +51,34 @@ const prediction = (id, dueDays, extra) => ({
   id, type: 'prediction', tag: '["fiber","weight"]', value: '[30,-2]', timestamp: local(ago(dueDays + 14)), evaluate_at: dayOf(ago(dueDays)), reasoning: 'Why', ...extra
 })
 
+const WEIGHED = [{ type: 'statement', tag: 'weight', value: '176', timestamp: local(ago(60)) }]
+
 describe('duePredictions', () => {
   it('lists those whose day has come, newest first, at most three, without the answered', () => {
     const entries = [prediction(1, 9), prediction(2, 0), prediction(3, -1), prediction(4, 3), prediction(5, 5), prediction(6, 7)]
-    expect(duePredictions(entries, [4], NOW).map((p) => p.id)).toEqual([2, 5, 6])
-    expect(duePredictions(entries, [], NOW)[0]).toMatchObject({ action: 'fiber', outcome: 'weight', amount: 30, change: -2 })
+    expect(duePredictions(entries, [4], NOW, WEIGHED, []).map((p) => p.id)).toEqual([2, 5, 6])
+    expect(duePredictions(entries, [], NOW, WEIGHED, [])[0]).toMatchObject({ action: 'fiber', outcome: 'weight', amount: 30, change: -2 })
   })
   it('skips what cannot be read as one', () => {
     const bad = [{ tag: 'fiber' }, { tag: '["fiber"]' }, { value: null }, { value: '[30,"less"]' }, { evaluate_at: null }, { timestamp: '' }, { type: 'question' }]
-    expect(duePredictions(bad.map((extra, id) => prediction(id, 1, extra)), [], NOW)).toEqual([])
+    expect(duePredictions(bad.map((extra, id) => prediction(id, 1, extra)), [], NOW, WEIGHED, [])).toEqual([])
+  })
+  it('skips one for the day it was made', () => {
+    expect(duePredictions([prediction(1, 2, { timestamp: local(ago(2)) })], [], NOW, WEIGHED, [])).toEqual([])
+  })
+  it('skips one with nothing from before it to compare, unless older readings may be missing', () => {
+    const since = [{ ...WEIGHED[0], timestamp: local(ago(3)) }]
+    const text = [{ ...WEIGHED[0], value: 'heavy' }]
+    const due = (readings, count) => duePredictions([prediction(1, 1)], [], NOW, readings, [{ tag: 'weight', reading_count: count }])
+    expect(due([], 0)).toEqual([])
+    expect(due(text, 0)).toEqual([])
+    expect(due(since, 1)).toEqual([])
+    expect(due(since, 300)).toHaveLength(1)
   })
 })
 
 describe('compare', () => {
-  const [p] = duePredictions([prediction(1, 0)], [], NOW)
+  const [p] = duePredictions([prediction(1, 0)], [], NOW, WEIGHED, [])
   it("compares the outcome's last readings at each end, and what was logged of the action", () => {
     const sum = { aggregation: 'sum' }
     expect(compare(p, [point(20, 180), point(15, 176), point(6, 175), point(1, 174.6)],
@@ -78,7 +92,7 @@ describe('compare', () => {
     expect(compare(p, [point(5, 175)], [])).toMatchObject({ before: null, after: 175, change: null })
   })
   it('takes the first reading after its day where there was none by then', () => {
-    const [early] = duePredictions([prediction(1, 5)], [], NOW)
+    const [early] = duePredictions([prediction(1, 5)], [], NOW, WEIGHED, [])
     expect(compare(early, [point(25, 176), point(3, 175), point(1, 170)], [])).toMatchObject({ after: 175, at: when(local(ago(3))) })
   })
   it('gives no average where a day has readings that do not combine', () => {

@@ -108,10 +108,12 @@ export default {
   logged: "You logged {name} on {n} day. | You logged {name} on {n} days.",
   loggedAverage: "You logged {name} on {n} day, {average}. | You logged {name} on {n} days, {average} on average.",
   notLogged: "No {name} was logged in that time.",
-  didYou: "Did you do this?",
+  doctorPredicted: "What the Doctor predicted on {date}",
+  wasIt: "Was your {name} about {amount} from {from} to {to}?",
   yes: "Yes",
   some: "Some of the time",
   no: "No",
+  skip: "Skip",
   tellingNurse: "Telling the Nurse…",
   answerFailed: "Your answer wasn't saved: {reason}",
 

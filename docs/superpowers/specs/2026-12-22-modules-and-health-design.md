@@ -161,10 +161,10 @@ Added 2026-12-23: the conversation has the same buttons as Iris's, where they ma
 
 ### Ready to check
 
-- A Doctor prediction appears once its `evaluate_at` date arrives, newest first, at most three at a time **(call)**.
+- A Doctor prediction appears once its `evaluate_at` date arrives, newest first, at most three at a time **(call)**. One due the day it was made, or whose outcome had no reading by then, has nothing to check and is not shown.
 - A prediction holds an amount of the action and a signed change in the outcome. The card states the amount as given and never turns it into "more" or "less", which the data doesn't say. It also shows what was logged for the action in that time.
-- Jot compares the outcome's last reading at or before the prediction with its last reading at or before `evaluate_at`. If either is missing, it says so and offers a field for a reading. It never calls a prediction right or wrong: it shows what was predicted and what happened.
-- The answer to "Did you do this?" goes to the Nurse the same way as a reading ("Between 8 and 22 December I kept fiber at about 30 g some of the time."), without the outcome, which is already recorded, so the next report can learn from it. The Nurse's proposed reflection waits for approval.
+- Jot compares the outcome's last reading at or before the prediction with its last reading at or before `evaluate_at`. If the later one is missing, it says so and offers a field for a reading. It never calls a prediction right or wrong: it shows what was predicted and what happened.
+- It asks whether the action was about the predicted amount on those days ("Was your fiber about 30 g from Dec 8 to Dec 22?"). **Skip** puts the prediction away on this device and tells no one. The answer goes to the Nurse the same way as a reading ("Between 8 and 22 December I kept fiber at about 30 g some of the time."), without the outcome, which is already recorded, so the next report can learn from it. The Nurse's proposed reflection waits for approval.
 - Which predictions were answered is kept on the device **(call)**. Self-Health has no field for it.
 
 ### What's next

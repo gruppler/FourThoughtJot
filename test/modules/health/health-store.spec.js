@@ -212,7 +212,7 @@ const prediction = (extra) => reading('["fiber","weight"]', '[30,-2]', 14, { typ
 
 describe('answerPrediction', () => {
   it('tells the Nurse what was done, once, and remembers it on this device', async () => {
-    const { health, runsOf } = await opened({ entries: [prediction({ timestamp: '2026-12-08T09:00:00', evaluate_at: '2026-12-20' })] })
+    const { health, runsOf } = await opened({ entries: [prediction({ timestamp: '2026-12-08T09:00:00', evaluate_at: '2026-12-20' }), reading('weight', 176, 40)] })
     const [due] = health.due
     expect(due).toMatchObject({ action: 'fiber', outcome: 'weight' })
     await health.answerPrediction(due, 'some')
@@ -225,7 +225,7 @@ describe('answerPrediction', () => {
   })
 
   it('keeps the question when that fails', async () => {
-    const { health } = await opened({ entries: [prediction()], nurse: () => { throw new Error('No model') } })
+    const { health } = await opened({ entries: [prediction(), reading('weight', 176, 15)], nurse: () => { throw new Error('No model') } })
     const [due] = health.due
     await health.answerPrediction(due, 'yes')
     expect(health.due).toHaveLength(1)

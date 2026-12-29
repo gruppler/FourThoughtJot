@@ -1,5 +1,5 @@
 <template>
-  <health-section data-test="checks" :title="t('health.readyToCheck')" :needs="['predictions']" :show="health.due.length > 0">
+  <health-section data-test="checks" :title="t('health.readyToCheck')" :needs="['predictions', 'readings', 'definitions']" :show="health.due.length > 0">
     <prediction-check v-for="prediction in health.due" :key="prediction.id" :prediction="prediction" />
   </health-section>
 </template>

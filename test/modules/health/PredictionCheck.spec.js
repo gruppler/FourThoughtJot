@@ -36,13 +36,32 @@ describe('a prediction whose day has come', () => {
     expect(find('check-result').text()).toContain('Measured ')
   })
 
-  it('says when there is nothing from before to compare with', async () => {
-    const { find } = await opened([prediction(), kept[1]])
-    expect(find('check-result').text()).toMatch(/^There is no weight from before .+ to compare with\./)
+  it('is not there with nothing from before to compare with', async () => {
+    const { find } = await openHealth('/health', { entries: [prediction(), kept[1], prediction(['caffeine', 'heartRate'], [200, 4])] })
+    await until(() => find('trend').exists())
+    expect(find('check').exists()).toBe(false)
+  })
+
+  it('says so when what it had from before is gone', async () => {
+    const page = await openHealth('/health', { entries: [prediction(), kept[0]] })
+    await until(() => page.find('check-result').exists())
+    page.state.entries.splice(1)
+    await page.health.loadHistory('weight')
+    await until(() => page.find('check-result').text().startsWith('There is no weight'))
+    expect(page.find('check-result').text()).not.toContain('measured since')
+  })
+
+  it('asks about the amount and the days, and can be skipped, telling no one', async () => {
+    const { find, runsOf, wrapper } = await opened([prediction(), ...kept])
+    expect(find('check-made').text()).toMatch(/^What the Doctor predicted on \w+ \d+/)
+    expect(wrapper.find('.prediction-check__asked').text()).toMatch(/^Was your fiber about 30 g from \w+ \d+.* to \w+ \d+.*\?$/)
+    await find('check-skip').trigger('click')
+    await until(() => !find('check').exists())
+    expect(runsOf('nurse')).toEqual([])
   })
 
   it('shows one about something no longer tracked', async () => {
-    const { find } = await opened([prediction(['walking', 'balance'], [20, 1])])
+    const { find } = await opened([prediction(['walking', 'balance'], [20, 1]), reading('balance', 3, 15)])
     expect(find('check-predicted').text()).toBe('Walking at 20 → balance up about 1')
     expect(find('check').find('input').exists()).toBe(false)
   })
@@ -67,7 +86,7 @@ describe('a prediction whose day has come', () => {
   })
 
   it('shows three at most', async () => {
-    const { all } = await opened([1, 2, 3, 4].map((n) => prediction(['fiber', 'weight'], [n, -1], 13 + n)))
+    const { all } = await opened([reading('weight', 176, 30), ...[1, 2, 3, 4].map((n) => prediction(['fiber', 'weight'], [n, -1], 13 + n))])
     expect(all('check')).toHaveLength(3)
   })
 })

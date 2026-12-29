@@ -211,6 +211,13 @@ export const useHealthStore = defineStore('health', () => {
     }
   }
 
+  /** Puts `prediction` away on this device, telling no one. */
+  function skipPrediction ({ id }) {
+    answered.value = [...answered.value, id]
+    keep('answered', answered.value)
+    answering.value = without(answering.value, id)
+  }
+
   /** Tells the Nurse whether the person did what `prediction` is about: 'yes', 'some', or 'no'. */
   async function answerPrediction (prediction, answer) {
     const { id, action, amount, made, due } = prediction
@@ -224,9 +231,7 @@ export const useHealthStore = defineStore('health', () => {
         `Between ${day(made)} and ${day(due)}, ${ANSWERS[answer](`${action} at about ${amount}${unit ? ` ${unit}` : ''}`)}`,
         valid, () => true)
       if (!valid() || !told) return false
-      answered.value = [...answered.value, id]
-      keep('answered', answered.value)
-      answering.value = without(answering.value, id)
+      skipPrediction(prediction)
       useNurseStore().loadProposals()
       recorded()
       return true
@@ -325,7 +330,7 @@ export const useHealthStore = defineStore('health', () => {
   }
 
   const questions = computed(() => openQuestions(data('reports')?.latest, data('readings') ?? []))
-  const due = computed(() => duePredictions(data('predictions') ?? [], answered.value, Date.now()))
+  const due = computed(() => duePredictions(data('predictions') ?? [], answered.value, Date.now(), data('readings') ?? [], data('definitions') ?? []))
   const tracked = computed(() => trends(data('definitions') ?? [], data('readings') ?? []))
 
   /** The times of what the person recorded. */
@@ -375,6 +380,6 @@ export const useHealthStore = defineStore('health', () => {
 
   return {
     sections, histories, refused, saving, answering, runs, draft, inference, canRun, unreachable, questions, due, tracked, records, next,
-    data, definition, load, loadState, loadAll, loadHistory, startTracking, recorded, saveReading, answerPrediction, startRun, stopRun, clearRun, retryReport, reviewStory, reset
+    data, definition, load, loadState, loadAll, loadHistory, startTracking, recorded, saveReading, answerPrediction, skipPrediction, startRun, stopRun, clearRun, retryReport, reviewStory, reset
   }
 })
