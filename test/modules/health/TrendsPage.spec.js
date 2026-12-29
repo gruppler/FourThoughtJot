@@ -56,6 +56,25 @@ describe('tracking something new', () => {
     ])
   })
 
+  it('tracks a length of time in minutes, unless another unit is given', async () => {
+    const { find, calls } = await openForm()
+    const unit = () => field(find('tracking-unit'))
+    const choose = (n) => find('tracking-kind').findAll('[role="radio"]')[n].trigger('click')
+    await field(find('tracking-tag')).setValue('Workout')
+    await choose(3)
+    expect(unit().element.value).toBe('min')
+    await choose(0)
+    expect(unit().element.value).toBe('')
+    await unit().setValue('h')
+    await choose(3)
+    expect(unit().element.value).toBe('h')
+    await find('tracking-form').trigger('submit')
+    await until(() => find('reading').exists())
+    expect(calls.filter((c) => c.path === POST).map((c) => c.body)).toEqual([
+      { tag: 'workout', description: 'Workout', unit: 'h', category: 'measured', chart_defaults: { kind: 'session', aggregation: 'sum', display: 'trend' } }
+    ])
+  })
+
   it('opens what is tracked already instead of making it twice', async () => {
     const { find, calls, router } = await openForm({ entries: [weight] })
     await field(find('tracking-tag')).setValue('WEIGHT')

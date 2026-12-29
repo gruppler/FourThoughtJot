@@ -51,7 +51,8 @@ export const unanswered = (error) => error?.kind === 'network' || [502, 503, 504
 const KINDS = {
   measurement: { kind: 'measurement', aggregation: 'none', display: 'trend' },
   rating: { kind: 'rating', aggregation: 'none', display: 'trend' },
-  amount: { kind: 'amount', aggregation: 'sum', display: 'bars' }
+  amount: { kind: 'amount', aggregation: 'sum', display: 'bars' },
+  session: { kind: 'session', aggregation: 'sum', display: 'trend' }
 }
 const day = (time) => new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric' }).format(time)
 const ANSWERS = {
@@ -140,7 +141,7 @@ export const useHealthStore = defineStore('health', () => {
     return load('definitions', 'readings', 'lately')
   }
 
-  /** Adds something to track: `kind` is measurement, rating, or amount. Rejects with the server's refusal. */
+  /** Adds something to track: `kind` is measurement, rating, amount, or session. Rejects with the server's refusal. */
   async function startTracking ({ tag, description, unit, kind }) {
     await useHealthApi().createDefinition({
       tag, description, unit: unit || null, category: kind === 'rating' ? 'subjective' : 'measured', chart_defaults: KINDS[kind]

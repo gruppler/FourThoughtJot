@@ -101,6 +101,7 @@ export default {
   kindMeasurement: "A measurement, like a temperature",
   kindRating: "A rating, like how well you slept",
   kindAmount: "An amount that adds up, like steps",
+  kindSession: "A length of time, like a workout",
 
   // What became of predictions
   readyToCheck: "Ready to check",

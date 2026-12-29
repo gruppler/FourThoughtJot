@@ -14,13 +14,15 @@
 </template>
 
 <script>
-import { computed, defineComponent, ref } from "vue";
+import { computed, defineComponent, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useHold } from "../hold.js";
 import { useHealthStore } from "../stores/health.js";
 import { nameOf, tagOf } from "../words.js";
 
-const KINDS = ["measurement", "rating", "amount"];
+const KINDS = ["measurement", "rating", "amount", "session"];
+// A length of time means nothing without its unit.
+const SESSION_UNIT = "min";
 
 /**
  * A short form that begins tracking `tag`, which the Doctor asked about and
@@ -43,6 +45,10 @@ export default defineComponent({
     const ready = computed(() => Boolean(props.tag ? description.value.trim() : tagOf(name.value)));
     const unit = ref("");
     const kind = ref("measurement");
+    watch(kind, (now, before) => {
+      if (now === "session" && !unit.value.trim()) unit.value = SESSION_UNIT;
+      else if (before === "session" && unit.value === SESSION_UNIT) unit.value = "";
+    });
     const busy = ref(false);
     const error = ref("");
     async function create() {
