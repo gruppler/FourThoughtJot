@@ -194,3 +194,6 @@ export function trends (definitions, entries) {
     .map((d) => ({ ...d, count: d.reading_count, latest: latest.get(d.tag) ?? null }))
     .sort((a, b) => (b.latest?.time ?? 0) - (a.latest?.time ?? 0) || b.count - a.count)
 }
+
+/** The things nothing was recorded for yet, which `trends` leaves out. */
+export const untracked = (definitions) => definitions.filter((d) => !(d.reading_count > 0))

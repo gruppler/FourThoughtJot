@@ -7,6 +7,10 @@
     },
     {
       "type": "added",
+      "description": "On your trends page, Track something new starts recording anything you like, from sleep to something only you would think of."
+    },
+    {
+      "type": "added",
       "description": "The conversation with the Nurse takes references to thoughts and has commands of its own, such as `/recap`."
     },
     {

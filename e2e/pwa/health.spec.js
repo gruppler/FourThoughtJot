@@ -94,6 +94,25 @@ test('something new the Doctor asks about can be tracked', async ({ page }) => {
   await expect(byTest(question, 'reading')).toBeVisible()
 })
 
+test('something of one\'s own can be tracked from the trends page', async ({ page }) => {
+  await login(page)
+  await page.goto(`${node().appUrl}/health/trends`)
+  await byTest(page, 'track-new').click()
+  await expect(byTest(page, 'track-choice').first()).toBeVisible()
+  await byTest(page, 'start-tracking').click()
+  if (process.env.JOT_E2E_SHOTS) {
+    for (const width of [390, 1200]) {
+      await page.setViewportSize({ width, height: 1000 })
+      await byTest(page, 'track-choices').scrollIntoViewIfNeeded()
+      await page.screenshot({ path: `${process.env.JOT_E2E_SHOTS}/track-new-${width}.png`, fullPage: true })
+    }
+  }
+  await page.getByLabel('Name', { exact: true }).fill('Cold showers')
+  await byTest(page, 'tracking-create').click()
+  await expect(page).toHaveURL(/\/health\/trends\/coldShowers$/)
+  await expect(byTest(page, 'reading')).toBeVisible()
+})
+
 test('the trend, reports, and conversation pages open on their own', async ({ page }) => {
   await login(page)
   await page.goto(`${node().appUrl}/health/trends/weight`)
@@ -109,7 +128,7 @@ test('the trend, reports, and conversation pages open on their own', async ({ pa
 test('everything to tap is large enough on a phone, and nothing runs off the side', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 760 })
   await login(page)
-  for (const [path, ready] of [['/health', '[data-test="trend"]'], ['/health/reports', '[data-test="report-summary"]'], ['/health/story', '[data-test="draft"], [data-test="story-text"]'], ['/health/trends/weight', '[data-test="trend-chart"]'], ['/health/thoughts', '[data-test="thoughts"]']]) {
+  for (const [path, ready] of [['/health', '[data-test="trend"]'], ['/health/reports', '[data-test="report-summary"]'], ['/health/story', '[data-test="draft"], [data-test="story-text"]'], ['/health/trends/weight', '[data-test="trend-chart"]'], ['/health/trends', '[data-test="track-new"]'], ['/health/thoughts', '[data-test="thoughts"]']]) {
     await page.goto(node().appUrl + path)
     await expect(page.locator(ready).first()).toBeVisible()
     const small = await page.locator('.q-page').evaluate((el) => [...el.querySelectorAll('button, a.q-btn, [role="button"]')]

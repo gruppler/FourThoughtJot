@@ -9,7 +9,7 @@ import { CONVERSATION, useHealthApi } from '../api.js'
 import { keep, kept } from '../device.js'
 import { isOwn, ownQueries } from '../own.js'
 import { PREFIX } from '../prefix.js'
-import { duePredictions, matchingReading, nextStep, numeric, openQuestions, trends, when } from '../rules.js'
+import { duePredictions, matchingReading, nextStep, numeric, openQuestions, trends, untracked as untrackedOf, when } from '../rules.js'
 import { NURSE_SOCKET, quietly, resetQueue, useNurseDocumentsStore, useNurseStore } from './nurse.js'
 import { useSetAsideStore } from './set-aside.js'
 import { useOwnThoughtsStore } from './own-thoughts.js'
@@ -332,6 +332,7 @@ export const useHealthStore = defineStore('health', () => {
   const questions = computed(() => openQuestions(data('reports')?.latest, data('readings') ?? []))
   const due = computed(() => duePredictions(data('predictions') ?? [], answered.value, Date.now(), data('readings') ?? [], data('definitions') ?? []))
   const tracked = computed(() => trends(data('definitions') ?? [], data('readings') ?? []))
+  const untracked = computed(() => untrackedOf(data('definitions') ?? []))
 
   /** The times of what the person recorded. */
   const records = computed(() => [...(data('readings') ?? []), ...(data('lately') ?? [])]
@@ -379,7 +380,7 @@ export const useHealthStore = defineStore('health', () => {
   }
 
   return {
-    sections, histories, refused, saving, answering, runs, draft, inference, canRun, unreachable, questions, due, tracked, records, next,
+    sections, histories, refused, saving, answering, runs, draft, inference, canRun, unreachable, questions, due, tracked, untracked, records, next,
     data, definition, load, loadState, loadAll, loadHistory, startTracking, recorded, saveReading, answerPrediction, skipPrediction, startRun, stopRun, clearRun, retryReport, reviewStory, reset
   }
 })

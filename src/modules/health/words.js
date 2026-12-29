@@ -11,6 +11,16 @@ export function nameOf (tag) {
 /** `nameOf` inside a sentence. */
 export const innerName = (tag) => nameOf(tag).replace(/^[A-Z](?![A-Z])/, (c) => c.toLowerCase())
 
+/** The tag for a `name` someone typed, such that `nameOf` reads as they wrote it: "Blood sugar" is `bloodSugar`. */
+export function tagOf (name) {
+  return (String(name).match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).reduce((tag, word) => {
+    const own = word.length > 1 && word === word.toUpperCase() ? word : word.toLowerCase()
+    if (!tag) return own
+    // A capital marks where a word begins only after a small letter or a digit.
+    return /[a-z\d]$/.test(tag) && /^[a-z]/i.test(own) ? tag + own[0].toUpperCase() + own.slice(1) : `${tag}_${own}`
+  }, '')
+}
+
 // How strong a correlation is, by its size.
 const STRENGTHS = [[0.7, 'strongly'], [0.4, 'clearly'], [0.2, 'weakly']]
 
