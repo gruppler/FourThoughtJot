@@ -45,9 +45,9 @@ test('the page shows the member’s own health, and asks before private content 
 test('a waiting reading is recorded when approved, and a story update when approved', async ({ page }) => {
   await login(page)
   await page.goto(`${node().appUrl}/health`)
-  const waiting = byTest(page, 'reading-proposal')
+  const waiting = byTest(page, 'reading-proposal').filter({ hasText: '97' })
   await expect(waiting).toContainText('97')
-  await expect(byTest(page, 'reading-proposal-late')).toHaveText('Will be recorded as today')
+  await expect(byTest(waiting, 'reading-proposal-late')).toHaveText('Will be recorded as today')
   await byTest(waiting, 'proposal-stake').click()
   await expect(waiting).toHaveCount(0)
   await expect(page.locator('[data-test="trend"][data-tag="bloodOxygen"]')).toContainText('97')
@@ -57,6 +57,32 @@ test('a waiting reading is recorded when approved, and a story update when appro
   await byTest(page, 'approve').click()
   await expect(byTest(page, 'draft')).toHaveCount(0)
   await expect(byTest(page, 'story-text')).toContainText('mood grew steadier')
+})
+
+test('a reading put away on one device is gone from another once the offer to undo ends', async ({ page, browser }) => {
+  await login(page)
+  const { dismissals } = await (await page.request.get(`${node().appUrl}${PREFIX}/api/nurse/stakes?conversation_id=jot-health-conversation`)).json()
+  test.skip(!dismissals, 'needs a Self-Health that dismisses a proposal')
+  const context = await browser.newContext()
+  const phone = await context.newPage()
+  await login(phone)
+  const pulse = (device) => byTest(device, 'reading-proposal').filter({ hasText: '61' })
+  for (const device of [page, phone]) {
+    await device.goto(`${node().appUrl}/health`)
+    await expect(pulse(device)).toHaveCount(1)
+  }
+  await byTest(pulse(page), 'proposal-discard').click()
+  await expect(byTest(page, 'set-aside')).toContainText('Put away')
+  await expect(byTest(page, 'set-aside')).not.toContainText('on this device')
+  await byTest(page, 'toast-undo').click()
+  await expect(pulse(page)).toHaveCount(1)
+  await byTest(pulse(page), 'proposal-discard').click()
+  await expect(byTest(page, 'set-aside')).toHaveCount(0, { timeout: 20_000 })
+  await expect(async () => {
+    await phone.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await expect(pulse(phone)).toHaveCount(0, { timeout: 1000 })
+  }).toPass()
+  await context.close()
 })
 
 test('something new the Doctor asks about can be tracked', async ({ page }) => {

@@ -6,7 +6,7 @@ import { RhizomeError } from './errors.js'
  * `RhizomeError('network')` only when offline or when `fetch` rejects. The
  * offline error is raised before any request and carries
  * `data: { unsent: true }`. A `file` is sent as a form's `file` field, in
- * place of a `body`.
+ * place of a `body`. A write begun as the page is left outlives it.
  */
 export function fetchTransport (base) {
   return async ({ method, path, query, body, file, headers }) => {
@@ -23,6 +23,8 @@ export function fetchTransport (base) {
     } else if (body !== undefined) {
       if (!h.has('content-type')) h.set('content-type', 'application/json')
       init.body = JSON.stringify(body)
+      // Browsers refuse a larger one that is to outlive its page.
+      if (globalThis.document?.visibilityState === 'hidden' && init.body.length < 10_000) init.keepalive = true
     }
 
     let status, text

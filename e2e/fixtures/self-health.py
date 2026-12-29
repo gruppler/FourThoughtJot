@@ -79,6 +79,11 @@ def seed_member(storage, scope):
             db.execute("INSERT INTO nurse_stakes (id,conversation_id,kind,status,payload_json,context_json,created_at) VALUES (?,?,?,?,?,?,?)",
                        ("e2e-reading", CONVERSATION, "trackable", "pending", json.dumps(payload),
                         json.dumps({"nurse_conversation_id": CONVERSATION}), (NOW - timedelta(days=1)).astimezone().isoformat()))
+            # And one to put away.
+            other = {**payload, "tag": "heartRate", "value": "61", "reasoning": "You counted it at rest."}
+            db.execute("INSERT INTO nurse_stakes (id,conversation_id,kind,status,payload_json,context_json,created_at) VALUES (?,?,?,?,?,?,?)",
+                       ("e2e-put-away", CONVERSATION, "trackable", "pending", json.dumps(other),
+                        json.dumps({"nurse_conversation_id": CONVERSATION}), NOW.astimezone().isoformat()))
         path = report_directory(config) / "e2e-report.json"
         atomic_write(path, {
             "report": {

@@ -42,7 +42,8 @@ export default {
   nurseReading: "The Nurse would record",
   nurseAsks: "The Nurse would note a link",
   recordedToday: "Will be recorded as today",
-  setAside: "Put away on this device",
+  setAside: "Put away",
+  setAsideHere: "Put away on this device",
   and: " and ",
 
   // Readings

@@ -53,7 +53,7 @@ export function useHealthApi () {
     runs: (agent) => get(`/api/${agent}/runs`),
     cancel: (agent, id) => post(`/api/${agent}/cancel/${at(id)}`, {}),
 
-    // What the Nurse proposed: `{ review, entries: [{ id, kind, status, payload, definition, created_at }] }`.
+    // What the Nurse proposed: `{ review, dismissals, entries: [{ id, kind, status, payload, definition, created_at }] }`.
     proposals: () => get('/api/nurse/stakes', { conversation_id: CONVERSATION }),
     // A reading's id comes back in `entries` the first time, and in `record_ids`
     // when it was approved before; a thought's always comes in `record_ids`.
@@ -75,6 +75,8 @@ export function useHealthApi () {
       original_scores: [original.verity, original.valence],
       ...(sameValue(references, original.references) ? {} : { references })
     }),
+    // Where Self-Health can (`dismissals`); doing it twice changes nothing.
+    dismissProposal: (id) => post(`/api/nurse/stakes/${at(id)}/dismiss`, { conversation_id: CONVERSATION }),
     nurseHistory: () => get('/api/nurse/history'),
     saveNurseHistory: ({ speaker_id, revision, messages, completed_run_id }) =>
       put('/api/nurse/history', { speaker_id, revision, messages, ...(completed_run_id ? { completed_run_id } : {}) }),

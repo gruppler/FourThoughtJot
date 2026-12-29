@@ -3,6 +3,7 @@
 Usage: propose.py <login> <thought>...
 
 REFERENCES in the environment lists, as JSON, the ids each thought refers to.
+With CONFIRM set, they are proposals of a chat that asks first (`confirm_stakes`).
 """
 import asyncio
 import json
@@ -21,6 +22,13 @@ def main(login, *thoughts):
     get_config().fourthought_db = str(Path.home() / ".rhizome" / "fourthought.db")
     account = next(a for a in AccountService().list_accounts() if a["account"]["login_name"] == login)
     speaker = account["speaker"]
+    if os.environ.get("CONFIRM"):
+        from rhizome.stake_proposals import StakeProposals, proposals_path
+        proposals = StakeProposals(proposals_path(get_config()))
+        for thought in thoughts:
+            proposals.create(speaker["speaker_id"], None, "speaker", {
+                "thought": thought, "type": "statement", "domain": "cognicism", "tier": "local", "verity": 0.7, "valence": 0.1})
+        return
     store = ChatStakes()
     context = {
         "speaker_id": speaker["speaker_id"],

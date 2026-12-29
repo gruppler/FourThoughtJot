@@ -124,7 +124,7 @@ Lately
 - The field and the conversation's message box share one draft (added 2026-12-23), so **Open the conversation** keeps what is typed, and so does coming back. It is held in memory only, and cleared when the account changes. If sending fails, the text returns to the field without the quoted question.
 - What the Nurse proposes waits for approval, as Iris's proposals do. The conversation and the Health page both show what is waiting.
 - Thoughts reuse `StakeProposal`. A reading gets a sibling card: name, value, unit, and the Nurse's note, with Stake.
-- Self-Health has no way to discard a proposal. **Not now** hides it on this device, with Undo **(call)**.
+- **Not now** hides a proposal on this device while Undo is offered. Then Self-Health dismisses it (`dismissals`), so it is gone on every device; with one that cannot, it stays hidden here until one can **(call)**.
 - Jot uses one fixed conversation ID, `jot-health-conversation`. Self-Health's storage is already separate for each account, so waiting proposals follow the person between devices. The messages are shared with Self-Health's own page, but proposals made there keep a different ID and are not shown.
 - **New conversation** clears the messages, on both pages. Waiting proposals stay, because they belong to the person rather than the messages.
 - Self-Health dates a reading when it is approved. A reading that has waited since an earlier day says "Will be recorded as today" on its card.

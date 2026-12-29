@@ -7,9 +7,12 @@ import { cleanEnv } from '../fixtures/process-utils.js'
 /** Has Iris propose `thoughts` to `who`, as her chat does on a node with a review queue. */
 const propose = (who, ...thoughts) => proposeWith([], who, ...thoughts)
 function proposeWith (references, who, ...thoughts) {
+  run({ REFERENCES: JSON.stringify(references) }, who, thoughts)
+}
+function run (env, who, thoughts) {
   const dir = resolve(process.env.RHIZOME_DIR || '../rhizome')
   execFileSync(join(dir, '.venv', 'bin', 'python'), [join(__dirname, '../fixtures/propose.py'), who, ...thoughts], {
-    cwd: dir, env: { ...cleanEnv(process.env, node().home), REFERENCES: JSON.stringify(references) }, stdio: 'pipe'
+    cwd: dir, env: { ...cleanEnv(process.env, node().home), ...env }, stdio: 'pipe'
   })
 }
 
@@ -50,6 +53,35 @@ test('what Iris proposes to the review queue is edited, staked, and discarded in
   await expect(byTest(page, 'proposal')).toHaveCount(0)
   await expect.poll(async () => (await (await page.request.get(`${node().appUrl}/api/chat/stakes`)).json()).entries.length).toBe(0)
   expect(await listOnNode(page, dropped)).toHaveLength(0)
+})
+
+test('a proposal discarded on one device is gone from another once the page is left', async ({ page, browser }) => {
+  const account = await login(page)
+  const { features = [] } = await (await page.request.get(`${node().appUrl}/api/chat/runs`)).json()
+  test.skip(!features.includes('stake_confirmation'), 'needs a Rhizome that asks before staking')
+  const [dropped, kept] = ['dropped', 'kept'].map((name) => `The ${unique(name)} lake is calm.`)
+  run({ CONFIRM: '1' }, account.login, [dropped, kept])
+  const context = await browser.newContext()
+  const phone = await context.newPage()
+  await login(phone)
+  for (const device of [page, phone]) {
+    await device.goto(`${node().appUrl}/chat`)
+    await expect(byTest(device, 'proposal')).toHaveCount(2)
+  }
+  const waiting = async () => (await (await page.request.get(`${node().appUrl}/api/chat/proposals`)).json()).proposals.map((p) => p.thought)
+  await byTest(byTest(page, 'proposal').filter({ hasText: dropped }).first(), 'proposal-discard').click()
+  await expect(byTest(page, 'proposal')).toHaveCount(1)
+  expect(await waiting()).toEqual([dropped, kept])
+  // Closed at once, well before the offer to undo ends.
+  await page.close({ runBeforeUnload: false })
+  const left = async () => (await (await phone.request.get(`${node().appUrl}/api/chat/proposals`)).json()).proposals.map((p) => p.thought)
+  await expect.poll(left).toEqual([kept])
+  await phone.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await expect(byTest(phone, 'proposal')).toHaveCount(1)
+  await byTest(phone, 'proposal-discard').click()
+  await phone.goto(`${node().appUrl}/`)
+  await expect.poll(left).toEqual([])
+  await context.close()
 })
 
 test('references are removed from a proposal before it is staked', async ({ page }) => {

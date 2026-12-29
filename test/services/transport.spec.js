@@ -75,6 +75,17 @@ describe('fetchTransport', () => {
     expect(seen.headers).toEqual({ 'content-type': 'application/json', 'x-rhizome-csrf': 'tok' })
   })
 
+  it('has a small write begun as the page is left outlive it', async () => {
+    const fetched = vi.fn(async () => new Response('{}'))
+    vi.stubGlobal('fetch', fetched)
+    const send = (body) => fetchTransport(NODE)({ method: 'POST', path: '/x', body })
+    await send({ a: 1 })
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    await send({ a: 1 })
+    await send({ a: 'x'.repeat(10_000) })
+    expect(fetched.mock.calls.map(([, init]) => init.keepalive)).toEqual([undefined, true, undefined])
+  })
+
   it('lets caller headers override Content-Type', async () => {
     let type
     server.use(http.post(NODE + '/x', ({ request }) => {

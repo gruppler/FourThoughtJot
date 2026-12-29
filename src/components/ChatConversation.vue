@@ -606,6 +606,7 @@ import ChatDocuments from "components/ChatDocuments.vue";
 import ChatRecorder from "components/ChatRecorder.vue";
 import ChatPanel from "components/ChatPanel.vue";
 import { canRecord, useRecorder } from "src/composables/recorder.js";
+import { usePageVisibility } from "src/composables/page-visibility.js";
 import UndoToast from "components/UndoToast.vue";
 import ThoughtReference from "components/ThoughtReference.vue";
 import { splitReferences } from "src/utils/chat-references.js";
@@ -889,8 +890,12 @@ export default defineComponent({
     const versionOf = (message) => Math.max(0, message.versions?.findIndex((v) => v.content === message.content) ?? 0);
     // A deletion can be undone for a while (`UndoToast`), then the offer goes.
     const UNDO_MS = 10000;
-    // Leaving takes the offer to undo a discard with it.
-    onBeforeUnmount(() => chat.settleDiscard());
+    usePageVisibility({
+      // Leaving takes the offer to undo a discard with it, so the node need not wait for this device to come back.
+      left: () => chat.settleDiscard(),
+      // One staked or discarded on another device meanwhile goes here too.
+      shown: () => { if (chat.loaded && !chat.running) chat.loadProposals(); },
+    });
 
     // The page scrolls, not the messages: its own scrollbar, at its edge.
     const headerEl = ref(null);

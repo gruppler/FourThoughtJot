@@ -156,6 +156,9 @@ export const useHealthStore = defineStore('health', () => {
   /** Tells the Nurse `prompt` outside the conversation. Resolves `{ before, after, said }`, or null once the session ended. */
   const tell = (prompt, valid, then) => quietly(async () => {
     const api = useHealthApi()
+    // The Nurse is to know what was put away before it answers.
+    await useSetAsideStore().settle()
+    if (!valid()) return null
     const before = (await api.proposals()).entries
     if (!valid()) return null
     const id = await api.run('nurse', { prompt, agent_kwargs: { history: [], conversation_id: CONVERSATION } })

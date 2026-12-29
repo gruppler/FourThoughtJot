@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
 import { rhizome } from '../../msw/handlers.js'
 import { proposed, reading, stamp } from '../../msw/self-health.js'
@@ -9,6 +9,7 @@ import { useSessionStore } from 'src/stores/session.js'
 
 installQuasarPlugin()
 setupPage()
+afterEach(() => vi.restoreAllMocks())
 
 const thought = () => { rhizome.state.entries.push({ ...rhizome.state.entries[0], id: 90, thought: 'Slept seven hours.', domain: 'health', tier: 'private' }) }
 const honest = ({ prompt }) => {
@@ -95,6 +96,25 @@ describe('what waits', () => {
     await find('toast-undo').trigger('click')
     await until(() => find('reading-proposal').exists())
     expect(calls).toEqual([])
+  })
+
+  it('has it dismissed once the offer to undo ends, or the page is left', async () => {
+    const { find, state } = await openHealth('/health', waiting())
+    const [proposal] = state.proposals
+    await find('proposal-discard').trigger('click')
+    await until(() => find('toast-undo').exists())
+    expect(proposal.status).toBe('pending')
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    document.dispatchEvent(new Event('visibilitychange'))
+    await until(() => proposal.status === 'dismissed' && !find('toast-undo').exists())
+  })
+
+  it('drops one put away on another device when the page is looked at again', async () => {
+    const { find, state } = await openHealth('/health', waiting())
+    await until(() => find('reading-proposal').exists())
+    state.proposals[0].status = 'dismissed'
+    document.dispatchEvent(new Event('visibilitychange'))
+    await until(() => !find('reading-proposal').exists())
   })
 })
 

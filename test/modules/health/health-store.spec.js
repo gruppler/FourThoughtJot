@@ -234,17 +234,97 @@ describe('answerPrediction', () => {
 })
 
 describe('proposals put away', () => {
-  it('stay hidden on this device until undone', async () => {
-    const { nurse, state, health } = await opened()
-    state.proposals.push({ id: 'p-a', status: 'pending', created_at: stamp(1), ...proposed('mood', 7) })
+  const mood = () => ({ id: 'p-a', status: 'pending', created_at: stamp(1), ...proposed('mood', 7) })
+  const kept = () => Object.keys(localStorage).filter((k) => k.startsWith('jot-health-hidden:'))
+  const ids = (nurse) => nurse.proposals.map((p) => p.id)
+
+  it('are hidden here while that can be undone, then gone from every device', async () => {
+    const { nurse, state } = await opened({ proposals: [mood(), { ...mood(), id: 'p-b' }] })
+    const setAside = useSetAsideStore()
     await nurse.loadProposals()
     await nurse.discardProposal('p-a')
-    expect(nurse.proposals).toEqual([])
-    await health.loadAll()
-    expect(nurse.proposals).toEqual([])
-    useSetAsideStore().undo()
+    expect(ids(nurse)).toEqual(['p-b'])
+    // Read again meanwhile, it stays hidden, and on offer.
     await nurse.loadProposals()
-    expect(nurse.proposals.map((p) => p.id)).toEqual(['p-a'])
+    expect(ids(nurse)).toEqual(['p-b'])
+    expect(state.proposals[0].status).toBe('pending')
+    setAside.undo()
+    await nurse.loadProposals()
+    expect(ids(nurse)).toEqual(['p-a', 'p-b'])
+    expect(kept()).toEqual([])
+
+    // The next one put away makes the last final.
+    await nurse.discardProposal('p-a')
+    await nurse.discardProposal('p-b')
+    await vi.waitFor(() => expect(state.proposals.map((p) => p.status)).toEqual(['dismissed', 'pending']))
+    expect(setAside.last).toEqual(['p-b'])
+    await setAside.settle()
+    expect(state.proposals[1].status).toBe('dismissed')
+    expect(kept()).toEqual([])
+  })
+
+  it('are dismissed before the Nurse is asked anything', async () => {
+    const { nurse, health, state, calls } = await opened({ proposals: [mood(), { ...mood(), id: 'p-b' }] })
+    await nurse.load()
+    await vi.waitFor(() => expect(ids(nurse)).toHaveLength(2))
+    const order = () => calls.map((c) => c.path.split('/').at(-1)).filter((name) => ['dismiss', 'run'].includes(name))
+    await nurse.discardProposal('p-a')
+    await nurse.send('What next?')
+    expect(order()).toEqual(['dismiss', 'run'])
+    await nurse.discardProposal('p-b')
+    await health.saveReading('mood', 5)
+    expect(order()).toEqual(['dismiss', 'run', 'dismiss', 'run'])
+    expect(state.proposals.slice(0, 2).map((p) => p.status)).toEqual(['dismissed', 'dismissed'])
+  })
+
+  it('stay hidden here when Self-Health does not dismiss them, until it does', async () => {
+    const { nurse, state } = await opened({ proposals: [mood()] })
+    await nurse.loadProposals()
+    state.failing.dismiss = 'Busy'
+    await nurse.discardProposal('p-a')
+    await useSetAsideStore().settle()
+    expect(kept()).toHaveLength(1)
+    state.failing = {}
+    await nurse.loadProposals()
+    expect(ids(nurse)).toEqual([])
+    await vi.waitFor(() => expect(kept()).toEqual([]))
+    expect(state.proposals[0].status).toBe('dismissed')
+  })
+
+  it('are hidden on this device where Self-Health cannot dismiss, and dismissed once it can', async () => {
+    const { nurse, state } = await opened({ proposals: [mood()], dismissals: false })
+    const setAside = useSetAsideStore()
+    await nurse.loadProposals()
+    await nurse.discardProposal('p-a')
+    await setAside.settle()
+    await nurse.loadProposals()
+    expect(ids(nurse)).toEqual([])
+    expect(kept()).toHaveLength(1)
+    state.dismissals = true
+    await nurse.loadProposals()
+    expect(ids(nurse)).toEqual([])
+    await vi.waitFor(() => expect(kept()).toEqual([]))
+    expect(state.proposals[0].status).toBe('dismissed')
+  })
+
+  it('are forgotten once no longer waiting', async () => {
+    const { nurse, state } = await opened({ proposals: [mood()], dismissals: false })
+    await nurse.loadProposals()
+    await nurse.discardProposal('p-a')
+    state.proposals[0].status = 'staked'
+    await nurse.loadProposals()
+    expect(kept()).toEqual([])
+  })
+
+  it('touch nothing of an account that came meanwhile', async () => {
+    const { nurse } = await opened({ proposals: [mood()] })
+    const setAside = useSetAsideStore()
+    await nurse.loadProposals()
+    await nurse.discardProposal('p-a')
+    const settled = setAside.settle()
+    setAside.reset()
+    await settled
+    expect(kept()).toHaveLength(1)
   })
 })
 

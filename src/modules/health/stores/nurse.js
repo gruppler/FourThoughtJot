@@ -24,6 +24,9 @@ const backend = () => {
       while (quietRun && valid()) await quietRun.catch(() => {})
       // Stopped, or another account's turn, since: nothing is to be asked.
       if (!valid()) return { run_id: null }
+      // The Nurse is to know what was put away before it answers.
+      await useSetAsideStore().settle()
+      if (!valid()) return { run_id: null }
       const run_id = await api.run('nurse', {
         prompt,
         ...(recording_id ? { recording_id } : {}),
@@ -37,12 +40,12 @@ const backend = () => {
     removeChatDocument: api.removeDocument,
     clearChatDocuments: api.clearDocuments,
     async stakeQueue () {
-      const { review, reference_edits, entries } = await api.proposals()
+      const { review, reference_edits, dismissals, entries } = await api.proposals()
       return {
         conversation_id: CONVERSATION,
         review,
         reference_edits,
-        entries: useSetAsideStore().shown(entries)
+        entries: useSetAsideStore().shown(entries, dismissals)
           .filter((e) => e.kind !== 'definition')
           // A reading is drawn by its `kind`, with what it measures.
           .map((e) => ({ ...e, payload: { ...e.payload, kind: e.kind, definition: e.definition } }))
@@ -51,7 +54,7 @@ const backend = () => {
     editQueuedStake: api.editProposal,
     approveQueuedStake: api.approve,
     async discardProposal (id) {
-      useSetAsideStore().hide([id])
+      useSetAsideStore().hide(id)
       return { hidden: true }
     }
   }
@@ -59,7 +62,7 @@ const backend = () => {
 
 /**
  * The conversation with the Nurse. What it proposes is about the person's
- * health, so edits to it are not kept in the browser. "Not now" hides one here,
+ * health, so edits to it are not kept in the browser. "Not now" puts one away,
  * with an undo of its own (`useSetAsideStore`).
  */
 export const useNurseStore = createChatStore('health-nurse', { api: backend, socketPath: NURSE_SOCKET, keepsEdits: false, undoesDiscards: false })

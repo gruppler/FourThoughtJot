@@ -35,6 +35,8 @@ export function selfHealth (changes = {}) {
     reports: [],
     story: { active_version: 'health_mark_1', draft: null, versions: [{ version: 'health_mark_1', case_study: '', approved: true, mode: 'baseline' }] },
     review: true,
+    // Whether it can dismiss a proposal; an older one cannot.
+    dismissals: true,
     proposals: [],
     messages: [],
     revision: 0,
@@ -102,7 +104,12 @@ export function selfHealth (changes = {}) {
       const version = url.searchParams.get('version') ?? state.story.active_version
       return { bundle: [...state.story.versions, state.story.draft].find((v) => v?.version === version), active_version: state.story.active_version }
     },
-    'GET /api/nurse/stakes': () => ({ review: state.review, reference_edits: true, entries: state.proposals }),
+    'GET /api/nurse/stakes': () => ({
+      review: state.review,
+      reference_edits: true,
+      ...(state.dismissals ? { dismissals: true } : {}),
+      entries: state.proposals.filter((p) => p.status !== 'dismissed')
+    }),
     'GET /api/nurse/history': () => ({ speaker_id: 'spk-alice', revision: state.revision, messages: state.messages }),
     'PUT /api/nurse/history': async ({ request }) => {
       const { messages } = await wrote(request)
@@ -173,6 +180,14 @@ export function selfHealth (changes = {}) {
         return HttpResponse.json({ result: { logged: 1, entries: [{ ...entry, id: found.record_id }], description: 'Logged 1 entries' } })
       }
       return HttpResponse.json({ result: { logged: 1, record_ids: [found.record_id] } })
+    }),
+    http.post(`${BASE}/api/nurse/stakes/:id/dismiss`, async ({ request, params }) => {
+      if (!state.dismissals) return HttpResponse.json({ error: 'Not Found' }, { status: 404 })
+      await wrote(request)
+      const found = state.proposals.find((p) => p.id === params.id)
+      if (state.failing.dismiss) return HttpResponse.json({ error: state.failing.dismiss }, { status: 400 })
+      found.status = 'dismissed'
+      return HttpResponse.json({ status: found.status })
     }),
     ...Object.entries(handlers).map(([key, answer]) => {
       const [method, path] = key.split(' ')

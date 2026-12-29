@@ -12,6 +12,7 @@
 import { defineComponent } from "vue";
 import { useI18n } from "vue-i18n";
 import StakeProposal from "components/StakeProposal.vue";
+import { usePageVisibility } from "src/composables/page-visibility.js";
 import { useNurseStore } from "../stores/nurse.js";
 import HealthSection from "./HealthSection.vue";
 import ReadingProposal from "./ReadingProposal.vue";
@@ -21,7 +22,12 @@ import SetAsideUndo from "./SetAsideUndo.vue";
 export default defineComponent({
   name: "WaitingProposals",
   components: { HealthSection, ReadingProposal, SetAsideUndo, StakeProposal },
-  setup: () => ({ t: useI18n().t, nurse: useNurseStore() }),
+  setup() {
+    const nurse = useNurseStore();
+    // One staked or put away on another device meanwhile goes here too.
+    usePageVisibility({ shown: () => nurse.loadProposals() });
+    return { t: useI18n().t, nurse };
+  },
 });
 </script>
 

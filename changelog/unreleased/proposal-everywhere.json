@@ -1,0 +1,9 @@
+{
+  "bump": "patch",
+  "changes": [
+    {
+      "type": "fixed",
+      "description": "A proposed stake you discard, or put away with Not now, is gone from all of your devices once the offer to undo ends."
+    }
+  ]
+}
