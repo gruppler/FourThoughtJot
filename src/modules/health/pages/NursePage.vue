@@ -1,5 +1,5 @@
 <template>
-  <chat-conversation :title="t('health.nurse')" :allowed="health.inference?.available !== false" place-key="health-nurse">
+  <chat-conversation :title="t('health.nurse')" :allowed="health.inference?.available !== false" :place-key="NURSE_PLACE">
     <template #empty>{{ t("health.intro") }}</template>
     <template #not-allowed><agents-unavailable /></template>
     <template #proposal="{ proposal, indent }">
@@ -18,7 +18,7 @@ import StakeProposal from "components/StakeProposal.vue";
 import AgentsUnavailable from "../components/AgentsUnavailable.vue";
 import ReadingProposal from "../components/ReadingProposal.vue";
 import SetAsideUndo from "../components/SetAsideUndo.vue";
-import { useHealthPage, useNurseConversation } from "../nurse-conversation.js";
+import { NURSE_PLACE, useHealthPage, useNurseConversation } from "../nurse-conversation.js";
 
 /** The conversation with the Nurse, and what it proposes to record. */
 export default defineComponent({
@@ -26,7 +26,7 @@ export default defineComponent({
   components: { AgentsUnavailable, ChatConversation, ReadingProposal, SetAsideUndo, StakeProposal },
   setup() {
     useNurseConversation();
-    return { t: useI18n().t, health: useHealthPage() };
+    return { NURSE_PLACE, t: useI18n().t, health: useHealthPage() };
   },
 });
 </script>

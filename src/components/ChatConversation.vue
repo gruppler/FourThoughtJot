@@ -495,20 +495,6 @@
               <q-tooltip>{{ t("documentsFor", { name: irisName }) }}</q-tooltip>
             </q-btn>
             <q-btn
-              v-if="documents.available && session.canStake"
-              data-test="chat-record"
-              round
-              flat
-              :color="recording ? 'negative' : shown === 'recording' ? 'primary' : undefined"
-              :icon="recording ? icons.stop : icons.record"
-              :aria-label="recordLabel"
-              :aria-expanded="String(shown === 'recording')"
-              :disable="recorder.state.value === 'idle' && chat.running"
-              @click="record"
-            >
-              <q-tooltip>{{ recordLabel }}</q-tooltip>
-            </q-btn>
-            <q-btn
               v-if="features.commands"
               data-test="chat-commands-open"
               round
@@ -539,7 +525,16 @@
             @keydown.up="moveCommand($event, -1)"
             @keydown.tab.exact="pickCommand"
             @keydown.esc="closePanel"
-          />
+          >
+            <template v-if="canTalk" #append>
+              <record-button
+                :recorder="recorder"
+                :open="shown === 'recording'"
+                :disable="talkBlocked"
+                @update:open="(open) => (open ? openPanel('recording') : closePanel())"
+              />
+            </template>
+          </q-input>
           <q-btn
             v-if="chat.running"
             data-test="stop"
@@ -604,8 +599,9 @@ import ChatText from "components/ChatText.vue";
 import ChatReferences from "components/ChatReferences.vue";
 import ChatDocuments from "components/ChatDocuments.vue";
 import ChatRecorder from "components/ChatRecorder.vue";
+import RecordButton from "components/RecordButton.vue";
 import ChatPanel from "components/ChatPanel.vue";
-import { canRecord, useRecorder } from "src/composables/recorder.js";
+import { useChatRecording } from "src/composables/chat-recording.js";
 import { usePageVisibility } from "src/composables/page-visibility.js";
 import UndoToast from "components/UndoToast.vue";
 import ThoughtReference from "components/ThoughtReference.vue";
@@ -633,7 +629,7 @@ const REGENERATE_HINTS = [
 
 export default defineComponent({
   name: "ChatConversation",
-  components: { StakeProposal, ChatReferences, ChatText, ChatDocuments, ChatRecorder, ChatPanel, ThoughtReference, UndoToast },
+  components: { StakeProposal, ChatReferences, ChatText, ChatDocuments, ChatRecorder, ChatPanel, RecordButton, ThoughtReference, UndoToast },
   props: {
     title: { type: String, required: true },
     // Whether this account may talk to the agent.
@@ -763,31 +759,18 @@ export default defineComponent({
     }
 
     // What was said is saved as a document, and Iris proposes thoughts from it.
-    async function saveTranscript(text) {
-      const name = `Transcript-${new Date().toISOString().replace(/[:.]/g, "-")}.txt`;
-      const [saved] = await documents.add([new File([text], name, { type: "text/plain" })]);
-      if (!saved) return false;
+    function reviewTranscript(saved) {
       // One to review once Iris is free waits among the documents.
       if (chat.running) openPanel("documents");
       else {
         chat.reviewRecording(saved);
         scrollDown();
       }
-      return true;
     }
-    const recorder = useRecorder({ save: saveTranscript });
-    const recording = computed(() => recorder.state.value === "recording");
-    const recordLabel = computed(() => (recording.value ? t("Stop recording") : canRecord() ? t("Record what you say") : t("Dictate thoughts")));
-    // Its panel can be closed, or make way for another, while it records on.
-    function record() {
-      if (recording.value) {
-        openPanel("recording");
-        recorder.stop();
-      } else if (recorder.state.value === "idle") {
-        openPanel("recording");
-        recorder.start();
-      } else togglePanel("recording");
-    }
+    const { recorder, offered: canTalk, blocked: talkBlocked } = useChatRecording({
+      review: reviewTranscript,
+      place: props.placeKey === "conversation" ? "" : props.placeKey,
+    });
     watch(recorder.state, (state) => {
       // Words not saved ask for attention; those saved are done with.
       if (state === "draft") openPanel("recording");
@@ -1043,7 +1026,6 @@ export default defineComponent({
       shown,
       togglePanel,
       closePanel,
-      record,
       moveCommand,
       pickCommand,
       runCommand,
@@ -1053,8 +1035,9 @@ export default defineComponent({
       dragOver,
       drop,
       recorder,
-      recordLabel,
-      recording,
+      canTalk,
+      talkBlocked,
+      openPanel,
       clear,
       referencesOf,
       irisName,
@@ -1375,6 +1358,19 @@ export default defineComponent({
 }
 .chat-page__tools {
   gap: 8px;
+}
+/* The microphone stays at the foot of a message box that grows, by its last line. */
+.chat-page__input :deep(.q-field__control) {
+  min-height: 44px;
+  padding-right: 4px;
+}
+.chat-page__input :deep(.q-field__control-container) {
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+.chat-page__input :deep(.q-field__append) {
+  align-self: flex-end;
+  height: 44px;
 }
 .chat-page__composer--stacked {
   display: grid;

@@ -3,7 +3,7 @@
   "changes": [
     {
       "type": "added",
-      "description": "Where the node also serves Self-Health, a Health page lets you tell its Nurse how you are, log readings, and see your trends and all of your health thoughts."
+      "description": "Where the node also serves Self-Health, a Health page lets you tell its Nurse how you are, in writing or aloud, log readings, and see your trends and all of your health thoughts."
     },
     {
       "type": "added",

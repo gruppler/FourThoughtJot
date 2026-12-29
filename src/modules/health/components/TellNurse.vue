@@ -1,18 +1,23 @@
 <template>
   <q-card flat bordered data-test="tell-nurse">
     <q-card-section class="jot-stack tell-nurse">
+      <chat-recorder class="tell-nurse__recorder" :open="talking" :recorder="recorder" @close="talking = false" />
       <form class="row items-end no-wrap tell-nurse__row" @submit.prevent="send">
         <q-input
           ref="input"
           v-model="health.draft"
           data-test="tell-input"
-          class="col"
+          class="col tell-nurse__input"
           autogrow
           outlined
           :label="t('health.howAreYou')"
           :disable="sending"
           @keydown.enter.exact="enter"
-        />
+        >
+          <template v-if="canTalk" #append>
+            <record-button v-model:open="talking" :recorder="recorder" :disable="talkBlocked" />
+          </template>
+        </q-input>
         <q-btn
           data-test="tell-send"
           class="jot-square44 tell-nurse__send"
@@ -54,11 +59,16 @@
 </template>
 
 <script>
-import { defineComponent, ref } from "vue";
+import { defineComponent, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import ICONS from "src/icons.js";
 import { useSessionStore } from "src/stores/session.js";
+import ChatRecorder from "components/ChatRecorder.vue";
+import RecordButton from "components/RecordButton.vue";
+import { useChatRecording } from "src/composables/chat-recording.js";
+import { useConversation } from "src/composables/conversation.js";
+import { NURSE_PLACE } from "../nurse-conversation.js";
 import { useHealthStore } from "../stores/health.js";
 import { useNurseStore } from "../stores/nurse.js";
 
@@ -67,10 +77,12 @@ const SUGGESTIONS = ["sleptWell", "headache", "tookReading"];
 /**
  * The field that sends a message to the Nurse and opens the conversation,
  * where the answer comes, with the field's question, and that the page asked it, quoted above. What is written stays until it is sent.
+ * What is said to its microphone goes to the Nurse as in the conversation, which opens for it.
  * `suggest` offers a few beginnings, which fill the field without sending.
  */
 export default defineComponent({
   name: "TellNurse",
+  components: { ChatRecorder, RecordButton },
   props: {
     suggest: { type: Boolean, default: false },
     intro: { type: Boolean, default: false },
@@ -119,7 +131,33 @@ export default defineComponent({
       nurse.send(prompt).then((sent) => { if (!sent && !health.draft && who() === mine) health.draft = text; });
       router.push("/health/chat");
     }
-    return { t, icons: ICONS, SUGGESTIONS, health, nurse, input, sending, failed, fill, enter, send };
+
+    const { documents } = useConversation();
+    onMounted(() => { if (documents.available === null) documents.load(); });
+    const talking = ref(false);
+    let heard = null;
+    const { recorder, offered: canTalk, blocked: talkBlocked } = useChatRecording({
+      place: NURSE_PLACE,
+      async ready() {
+        failed.value = "";
+        if (!nurse.loaded) await nurse.load();
+        if (!nurse.loaded) failed.value = t("health.unreachable");
+        return nurse.loaded;
+      },
+      review: (saved) => { heard = saved; },
+    });
+    watch(recorder.state, (state) => {
+      if (state === "draft") talking.value = true;
+      if (state !== "idle") return;
+      if (!recorder.problem.value) talking.value = false;
+      // Only once its words are no longer a draft, which the conversation would take up again.
+      if (!heard) return;
+      // While the Nurse answers something else, the recording waits among the conversation's documents.
+      if (!nurse.running) nurse.reviewRecording(heard);
+      heard = null;
+      router.push("/health/chat");
+    }, { immediate: true });
+    return { t, icons: ICONS, talking, recorder, canTalk, talkBlocked, SUGGESTIONS, health, nurse, input, sending, failed, fill, enter, send };
   },
 });
 </script>
@@ -133,6 +171,12 @@ export default defineComponent({
 }
 .tell-nurse__send {
   margin-bottom: 6px;
+}
+.tell-nurse__input :deep(.q-field__append) {
+  align-self: flex-end;
+}
+.tell-nurse__recorder {
+  margin: -8px -16px 0;
 }
 .tell-nurse__suggestions {
   gap: 8px;

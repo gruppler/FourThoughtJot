@@ -5,6 +5,9 @@ import { NURSE_COMMANDS } from './nurse-commands.js'
 import { useHealthStore } from './stores/health.js'
 import { useNurseDocumentsStore, useNurseStore } from './stores/nurse.js'
 
+/** Names what is kept for the conversation with the Nurse, apart from Iris's. */
+export const NURSE_PLACE = 'health-nurse'
+
 /** Makes the chat's parts below this page the Nurse's: its proposals, documents, and name. Returns its chat store. */
 export function useNurseConversation () {
   const chat = useNurseStore()

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
 import { rhizome } from '../../msw/handlers.js'
 import { proposed, reading, stamp } from '../../msw/self-health.js'
+import { fakeSpeech } from '../../fakes/speech.js'
 import { openHealth, until } from './mount.js'
 import { setupPage } from './setup-page.js'
 import { useNurseStore } from 'src/modules/health/stores/nurse.js'
@@ -171,6 +172,56 @@ describe('telling the Nurse', () => {
     await until(() => find('tell-error').exists())
     expect(router.currentRoute.value.path).toBe('/health')
     expect(health.draft).toBe('I slept badly')
+  })
+})
+
+describe('speaking to the Nurse', () => {
+  const say = async ({ find }, speech, text) => {
+    await until(() => find('chat-record').exists())
+    await find('chat-record').trigger('click')
+    await until(() => find('chat-record').attributes('aria-label') === 'Stop recording')
+    speech.hear([text, true])
+    await until(() => find('recorder-words').exists())
+    await find('chat-record').trigger('click')
+  }
+
+  it('saves what was said, and has the Nurse review it in the conversation', async () => {
+    const speech = fakeSpeech()
+    const page = await openHealth()
+    await say(page, speech, 'I slept badly.')
+    await until(() => page.runsOf('nurse').length)
+    expect(page.router.currentRoute.value.path).toBe('/health/chat')
+    expect(page.state.documents).toEqual([expect.objectContaining({ name: expect.stringMatching(/^Transcript-/), text: 'I slept badly.' })])
+    expect(page.runsOf('nurse')).toEqual([expect.objectContaining({ recording_id: 'd1' })])
+    // The conversation does not take the words up again.
+    expect(page.find('chat-recorder').exists()).toBe(false)
+  })
+
+  it('keeps the words, for the Nurse alone, when Self-Health does not answer', async () => {
+    const speech = fakeSpeech()
+    const page = await openHealth('/health', { failing: { '/api/nurse/history': { status: 502 } } })
+    await say(page, speech, 'I slept badly.')
+    await until(() => page.find('tell-error').exists())
+    expect(page.find('recorder-words').element.value).toBe('I slept badly.\n')
+    expect(page.state.documents).toBeUndefined()
+    expect(Object.keys(sessionStorage).filter((key) => key.startsWith('fourthought-transcript:'))).toEqual([expect.stringMatching(/^fourthought-transcript:health-nurse:/)])
+  })
+
+  it('opens the conversation, where the recording waits, while the Nurse answers something else', async () => {
+    const speech = fakeSpeech()
+    const page = await openHealth()
+    await until(() => page.find('chat-record').exists())
+    await page.find('chat-record').trigger('click')
+    await until(() => page.find('chat-record').attributes('aria-label') === 'Stop recording')
+    speech.hear(['I slept badly.', true])
+    const nurse = useNurseStore()
+    await nurse.load()
+    const review = vi.spyOn(nurse, 'reviewRecording')
+    nurse.running = true
+    await page.find('chat-record').trigger('click')
+    await until(() => page.router.currentRoute.value.path === '/health/chat')
+    expect(review).not.toHaveBeenCalled()
+    expect(page.state.documents).toHaveLength(1)
   })
 })
 

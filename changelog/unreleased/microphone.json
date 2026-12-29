@@ -1,0 +1,9 @@
+{
+  "bump": "patch",
+  "changes": [
+    {
+      "type": "changed",
+      "description": "In chat, the microphone is now inside the message box."
+    }
+  ]
+}

@@ -126,7 +126,13 @@ export function selfHealth (changes = {}) {
       state.inference = { available: true, reason: '', can_configure: true }
       return state.models.settings
     },
-    'GET /api/nurse/documents': () => ({ documents: [] })
+    'GET /api/nurse/documents': () => ({ documents: state.documents ?? [] }),
+    'POST /api/nurse/documents': async ({ request }) => {
+      const file = (await request.formData()).get('file')
+      const document = { id: `d${(state.documents ?? []).length + 1}`, name: file.name, text: await file.text() }
+      state.documents = [...(state.documents ?? []), document]
+      return { document }
+    }
   }
   for (const action of ['approve', 'dismiss', 'restore']) {
     handlers[`POST /api/specialist/${action}`] = async ({ request }) => {

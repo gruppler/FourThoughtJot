@@ -42,6 +42,32 @@ test('the page shows the member’s own health, and asks before private content 
   expect(runs).toEqual([])
 })
 
+for (const width of [390, 1280]) {
+  test(`the field for the Nurse has its microphone inside, at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await page.addInitScript(() => {
+      for (const name of ['SpeechRecognition', 'webkitSpeechRecognition']) Object.defineProperty(window, name, { value: undefined })
+    })
+    await login(page)
+    for (const [path, button] of [['/health', 'tell-nurse'], ['/health/chat', 'composer']]) {
+      await page.goto(`${node().appUrl}${path}`)
+      const field = byTest(page, button).locator('.q-field__control').first()
+      const mic = field.locator('[data-test="chat-record"]')
+      await expect(mic).toBeVisible()
+      const [box, at] = [await field.boundingBox(), await mic.boundingBox()]
+      expect(at.x + at.width).toBeLessThanOrEqual(box.x + box.width)
+      expect(at.y + at.height).toBeLessThanOrEqual(box.y + box.height)
+      if (process.env.JOT_E2E_SHOTS) await page.screenshot({ path: `${process.env.JOT_E2E_SHOTS}/mic-${button}-${width}.png` })
+      await mic.click()
+      await expect(byTest(page, 'recorder-words')).toBeFocused()
+      await page.waitForTimeout(400)
+      if (process.env.JOT_E2E_SHOTS) await page.screenshot({ path: `${process.env.JOT_E2E_SHOTS}/mic-${button}-open-${width}.png` })
+      await byTest(page, 'recorder-discard').click()
+      await expect(byTest(page, 'chat-recorder')).toHaveCount(0)
+    }
+  })
+}
+
 test('a waiting reading is recorded when approved, and a story update when approved', async ({ page }) => {
   await login(page)
   await page.goto(`${node().appUrl}/health`)

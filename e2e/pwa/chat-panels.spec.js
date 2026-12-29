@@ -28,6 +28,15 @@ for (const width of [390, 1280]) {
     const composer = await byTest(page, 'composer').boundingBox()
     // The commands' button is the last of the tools: beside the message on a wide screen.
     await expect(byTest(page, 'chat-tools').getByRole('button').last()).toHaveAttribute('data-test', 'chat-commands-open')
+    // The microphone is inside the message box, by its last line as it grows.
+    const field = byTest(page, 'composer').locator('.q-field__control')
+    await byTest(page, 'input').fill('One\nTwo\nThree')
+    const [box, mic] = [await field.boundingBox(), await field.locator('[data-test="chat-record"]').boundingBox()]
+    expect(mic.x + mic.width).toBeLessThanOrEqual(box.x + box.width)
+    expect(box.y + box.height - (mic.y + mic.height)).toBeLessThanOrEqual(4)
+    expect(mic.y).toBeGreaterThan(box.y)
+    if (process.env.JOT_E2E_SHOTS) await page.screenshot({ path: `${process.env.JOT_E2E_SHOTS}/mic-chat-${width}.png` })
+    await byTest(page, 'input').fill('')
     const looks = []
     for (const [button, panel] of PANELS) {
       await byTest(page, button).click()

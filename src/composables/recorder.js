@@ -29,10 +29,11 @@ export function canRecord () {
  *
  * `words` are those recognised so far. `stop()` ends the recording, whether or
  * not the browser says it has, and saves its words with `save(text)`, which resolves whether they were; `keep()`
- * tries that again and `discard()` drops them. `problem` is an i18n key, or
+ * tries that again and `discard()` drops them. `place` names whose draft it is,
+ * where there is more than one conversation. `problem` is an i18n key, or
  * null.
  */
-export function useRecorder ({ save, lang = globalThis.navigator.language || 'en-US' }) {
+export function useRecorder ({ save, place = '', lang = globalThis.navigator.language || 'en-US' }) {
   const session = useSessionStore()
   const state = ref('idle')
   const words = ref('')
@@ -47,7 +48,7 @@ export function useRecorder ({ save, lang = globalThis.navigator.language || 'en
   let rest = ''
   let stopping = false
 
-  const key = () => `${PREFIX}${session.nodeUrl}\n${session.speakerId}`
+  const key = () => `${PREFIX}${place && `${place}:`}${session.nodeUrl}\n${session.speakerId}`
   function keepDraft (text) {
     try {
       if (text) globalThis.sessionStorage.setItem(key(), text)

@@ -1798,6 +1798,7 @@ describe('ChatPage with documents', () => {
 
     it('is saved as a document, which Iris reviews', async () => {
       const { wrapper } = await ready()
+      expect(find(wrapper, 'composer').find('.chat-page__input [data-test="chat-record"]').exists()).toBe(true)
       const button = () => wrapper.findAllComponents(QBtn).find((b) => b.attributes('data-test') === 'chat-record')
       expect(await tooltip(button())).toBe('Record what you say')
       await record(wrapper)
