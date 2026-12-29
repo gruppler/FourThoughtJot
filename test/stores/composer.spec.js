@@ -371,6 +371,35 @@ describe('useComposerStore', () => {
       expect(composer.draft.tier).toBe('global')
     })
 
+    it("takes its parent's domain, and gives it back when it is no reply", async () => {
+      const composer = useComposerStore()
+      await composer.load()
+      composer.setReplyTarget({ id: 1, domain: 'health' })
+      expect(composer.draft.domain).toBe('health')
+      // Another parent, whose domain is not known, and a third.
+      composer.setReplyTarget({ id: 2 })
+      expect(composer.draft.domain).toBe('cognicism')
+      composer.setReplyTarget({ id: 1, domain: 'health' })
+      composer.setReplyTarget({ id: 3, domain: 'art' })
+      expect(composer.draft.domain).toBe('art')
+      composer.setReplyTarget(null)
+      expect(composer.draft.domain).toBe('cognicism')
+      // One chosen meanwhile stays.
+      composer.setReplyTarget({ id: 1, domain: 'health' })
+      composer.update({ domain: 'music' })
+      composer.setReplyTarget(null)
+      expect(composer.draft.domain).toBe('music')
+    })
+
+    it("starts the next thought in the default domain once a reply is reset", async () => {
+      const composer = useComposerStore()
+      await composer.load()
+      composer.setReplyTarget({ id: 1, domain: 'health' })
+      await composer.reset()
+      composer.setReplyTarget(null)
+      expect(composer.draft.domain).toBe('cognicism')
+    })
+
     it('targets a local entry and keeps display data', async () => {
       const composer = useComposerStore()
       await composer.load()
@@ -939,6 +968,15 @@ describe('useComposerStore', () => {
         type: 'reflection', domain: 'health', verity: 1, valence: 0.2, iris_assessment_receipt: 'receipt-1'
       })
       expect(composer.suggesting).toBe(false)
+    })
+
+    it("leaves a reply in its parent's domain", async () => {
+      const composer = await signedIn()
+      rhizome.state.suggestion = { ...rhizome.state.suggestion, domain: 'art' }
+      composer.setReplyTarget({ id: 1, domain: 'health' })
+      composer.update({ thought: 'Still sore.' })
+      await composer.suggest()
+      expect(composer.draft).toMatchObject({ domain: 'health', iris_assessment_receipt: 'receipt-1' })
     })
 
     it('keeps fields the response does not give validly', async () => {

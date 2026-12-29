@@ -56,6 +56,8 @@ export const useComposerStore = defineStore('composer', () => {
 
   const draft = ref(defaults())
   const replyTarget = ref(null)
+  // The domain a reply took from its parent, and the draft's own from before.
+  let domains = null
   // The thoughts not being edited, and the draft's place among them.
   const others = ref([])
   const activeIndex = ref(0)
@@ -277,6 +279,7 @@ export const useComposerStore = defineStore('composer', () => {
     others.value = []
     activeIndex.value = 0
     replyTarget.value = null
+    domains = null
     fieldErrors.value = {}
     await getKV().remove(KEYS.draft).catch(() => {})
   }
@@ -322,8 +325,16 @@ export const useComposerStore = defineStore('composer', () => {
     fieldErrors.value = {}
   }
 
+  /**
+   * Makes the draft a reply to `entry`, in its domain, so whoever reads that
+   * domain finds the answer; or, with null, no reply, back in the domain it
+   * had. One chosen meanwhile stays.
+   */
   function setReplyTarget (entry) {
-    update({ reply_to: entry?.id ?? null, peer_id: entry?.remote ? entry.peer_id ?? null : null })
+    const own = domains && draft.value.domain === domains.parent ? domains.own : draft.value.domain
+    const parent = entry ? normalizeDomain(entry.domain, null) : null
+    domains = parent ? { parent, own } : null
+    update({ reply_to: entry?.id ?? null, peer_id: entry?.remote ? entry.peer_id ?? null : null, domain: parent ?? own })
     replyTarget.value = entry
       ? { id: entry.id, thought: entry.thought ?? '', speaker: entry.username ?? entry.local_username ?? '', tier: entry.tier ?? null, type: entry.type ?? '' }
       : null
@@ -362,7 +373,8 @@ export const useComposerStore = defineStore('composer', () => {
       if (started !== generation || draft.value.thought !== thought) return
       const patch = {}
       if (ALLOWED_TYPES.includes(s.type)) patch.type = s.type
-      if (normalizeDomain(s.domain, null)) patch.domain = normalizeDomain(s.domain)
+      // A reply stays where its parent is.
+      if (draft.value.reply_to === null && normalizeDomain(s.domain, null)) patch.domain = normalizeDomain(s.domain)
       if (Number.isFinite(s.verity)) patch.verity = clamp(s.verity, 0, 1)
       if (Number.isFinite(s.valence)) patch.valence = clamp(s.valence, -1, 1)
       if (nonEmpty(s.iris_assessment_receipt)) patch.iris_assessment_receipt = s.iris_assessment_receipt
