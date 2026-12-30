@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { notificationFor } from 'app/src-pwa/push-notification.js'
 
@@ -17,6 +18,12 @@ describe('notificationFor', () => {
     expect(notificationFor({ event: 'reply', url: 'https://evil.test/x' }, SCOPE).options.data.url).toBe(SCOPE)
     expect(notificationFor({ event: 'reply', url: '//evil.test/x' }, SCOPE).options.data.url).toBe(SCOPE)
     expect(notificationFor({ event: 'reply', thought: 'x'.repeat(300) }, SCOPE).options.body).toHaveLength(140)
+  })
+
+  it('has pictures the app ships, with a badge of its own for the status bar', () => {
+    const { icon, badge } = notificationFor({ event: 'reply' }, SCOPE).options
+    expect(badge).toBe(`${SCOPE}icons/notification-badge-96x96.png`)
+    for (const url of [icon, badge]) expect(existsSync(`public/${url.slice(SCOPE.length)}`)).toBe(true)
   })
 
   it('ignores what is not a notification from the node', () => {

@@ -26,7 +26,8 @@ export function notificationFor (payload, scope = '/') {
       body: body.length > 140 ? `${body.slice(0, 139)}…` : body,
       tag: payload.id ? `jot-${payload.id}` : undefined,
       icon: new URL('icons/icon-192x192.png', scope).href,
-      badge: new URL('icons/favicon-96x96.png', scope).href,
+      // Android draws this one from its transparency alone, so it needs cut-outs, not colours.
+      badge: new URL('icons/notification-badge-96x96.png', scope).href,
       data: { url: new URL(path.slice(1), scope).href }
     }
   }
