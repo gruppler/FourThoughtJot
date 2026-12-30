@@ -42,6 +42,7 @@ export default {
   newThoughts: "{count} new thought | {count} new thoughts",
   newThoughtsMore: "{count}+ new thoughts",
   newActivity: "New activity",
+  continueFeed: "{count} new · Continue where you left off",
   "New thoughts above": "New thoughts above",
   latestReply: "Latest reply {time}",
   newReplies: "New replies · {time}",

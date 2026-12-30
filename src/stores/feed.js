@@ -7,7 +7,8 @@ import { RhizomeError } from 'src/services/rhizome/errors.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { useVoteSummariesStore } from 'src/stores/vote-summaries.js'
 import { useCapabilitiesStore } from 'src/stores/capabilities.js'
-import { mergeFeeds, stakeOf } from 'src/utils/merge-feeds.js'
+import { useRepliesSeenStore } from 'src/stores/replies-seen.js'
+import { activityOf, mergeFeeds, stakeOf } from 'src/utils/merge-feeds.js'
 
 export const DEFAULT_FILTERS = Object.freeze({
   q: '', type: '', domain: '', tier: '', source: 'all', speaker: '', speakerName: '', dateStart: '', dateEnd: '', group: ''
@@ -92,14 +93,60 @@ export const useFeedStore = defineStore('feed', () => {
   const entries = computed(() => ids.value.map((id) => byId.value[id]))
 
   /**
-   * The id of the first thought that was there before the last new ones were
-   * put on top, or null: none were, or no such thought is loaded yet.
+   * The visit: `since` is the latest activity (ms) the account had caught up
+   * with when the list was loaded, null when it never has; `caughtUp` whether
+   * it has since. `visited` is false until `startVisit()`.
    */
-  const firstRead = computed(() => {
-    if (!read.value.size) return null
-    const at = entries.value.findIndex(wasRead)
-    return at > 0 ? ids.value[at] : null
+  const since = ref(null)
+  const caughtUp = ref(false)
+  const visited = ref(false)
+
+  const unfiltered = computed(() => isDefault(filters.value))
+
+  function startVisit (seen) {
+    since.value = seen
+    caughtUp.value = false
+    visited.value = true
+  }
+
+  // The reader's own thoughts, and threads whose replies they have read here, are not news.
+  function isNews (entry) {
+    if (activityOf(entry) > Date.now() || entry.speaker_id === owner().speakerId) return false
+    const answered = entry.last_reply_at && Date.parse(entry.timestamp) <= since.value
+    return !answered || entry.remote || useRepliesSeenStore().isNew(entry)
+  }
+
+  // Where what was read before this visit begins; -1 while that is not loaded.
+  const visitLine = computed(() => entries.value.findIndex((entry) => activityOf(entry) <= since.value))
+
+  /** What is new since the last visit: how many are loaded, and whether there may be `more`. */
+  const news = computed(() => {
+    if (since.value === null || !unfiltered.value) return { count: 0, more: false }
+    const fresh = visitLine.value < 0 ? entries.value : entries.value.slice(0, visitLine.value)
+    return { count: fresh.filter(isNews).length, more: visitLine.value < 0 && Boolean(nextCursor.value) }
   })
+
+  const before = (index) => (index > 0 ? ids.value[index] : null)
+  // Below the thoughts last put on top; else below what is new since the last visit.
+  const line = computed(() => {
+    if (read.value.size) return entries.value.findIndex(wasRead)
+    return news.value.count ? visitLine.value : 0
+  })
+  // How far down the reader has still to come: the visit's own line first.
+  const unreadLine = computed(() => (news.value.count && !caughtUp.value ? visitLine.value : line.value))
+
+  /**
+   * The id of the first thought read before: before the last new ones were
+   * put on top, or else before this visit. Null when nothing is new, or no
+   * such thought is loaded yet.
+   */
+  const firstRead = computed(() => before(line.value))
+
+  /** The id of the thought that, once reached, leaves nothing new unread; null as for `firstRead`. */
+  const firstCaughtUp = computed(() => before(unreadLine.value))
+
+  /** Whether the list reaches back to that thought. */
+  const lineLoaded = computed(() => unreadLine.value >= 0)
 
   // A thought a reply has moved up since is new again.
   function wasRead (entry) {
@@ -589,6 +636,9 @@ export const useFeedStore = defineStore('feed', () => {
     moreFailed = false
     filters.value = { ...DEFAULT_FILTERS }
     read.value = new Map()
+    since.value = null
+    caughtUp.value = false
+    visited.value = false
     show([], null)
     loading.value = false
     loadingMore.value = false
@@ -608,6 +658,14 @@ export const useFeedStore = defineStore('feed', () => {
     waiting,
     waitingMore,
     firstRead,
+    firstCaughtUp,
+    lineLoaded,
+    news,
+    since,
+    caughtUp,
+    visited,
+    unfiltered,
+    startVisit,
     checkNew,
     showNew,
     anchors,

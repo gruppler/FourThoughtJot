@@ -17,8 +17,8 @@
           :label="t('Download these thoughts as CSV')"
         />
       </feed-filters>
-      <transition name="feed-page__new">
-        <div v-if="feed.waiting.length" class="feed-page__new row justify-center">
+      <transition name="feed-page__new" mode="out-in">
+        <div v-if="feed.waiting.length" key="new" class="feed-page__new row justify-center">
           <q-btn
             data-test="show-new"
             rounded
@@ -29,6 +29,20 @@
             :icon="icons.arrow_up"
             :label="newLabel"
             @click="showNew"
+          />
+        </div>
+        <div v-else-if="offered || resuming" key="continue" class="feed-page__new row justify-center">
+          <q-btn
+            data-test="continue"
+            rounded
+            unelevated
+            no-caps
+            color="primary"
+            text-color="on-primary"
+            :icon="icons.arrow_down"
+            :label="continueLabel"
+            :loading="resuming"
+            @click="resume"
           />
         </div>
       </transition>
@@ -150,6 +164,7 @@ import InlineActions from "components/InlineActions.vue";
 import ExportButton from "components/ExportButton.vue";
 import { csvName } from "src/utils/export-csv.js";
 import { useInlineActions } from "src/composables/inline-actions.js";
+import { useFeedVisit } from "src/composables/feed-visit.js";
 import { useFeedScroll } from "src/composables/feed-scroll.js";
 import { filtersFromQuery, queryFromFilters, sameFilters } from "src/utils/feed-query.js";
 import { COMPOSE_PATH, useComposeDialog } from "src/composables/compose-dialog.js";
@@ -307,7 +322,11 @@ export default defineComponent({
 
     // Back to the thought that was at the top, by id, when returning to a list.
     const bar = ref(null);
-    useFeedScroll({ bar, route, feedPaths: ["/", COMPOSE_PATH] });
+    const { restoring } = useFeedScroll({ bar, route, feedPaths: ["/", COMPOSE_PATH] });
+
+    // What is new since the account's last visit, and the way back to where it was.
+    const { offered, resuming, resume } = useFeedVisit({ bar, restoring });
+    const continueLabel = computed(() => t("continueFeed", { count: `${feed.news.count}${feed.news.more ? "+" : ""}` }));
 
     // The bar casts a shadow once cards scroll beneath it.
     const stuck = ref(false);
@@ -345,6 +364,10 @@ export default defineComponent({
       repliesSeen,
       newLabel,
       showNew,
+      offered,
+      resuming,
+      resume,
+      continueLabel,
       SKELETON_WIDTHS,
       t,
       icons: ICONS,

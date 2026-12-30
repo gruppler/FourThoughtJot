@@ -237,6 +237,8 @@ function createState () {
     feedbackRequests: [],
     /** Notification settings by speaker_id; null makes `/api/account/notifications` a 404 (an older node). */
     notificationSettings: {},
+    /** Feed positions by speaker_id, `{ seen, place }` as PUT. */
+    feedPositions: {},
     /** The node's VAPID public key; null when it offers no Web Push. */
     pushKey: 'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U',
     /** Push subscriptions by speaker_id, as POSTed. */
@@ -623,6 +625,21 @@ const defaults = {
     if (!acct) return error(401, 'authentication required')
     if (rhizome.state.notificationSettings === null) return error(404, 'not found')
     return HttpResponse.json(notificationSettingsOf(acct))
+  },
+
+  'GET /api/account/feed-position': () => {
+    const acct = currentAccount()
+    if (!acct) return error(401, 'authentication required')
+    return HttpResponse.json({ seen: null, place: null, ...rhizome.state.feedPositions[acct.speaker.speaker_id] })
+  },
+
+  'PUT /api/account/feed-position': async ({ request }) => {
+    const acct = currentAccount()
+    if (!acct) return error(401, 'authentication required')
+    if (!csrfOk(request)) return error(403, 'invalid CSRF token')
+    const id = acct.speaker.speaker_id
+    rhizome.state.feedPositions[id] = { seen: null, place: null, ...rhizome.state.feedPositions[id], ...await body(request) }
+    return HttpResponse.json(rhizome.state.feedPositions[id])
   },
 
   'PUT /api/account/notifications': async ({ request }) => {

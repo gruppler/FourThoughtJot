@@ -1,5 +1,5 @@
-/** When a thought counts in the feed: its thread's latest activity where the node says, else its own time. */
-const at = (entry) => {
+/** When a thought counts in the feed (ms): its thread's latest activity where the node says, else its own time. */
+export const activityOf = (entry) => {
   // Safari takes no more than milliseconds.
   const time = Date.parse(String(entry.last_activity ?? entry.timestamp ?? '').replace(/(\.\d{3})\d+/, '$1'))
   return Number.isNaN(time) ? -Infinity : time
@@ -25,7 +25,7 @@ export function mergeFeeds (sources, seen = []) {
     for (const list of left) while (list.length && taken.has(stakeOf(list[0]))) list.shift()
     if (left.some((list, i) => !list.length && sources[i].more)) break
     let next = null
-    for (const list of left) if (list.length && (!next || at(list[0]) > at(next))) next = list[0]
+    for (const list of left) if (list.length && (!next || activityOf(list[0]) > activityOf(next))) next = list[0]
     if (!next) break
     const stake = stakeOf(next)
     const copies = left.flatMap((list) => list.find((entry) => stakeOf(entry) === stake) ?? [])

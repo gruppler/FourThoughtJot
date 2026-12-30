@@ -1,6 +1,7 @@
 import { watch } from 'vue'
 import { useSessionStore } from 'src/stores/session.js'
 import { useFeedStore } from 'src/stores/feed.js'
+import { useFeedPositionStore } from 'src/stores/feed-position.js'
 import { useThreadStore } from 'src/stores/thread.js'
 import { useComposerStore } from 'src/stores/composer.js'
 import { useVoteSummariesStore } from 'src/stores/vote-summaries.js'
@@ -18,7 +19,7 @@ import { useModulesStore } from 'src/stores/modules.js'
 import { useFeedReferencesStore } from 'src/stores/feed-references.js'
 
 /**
- * Resets the account-scoped stores (the feed, the open thread, the
+ * Resets the account-scoped stores (the feed and the place in it, the open thread, the
  * vote summaries, the chat, the notifications and the speaker groups) whenever
  * the session leaves `authenticated`, the signed-in speaker changes, or the
  * home node changes, so nothing loaded for one account is shown to the next.
@@ -51,6 +52,7 @@ export function resetOnSessionChange () {
     useChatDocumentsStore().reset()
     notifications.reset()
     feed.reset()
+    useFeedPositionStore().reset()
     useFeedReferencesStore().reset()
     thread.reset()
     forgetThreadPlaces()

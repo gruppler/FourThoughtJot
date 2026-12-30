@@ -80,6 +80,9 @@ export function createClient (options) {
     range: (query = {}) => get('/api/fourthought/range', { roots: 1, ...query }),
     speakerGroups: () => get('/api/account/speaker-groups'),
     saveSpeakerGroup: (group) => post('/api/account/speaker-groups', { group }),
+    // How far the account has read the feed, `{ seen, place }` as times or null (feature `feed_position`); a PUT takes either.
+    feedPosition: () => get('/api/account/feed-position'),
+    setFeedPosition: (patch) => put('/api/account/feed-position', patch),
     speakerGroupChoices: () => get('/api/account/speaker-groups/choices'),
     changePassword: (current_password, new_password) =>
       post('/api/account/change-password', { current_password, new_password }),
