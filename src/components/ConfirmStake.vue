@@ -4,7 +4,7 @@
       <q-card-section class="jot-stack">
         <div class="text-h6">{{ title }}</div>
         <slot />
-        <q-checkbox v-model="quiet" data-test="confirm-stake-quiet" dense :label="t(&quot;Don't ask again&quot;)" />
+        <q-checkbox v-model="quiet" data-test="confirm-stake-quiet" dense :color="color" :label="t(&quot;Don't ask again&quot;)" />
       </q-card-section>
       <q-card-actions align="right">
         <q-btn data-test="confirm-stake-cancel" flat no-caps :label="t('Cancel')" @click="$emit('update:modelValue', false)" />

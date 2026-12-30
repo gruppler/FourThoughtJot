@@ -1,0 +1,9 @@
+{
+  "bump": "patch",
+  "changes": [
+    {
+      "type": "fixed",
+      "description": "The checkbox shown before you stake or vote now matches the color of the button beside it."
+    }
+  ]
+}

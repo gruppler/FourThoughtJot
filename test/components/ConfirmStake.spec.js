@@ -45,6 +45,7 @@ describe('ConfirmStake', () => {
   it('takes the colours it is given', async () => {
     const wrapper = await mountConfirm({ color: 'negative', textColor: 'white', action: 'Vote' })
     expect(okButton(wrapper).props()).toEqual(expect.objectContaining({ label: 'Vote', color: 'negative', textColor: 'white' }))
+    expect(wrapper.findComponent(QCheckbox).props('color')).toBe('negative')
   })
 
   it('stops asking once told not to ask again', async () => {
