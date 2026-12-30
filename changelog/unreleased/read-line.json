@@ -1,0 +1,9 @@
+{
+  "bump": "patch",
+  "changes": [
+    {
+      "type": "added",
+      "description": "When you show new thoughts in the feed, a line separates them from the ones that were already there."
+    }
+  ]
+}

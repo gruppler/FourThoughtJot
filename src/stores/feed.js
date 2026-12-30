@@ -78,6 +78,11 @@ export const useFeedStore = defineStore('feed', () => {
   const waitingMore = ref(false)
   let checking = null
   /**
+   * What the list held when new thoughts were last put on top: each thought's
+   * latest activity then, by `stakeOf()`. Empty until then for these filters.
+   */
+  const read = ref(new Map())
+  /**
    * Where the reader was in each list of filters, by `feedKey()`: the ids of
    * the thought at the top of the view and of the few after it (in case it is
    * gone), and how far below the filter bar its top edge was.
@@ -85,6 +90,22 @@ export const useFeedStore = defineStore('feed', () => {
   const anchors = ref({})
 
   const entries = computed(() => ids.value.map((id) => byId.value[id]))
+
+  /**
+   * The id of the first thought that was there before the last new ones were
+   * put on top, or null: none were, or no such thought is loaded yet.
+   */
+  const firstRead = computed(() => {
+    if (!read.value.size) return null
+    const at = entries.value.findIndex(wasRead)
+    return at > 0 ? ids.value[at] : null
+  })
+
+  // A thought a reply has moved up since is new again.
+  function wasRead (entry) {
+    const stake = stakeOf(entry)
+    return read.value.has(stake) && read.value.get(stake) === entry.last_activity
+  }
 
   let generation = 0
   // Bumped by `reset()` only, so a peer list asked for by an earlier session is dropped.
@@ -382,6 +403,7 @@ export const useFeedStore = defineStore('feed', () => {
   /** Merges `patch` into the filters, clears the list, and loads page 1. */
   function setFilters (patch) {
     filters.value = { ...filters.value, ...patch }
+    read.value = new Map()
     show([], null)
     return load()
   }
@@ -449,9 +471,12 @@ export const useFeedStore = defineStore('feed', () => {
 
   /**
    * Puts the waiting thoughts at the top of the list. When there may be more
-   * than those, loads page 1 afresh instead, so no thought is skipped.
+   * than those, loads page 1 afresh instead, so no thought is skipped. What
+   * was listed until now counts as read, for `firstRead`.
    */
   function showNew () {
+    const news = new Set(waiting.value.map(stakeOf))
+    read.value = new Map(entries.value.filter((entry) => !news.has(stakeOf(entry))).map((entry) => [stakeOf(entry), entry.last_activity]))
     if (waitingMore.value) return load()
     const fresh = waiting.value.filter((entry) => !(entry.id in byId.value) || moved(entry))
     // A peer's thought shown here gives way to this node's own copy, made by a reply.
@@ -475,6 +500,9 @@ export const useFeedStore = defineStore('feed', () => {
 
   /** Replaces the entry with the same id in place, or puts it first. */
   function upsert (entry) {
+    // The reader's own reply does not make a thought they had read new.
+    const shown = byId.value[entry.id]
+    if (shown && wasRead(shown)) read.value.set(stakeOf(entry), entry.last_activity)
     if (!(entry.id in byId.value)) ids.value.unshift(entry.id)
     byId.value[entry.id] = entry
   }
@@ -560,6 +588,7 @@ export const useFeedStore = defineStore('feed', () => {
     moreRun++
     moreFailed = false
     filters.value = { ...DEFAULT_FILTERS }
+    read.value = new Map()
     show([], null)
     loading.value = false
     loadingMore.value = false
@@ -578,6 +607,7 @@ export const useFeedStore = defineStore('feed', () => {
   return {
     waiting,
     waitingMore,
+    firstRead,
     checkNew,
     showNew,
     anchors,

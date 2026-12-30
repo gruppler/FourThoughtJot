@@ -54,10 +54,17 @@
     </template>
 
     <!-- Thoughts that arrive while the feed is open grow in; a load's appear at once. -->
-    <transition-group :css="false" @enter="arrivals.enter">
+    <transition-group :css="false" @enter="enter">
+    <template v-for="entry in feed.entries" :key="entry.id">
+    <!-- Between the new thoughts just put on top and those there before. -->
     <div
-      v-for="entry in feed.entries"
-      :key="entry.id"
+      v-if="entry.id === feed.firstRead"
+      data-test="read-line"
+      class="feed-page__read-line"
+      role="separator"
+      :aria-label="t('New thoughts above')"
+    />
+    <div
       class="feed-page__item"
       data-test="feed-item"
       :data-entry-id="String(entry.id)"
@@ -83,6 +90,7 @@
         @queued="closeReply"
       />
     </div>
+    </template>
     </transition-group>
 
     <div v-if="showEmpty" data-test="empty" class="text-center text-grey q-pa-lg">
@@ -147,6 +155,7 @@ import { filtersFromQuery, queryFromFilters, sameFilters } from "src/utils/feed-
 import { COMPOSE_PATH, useComposeDialog } from "src/composables/compose-dialog.js";
 import ICONS from "src/icons.js";
 import { useArrivals } from "src/composables/arrivals.js";
+import { growIn } from "src/utils/height-transition.js";
 
 /**
  * The browse page: filters, the thought list with paging, and the loading,
@@ -172,6 +181,8 @@ export default defineComponent({
       () => ({ key: JSON.stringify(feed.filters), ids: [...feed.ids], busy: feed.loading || feed.loadingMore }),
       "data-entry-id"
     );
+    // The line above what was read before grows in along with them.
+    const enter = (el, done) => (el.getAttribute("role") === "separator" ? growIn(el, done) : arrivals.enter(el, done));
     const repliesSeen = useRepliesSeenStore();
     // The thoughts each card cites, read as cards arrive, as in a thread.
     const feedReferences = useFeedReferencesStore();
@@ -328,7 +339,7 @@ export default defineComponent({
     onBeforeUnmount(() => observer?.disconnect());
 
     return {
-      arrivals,
+      enter,
       feedReferences,
       openReference,
       repliesSeen,
@@ -391,6 +402,11 @@ export default defineComponent({
 }
 .body--dark .feed-page__filters--stuck {
   box-shadow: 0 4px 6px -2px rgba(0, 0, 0, 0.6);
+}
+.feed-page__read-line {
+  height: 2px;
+  border-radius: 1px;
+  background: var(--q-primary);
 }
 .feed-page__new {
   position: absolute;

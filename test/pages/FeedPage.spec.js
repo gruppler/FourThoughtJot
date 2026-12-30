@@ -57,6 +57,7 @@ describe('FeedPage', () => {
     const { wrapper } = await mountFeed()
     const first = cards(wrapper).length
     expect(find(wrapper, 'show-new').exists()).toBe(false)
+    expect(find(wrapper, 'read-line').exists()).toBe(false)
     const top = rhizome.state.entries.reduce((x, y) => (x.id > y.id ? x : y))
     rhizome.state.entries.push({ ...top, id: top.id + 100, thought: 'Fresh from elsewhere.', reply_to: null })
     window.scrollTo = vi.fn()
@@ -68,6 +69,11 @@ describe('FeedPage', () => {
     await flushPromises()
     expect(cards(wrapper)).toHaveLength(first + 1)
     expect(cards(wrapper)[0].props('entry').thought).toBe('Fresh from elsewhere.')
+    // A line parts it from the thoughts there before.
+    const line = find(wrapper, 'read-line')
+    expect(line.attributes()).toMatchObject({ role: 'separator', 'aria-label': 'New thoughts above' })
+    expect(line.element.previousElementSibling.dataset.entryId).toBe(String(top.id + 100))
+    expect(line.element.nextElementSibling.dataset.entryId).toBe(String(cards(wrapper)[1].props('entry').id))
     expect(window.scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' })
     await vi.waitFor(() => expect(find(wrapper, 'show-new').exists()).toBe(false))
   })

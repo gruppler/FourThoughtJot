@@ -872,6 +872,78 @@ describe('new thoughts', () => {
   })
 })
 
+describe('the line above what was read before', () => {
+  const at = (day) => `2026-01-0${day}T00:00:00Z`
+  const thought = (id, day) => ({ id, last_activity: at(day) })
+  const answer = (entries, next_cursor = null) => ({ entries, next_cursor })
+
+  async function listing (...pages) {
+    rhizome.state.features = ['activity_order']
+    const feed = await signedIn()
+    const list = vi.spyOn(useRhizome(), 'list')
+    for (const page of pages) list.mockResolvedValueOnce(page)
+    await feed.load()
+    return feed
+  }
+
+  it('is above the first thought read before, and moves up with each batch', async () => {
+    const [one, two, three, four] = [thought(1, 1), thought(2, 2), thought(3, 3), thought(4, 4)]
+    const feed = await listing(answer([two, one]), answer([three, two, one]), answer([four, three, two, one]))
+    expect(feed.firstRead).toBeNull()
+    await feed.checkNew()
+    expect(feed.firstRead).toBeNull()
+    await feed.showNew()
+    expect(feed.firstRead).toBe(2)
+    await feed.checkNew()
+    expect(feed.firstRead).toBe(2)
+    await feed.showNew()
+    expect(feed.firstRead).toBe(3)
+  })
+
+  it('counts a thought a reply moved up as new', async () => {
+    const feed = await listing(answer([thought(3, 3), thought(2, 2), thought(1, 1)]), answer([thought(2, 4), thought(3, 3), thought(1, 1)]))
+    await feed.checkNew()
+    await feed.showNew()
+    expect(feed.ids).toEqual([2, 3, 1])
+    expect(feed.firstRead).toBe(3)
+  })
+
+  it('stays put when the reader replies to the thought under it', async () => {
+    const feed = await listing(answer([thought(2, 2), thought(1, 1)]), answer([thought(3, 3), thought(2, 2)]))
+    await feed.checkNew()
+    await feed.showNew()
+    feed.upsert(thought(2, 5))
+    expect(feed.firstRead).toBe(2)
+    feed.upsert(thought(3, 6))
+    expect(feed.firstRead).toBe(2)
+  })
+
+  it('comes with the page that reaches what was read, when more is new than one page', async () => {
+    const page = answer([thought(9, 9), thought(8, 8)], 'c2')
+    const feed = await listing(answer([thought(2, 2), thought(1, 1)]), page, page, answer([thought(7, 7), thought(2, 2), thought(1, 1)]))
+    await feed.checkNew()
+    expect(feed.waitingMore).toBe(true)
+    await feed.showNew()
+    expect(feed.firstRead).toBeNull()
+    await feed.loadMore()
+    expect(feed.ids).toEqual([9, 8, 7, 2, 1])
+    expect(feed.firstRead).toBe(2)
+  })
+
+  it('goes with other filters, and with a reset', async () => {
+    const pages = [answer([thought(1, 1)]), answer([thought(2, 2), thought(1, 1)])]
+    const feed = await listing(...pages, pages[1])
+    await feed.checkNew()
+    await feed.showNew()
+    expect(feed.firstRead).toBe(1)
+    await feed.setFilters({ type: 'question' })
+    expect(feed.ids).toEqual([2, 1])
+    expect(feed.firstRead).toBeNull()
+    feed.reset()
+    expect(feed.firstRead).toBeNull()
+  })
+})
+
 describe('checking for new thoughts', () => {
   it('shares one check between calls made while it is out', async () => {
     const feed = await signedIn()

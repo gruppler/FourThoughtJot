@@ -4,7 +4,8 @@ import { byTest, card, login, node, stakeViaApi, unique } from '../helpers.js'
 test('offers a thought staked elsewhere while the feed is open', async ({ page, browser }) => {
   test.setTimeout(90000)
   await login(page)
-  await stakeViaApi(page, { thought: unique('E2E thought already there') })
+  const there = unique('E2E thought already there')
+  await stakeViaApi(page, { thought: there })
   await page.goto(`${node().appUrl}/`)
   await expect(byTest(page, 'feed-item').first()).toBeVisible()
 
@@ -21,6 +22,16 @@ test('offers a thought staked elsewhere while the feed is open', async ({ page, 
   await pill.click()
   await expect(byTest(page, 'feed-item').first()).toContainText(text)
   await expect(pill).toHaveCount(0)
+
+  // A line parts it from what was there before.
+  const line = byTest(page, 'read-line')
+  await expect(line).toBeVisible()
+  const top = async (locator) => (await locator.boundingBox()).y
+  await expect.poll(async () => await top(card(page, text)) < await top(line) && await top(line) < await top(card(page, there))).toBe(true)
+  if (process.env.JOT_E2E_SHOTS) {
+    await page.waitForTimeout(400)
+    await page.screenshot({ path: `${process.env.JOT_E2E_SHOTS}/read-line.png` })
+  }
 })
 
 test('a reply elsewhere moves its thread to the top, marked as new', async ({ page, browser }) => {
