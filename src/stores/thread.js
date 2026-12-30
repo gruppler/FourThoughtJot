@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { useRhizome } from 'src/services/rhizome/index.js'
+import { readReferences } from 'src/services/rhizome/reference-batches.js'
 import { clamp } from 'src/services/rhizome/stake.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { isQueueable, useOutboxStore } from 'src/stores/outbox.js'
@@ -8,9 +9,6 @@ import { useVoteSummariesStore } from 'src/stores/vote-summaries.js'
 import { useFeedStore } from 'src/stores/feed.js'
 import { useFeedReferencesStore } from 'src/stores/feed-references.js'
 import { useCapabilitiesStore } from 'src/stores/capabilities.js'
-
-// The most references the node reads in one request.
-const REFERENCE_BATCH = 50
 
 /** The node's voter list (`include_voters`) in `latestVoters`' shape. */
 const fromServer = (voters) => voters.map((vote) => ({
@@ -225,24 +223,19 @@ export const useThreadStore = defineStore('thread', () => {
       (batch ? fetchReferenceBatches : fetchEachReference)(unread, peer, asked, current, valid))
   }
 
-  async function fetchReferenceBatches (ids, peer, asked, current, valid) {
-    for (let i = 0; i < ids.length; i += REFERENCE_BATCH) {
-      const chunk = ids.slice(i, i + REFERENCE_BATCH)
-      try {
-        const data = await useRhizome().references(chunk, peer)
-        if (!current()) return
-        for (const id of chunk) {
-          const entry = data.entries?.[String(id)]
-          references.value[key(id)] = entry
-            ? { entry }
-            : { unavailable: true, reason: data.unavailable?.[String(id)] ?? '' }
-        }
-      } catch (err) {
-        if (valid() && err.kind === 'auth') useSessionStore().expire()
+  function fetchReferenceBatches (ids, peer, asked, current, valid) {
+    return readReferences(ids, peer, {
+      current,
+      take: (id, result) => { references.value[key(id)] = result },
+      putOff: (left, err) => {
+        if (valid() && err?.kind === 'auth') useSessionStore().expire()
         // Asked again next time, as a single reference that failed on the network is.
-        for (const id of chunk) asked.delete(key(id))
+        for (const id of left) {
+          asked.delete(key(id))
+          if (!err && current()) references.value[key(id)] = { unavailable: true, reason: '' }
+        }
       }
-    }
+    })
   }
 
   function fetchEachReference (ids, peer, asked, current, valid) {

@@ -922,6 +922,18 @@ describe('the thread store, further', () => {
         expect(thread.references['404']).toEqual({ unavailable: true, reason: '' })
       })
 
+      it('shows what the node keeps putting off as unavailable, and asks again next time', async () => {
+        rhizome.state.entries[0].references = [3]
+        const thread = await signedIn()
+        const references = vi.spyOn(useRhizome(), 'references').mockResolvedValue({ entries: {}, unavailable: { 3: 'retry later' } })
+        const opening = thread.open('1')
+        await vi.waitFor(() => expect(thread.references['3']).toEqual({ unavailable: true, reason: '' }), { timeout: 8000 })
+        await opening
+        references.mockResolvedValue({ entries: { 3: { id: 3, thought: 'Here now.' } } })
+        await thread.insert({ id: 50, reply_to: 1, timestamp: 'z', references: [3] })
+        expect(thread.references['3'].entry.thought).toBe('Here now.')
+      }, 10000)
+
       it('asks again for a batch that failed', async () => {
         rhizome.state.entries[0].references = [3]
         server.use(...rhizome({ 'GET /api/fourthought/references': () => HttpResponse.json({ error: 'boom' }, { status: 500 }) }))

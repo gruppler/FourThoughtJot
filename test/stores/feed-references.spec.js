@@ -158,6 +158,37 @@ describe('useFeedReferencesStore', () => {
     expect(refs.of({ references: [5] })).toEqual([{ id: 5, unavailable: true, reason: '' }])
   })
 
+  it('asks again for the thoughts the node put off, which load meanwhile', async () => {
+    rhizome.state.features = ['references_batch']
+    const later = 'too many remote references in one request; retry later'
+    server.use(http.get(`${NODE}/api/fourthought/references`, () => HttpResponse.json({ entries: { 1: rhizome.state.entries[0] }, unavailable: { 2: later } }), { once: true }))
+    const refs = await signedIn()
+    const batches = asked('/api/fourthought/references')
+    await refs.read([{ id: 'a', references: [1, 2] }])
+    expect(batches.map((url) => url.searchParams.get('ids'))).toEqual(['1,2', '2'])
+    expect(refs.of({ references: [2] })[0].entry.thought).toBe(thoughtOf(2))
+  })
+
+  it('shows what the node keeps putting off as unavailable, and asks again next time', async () => {
+    rhizome.state.features = ['references_batch']
+    const refs = await signedIn()
+    await useCapabilitiesStore().load()
+    vi.useFakeTimers()
+    try {
+      const references = vi.spyOn(useRhizome(), 'references').mockResolvedValue({ entries: {}, unavailable: { 1: 'retry later' } })
+      const cards = [{ id: 'a', references: [1] }]
+      const reading = refs.read(cards)
+      await vi.runAllTimersAsync()
+      await reading
+      expect(refs.of(cards[0])).toEqual([{ id: 1, unavailable: true, reason: '' }])
+      references.mockResolvedValue({ entries: { 1: { id: 1, thought: 'Here now.' } } })
+      await refs.read(cards)
+      expect(refs.of(cards[0])[0].entry.thought).toBe('Here now.')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('asks for a failed batch again next time', async () => {
     rhizome.state.features = ['references_batch']
     failWith('/api/fourthought/references', 500)

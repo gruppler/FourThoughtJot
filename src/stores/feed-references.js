@@ -1,19 +1,19 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { useRhizome } from 'src/services/rhizome/index.js'
+import { readReferences } from 'src/services/rhizome/reference-batches.js'
 import { useSessionStore } from 'src/stores/session.js'
 import { useCapabilitiesStore } from 'src/stores/capabilities.js'
 import { useFeedStore } from 'src/stores/feed.js'
 import { citedIds } from 'src/utils/cited.js'
 
-const BATCH = 50
 const key = (id) => String(id)
 
 /**
  * The thoughts the feed's cards cite, read once each for the source shown
  * (a peer, or this node, whose list may hold peers' thoughts too): `{ entry }`, or `{ unavailable, reason }`. A thought
- * already in the feed is used as it is; one that failed on the network is
- * asked for again next time.
+ * already in the feed is used as it is; one that failed on the network, or
+ * that the node kept putting off, is asked for again next time.
  */
 export const useFeedReferencesStore = defineStore('feedReferences', () => {
   const references = ref({})
@@ -53,28 +53,34 @@ export const useFeedReferencesStore = defineStore('feedReferences', () => {
     if (!unread.size) return
     const batch = await useCapabilitiesStore().supports('references_batch')
     if (!current()) return
-    const size = batch ? BATCH : 1
-    const chunks = [...unread].flatMap(([from, wanted]) =>
-      Array.from({ length: Math.ceil(wanted.length / size) }, (_, i) => ({ from, chunk: wanted.slice(i * size, (i + 1) * size) })))
-    for (const { from, chunk } of chunks) {
-      try {
-        if (batch) {
-          const data = await useRhizome().references(chunk, from ?? undefined)
-          if (!current()) return
-          for (const id of chunk) {
-            const entry = data.entries?.[key(id)]
-            references.value[key(id)] = entry ? { entry } : { unavailable: true, reason: data.unavailable?.[key(id)] ?? '' }
+    for (const [from, wanted] of unread) {
+      if (batch) {
+        await readReferences(wanted, from ?? undefined, {
+          current,
+          take: (id, result) => { references.value[key(id)] = result },
+          putOff: (ids, err) => {
+            if (err?.kind === 'auth') useSessionStore().expire()
+            for (const id of ids) {
+              asked.delete(key(id))
+              if (!err && current()) references.value[key(id)] = { unavailable: true, reason: '' }
+            }
           }
-        } else {
-          const [id] = chunk
-          const data = await useRhizome().reference(id, from ?? undefined)
-          if (current()) references.value[key(id)] = { entry: data.entry }
-        }
+        })
+      } else await readEach(wanted, from, asked, current)
+      if (!current()) return
+    }
+  }
+
+  async function readEach (ids, from, asked, current) {
+    for (const id of ids) {
+      try {
+        const data = await useRhizome().reference(id, from ?? undefined)
+        if (current()) references.value[key(id)] = { entry: data.entry }
       } catch (err) {
         if (err.kind === 'auth') useSessionStore().expire()
         if (!current()) return
-        if (batch || err.kind === 'network') for (const id of chunk) asked.delete(key(id))
-        else references.value[key(chunk[0])] = { unavailable: true, reason: err.message || '' }
+        if (err.kind === 'network') asked.delete(key(id))
+        else references.value[key(id)] = { unavailable: true, reason: err.message || '' }
       }
     }
   }
