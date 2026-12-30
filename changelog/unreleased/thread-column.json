@@ -1,0 +1,9 @@
+{
+  "bump": "patch",
+  "changes": [
+    {
+      "type": "changed",
+      "description": "Replies in a thread are no longer indented: a line joins each to the thought it answers, or a strip names it."
+    }
+  ]
+}

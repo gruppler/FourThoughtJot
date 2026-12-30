@@ -44,24 +44,47 @@ describe('ThreadTree', () => {
     expect(more.findAllComponents(ThoughtCard).map((c) => c.props('entry').reply_count)).toEqual([5, 0])
   })
 
-  it('stacks each level without wrapping, so a nested reply cannot widen its parents', () => {
-    const wrapper = mountTree()
-    for (const tree of wrapper.findAll('.thread-tree')) {
-      expect(tree.classes()).toContain('jot-stack')
-      expect(tree.classes()).not.toContain('column')
-    }
-    const rule = ruleBody(threadTreeSource, /^\s*\.thread-tree/m)
-    expect(rule).not.toBeNull()
-    expect(rule).toMatch(/gap:\s*8px/)
+  it('is one unwrapped column, however deep the replies go', () => {
+    const wrapper = mountTree({ items: buildTree(chain(12)) })
+    expect(wrapper.findAll('.thread-tree')).toHaveLength(1)
+    expect(wrapper.find('.thread-tree').classes()).toContain('jot-stack')
+    expect(nodes(wrapper).every((n) => n.attributes('style') === undefined)).toBe(true)
+    // The space between cards is each card's own, for the line to fill.
+    expect(ruleBody(threadTreeSource, /^\s*\.thread-tree(?= \{)/m)).toMatch(/gap:\s*0/)
   })
 
-  it('indents by depth, capped at 6', () => {
-    const wrapper = mountTree({ items: buildTree(chain(9)) })
-    const indents = nodes(wrapper).map((n) => n.attributes('style'))
-    expect(indents[0]).toBe('margin-left: 0px;')
-    expect(indents[1]).toBe('margin-left: 16px;')
-    expect(indents[6]).toBe('margin-left: 96px;')
-    expect(indents[8]).toBe('margin-left: 96px;')
+  it('joins a reply to the card above it, and names what any other answers', () => {
+    // 1 ← 2 ← 3, then 99 answering 1 again.
+    const wrapper = mountTree()
+    expect(nodes(wrapper).map((n) => n.classes('thread-tree__node--joined'))).toEqual([false, true, true, false])
+    expect(nodes(wrapper).map((n) => n.find('[data-test="answers"]').exists())).toEqual([false, false, false, true])
+    expect(wrapper.find('[data-test="answers"]').text()).toContain('Thought 1.')
+    expect(wrapper.find('[data-test="answers"]').attributes('aria-label')).toMatch(/^Replying to .+: Thought 1\.$/)
+  })
+
+  it('names nothing for a thought whose own parent is not here', () => {
+    const wrapper = mountTree({ items: buildTree([entry(1), entry(5, 4)]) })
+    expect(nodes(wrapper).some((n) => n.classes('thread-tree__node--joined'))).toBe(false)
+    expect(wrapper.find('[data-test="answers"]').exists()).toBe(false)
+  })
+
+  it('shows the thought a strip names, without opening the card it is in', async () => {
+    vi.useFakeTimers()
+    try {
+      const wrapper = mount(ThreadTree, { props: { items: buildTree(chain(3)) }, attachTo: document.body, global: { plugins: plugins() } })
+      for (const event of ['click', 'keydown.enter', 'keydown.space']) {
+        await wrapper.find('[data-test="answers"]').trigger(event)
+        expect(nodes(wrapper).map((n) => n.classes('thread-tree__node--shown'))).toEqual([true, false, false, false])
+        expect(document.activeElement).toBe(nodes(wrapper)[0].find('[data-test="open"]').element)
+        vi.advanceTimersByTime(1200)
+        await wrapper.vm.$nextTick()
+        expect(wrapper.find('.thread-tree__node--shown').exists()).toBe(false)
+      }
+      expect(wrapper.findAllComponents(ThoughtCard).some((c) => c.emitted('open'))).toBe(false)
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('highlights the focus node, matching ids by string', () => {

@@ -57,7 +57,7 @@
           @staked="staked"
           @queued="queued"
         />
-        <q-card v-if="sendingUnder(entry)" data-test="sending-reply" flat bordered class="q-pa-sm q-mt-sm q-ml-md">
+        <q-card v-if="sendingUnder(entry)" data-test="sending-reply" flat bordered class="q-pa-sm q-mt-sm">
           <div class="text-body2 thread-page__text jot-selectable">{{ sending.thought }}</div>
           <q-badge color="grey" :label="t('Sending')" />
         </q-card>
@@ -67,7 +67,7 @@
           data-test="queued-reply"
           flat
           bordered
-          class="q-pa-sm q-mt-sm q-ml-md"
+          class="q-pa-sm q-mt-sm"
         >
           <div class="text-body2 thread-page__text jot-selectable">{{ item.thought }}</div>
           <q-badge color="info" :label="t('Queued')" />
@@ -417,13 +417,13 @@ export default defineComponent({
 .thread-page__actions {
   height: 40px;
 }
-/* Indented one step as replies are, and as close as the tree's own cards. */
+/* As close as the tree's own cards. */
 .thread-page__cited-by {
   gap: 6px;
 }
 .thread-page__pending {
-  gap: 8px;
-  margin: -8px 0 0 16px;
+  gap: 14px;
+  margin-top: -2px;
 }
 /* Like the feed's filters: under the header, over the page's background. */
 .thread-page__bar {

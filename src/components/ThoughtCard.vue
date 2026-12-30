@@ -56,6 +56,8 @@
           <q-tooltip>{{ tierTip }}</q-tooltip>
         </q-icon>
       </div>
+      <!-- What it answers, where a thread shows that further up. -->
+      <slot name="answers" />
       <div v-if="parent" :data-test="isVote ? 'voted-on' : 'replying-to'" class="thought-card__parent column no-wrap">
         <div class="text-caption thought-card__muted">{{ isVote ? t("Voted on") : t("Replying to") }}</div>
         <div
