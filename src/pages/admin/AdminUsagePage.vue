@@ -130,10 +130,12 @@
                     <span class="admin-usage__whole">{{ props.row.time }}</span>
                     <q-tooltip v-if="props.row.fullTime">{{ props.row.fullTime }}</q-tooltip>
                   </q-td>
+                  <q-td v-if="named" key="who" :props="props" data-test="admin-usage-who">{{ props.row.who || "—" }}</q-td>
                   <q-td key="module" :props="props">{{ props.row.module }}</q-td>
                   <q-td key="model" :props="props">
                     {{ props.row.model }}
                     <div class="admin-usage__under text-caption text-grey-7">{{ props.row.module }}</div>
+                    <div v-if="props.row.who" class="admin-usage__under text-caption text-grey-7">{{ props.row.who }}</div>
                   </q-td>
                   <q-td key="in" :props="props">{{ count(props.row.input_tokens) }}</q-td>
                   <q-td key="out" :props="props">{{ count(props.row.output_tokens) }}</q-td>
@@ -152,6 +154,7 @@
 import { computed, defineComponent, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRhizome } from "src/services/rhizome/index.js";
+import { speakerName } from "src/utils/speaker-name.js";
 
 /** A day this close to its budget is flagged. */
 export const NEARLY = 0.9;
@@ -224,7 +227,8 @@ export default defineComponent({
     const calls = computed(() => {
       const now = new Date();
       const format = (at, options) => new Intl.DateTimeFormat(locale.value, options).format(at);
-      return (usage.value?.recent ?? []).map((call, key) => {
+      return (usage.value?.recent ?? []).map((entry, key) => {
+        const call = { ...entry, who: speakerName(entry.speaker_name) };
         const at = new Date(String(call.timestamp ?? "").replace(/(\.\d{3})\d+/, "$1"));
         if (Number.isNaN(at.getTime())) return { ...call, key, date: "", time: String(call.timestamp ?? ""), fullTime: "" };
         const today = at.toDateString() === now.toDateString();
@@ -238,6 +242,8 @@ export default defineComponent({
         };
       });
     });
+    // Some nodes do not say who made a call, nor do some features.
+    const named = computed(() => calls.value.some((call) => call.who));
     // Newest first until a header is pressed. ISO times sort as they are.
     // Time and the figures sort largest first on the first press.
     const callsOrder = ref({ sortBy: "time", descending: true, page: 1, rowsPerPage: 0 });
@@ -246,6 +252,7 @@ export default defineComponent({
       const feature = "admin-usage__feature";
       return [
         { name: "time", label: t("Time"), field: "timestamp", align: "left", sortable: true, sortOrder: "da", classes: "admin-usage__time" },
+        ...(named.value ? [{ name: "who", label: t("Who"), field: "who", align: "left", sortable: true, classes: feature, headerClasses: feature }] : []),
         { name: "module", label: t("Feature"), field: "module", align: "left", sortable: true, classes: feature, headerClasses: feature },
         { name: "model", label: t("Model"), field: "model", align: "left", sortable: true, classes: "admin-usage__model" },
         { name: "in", label: t("Tokens in"), field: "input_tokens", ...figure },
@@ -284,7 +291,7 @@ export default defineComponent({
     });
     onBeforeUnmount(() => window.removeEventListener("focus", load));
 
-    return { t, usage, failed, loaded, budget, days, modules, byModel, calls, callsOrder, callColumns, empty, money, count, NEARLY };
+    return { t, usage, failed, loaded, budget, days, modules, byModel, calls, named, callsOrder, callColumns, empty, money, count, NEARLY };
   },
 });
 </script>
@@ -330,7 +337,7 @@ export default defineComponent({
     white-space: nowrap;
   }
 }
-/* Where the table is narrow, the feature goes under the model, the time under
+/* Where the table is narrow, the feature and who used it go under the model, the time under
    its date, and only the sorted column keeps room for its arrow. */
 .admin-usage__under {
   display: none;

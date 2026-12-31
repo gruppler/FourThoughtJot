@@ -121,6 +121,23 @@ describe('AdminUsagePage', () => {
   })
 
   describe('recent calls', () => {
+    it('says who made each call, where the node knows', async () => {
+      const call = (id, name) => ({ timestamp: `2025-01-01T10:0${id}:00`, module: 'chat', model: 'm', input_tokens: 1, output_tokens: 1, cost: 0, speaker_name: name })
+      rhizome.state.cost.recent = [call(3, 'Nurse (rhizome:account:0123)'), call(2, 'Alice'), call(1, null)]
+      const { wrapper } = await mountAdmin()
+      expect(wrapper.findAll('[data-test="admin-usage-who"]').map((el) => el.text())[1]).toBe('Alice')
+      expect(wrapper.findAll('[data-test="admin-usage-who"]')[2].text()).toBe('—')
+      expect(wrapper.findAll('[data-test="admin-usage-call"]')[1].findAll('.admin-usage__under').map((el) => el.text())).toEqual(['chat', 'Alice'])
+    })
+
+    it('has no such column on a node that does not say', async () => {
+      rhizome.state.cost.recent = [{ timestamp: '2025-01-01T10:00:00', module: 'chat', model: 'm', input_tokens: 1, output_tokens: 1, cost: 0 }]
+      const { wrapper } = await mountAdmin()
+      expect(find(wrapper, 'admin-usage-call').exists()).toBe(true)
+      expect(find(wrapper, 'admin-usage-who').exists()).toBe(false)
+      expect(find(wrapper, 'admin-usage-calls').text()).not.toContain('Who')
+    })
+
     const NOW = new Date('2026-12-22T14:00:00')
     beforeEach(() => vi.useFakeTimers({ now: NOW, toFake: ['Date'] }))
     afterEach(() => vi.useRealTimers())

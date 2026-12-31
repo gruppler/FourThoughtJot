@@ -118,7 +118,8 @@ test.describe('with model calls on the node', () => {
           model: ['qwen4-q3:latest', 'claude-haiku-4-5-20251001'][i % 2],
           input_tokens: 15932 - i,
           output_tokens: 1389,
-          cost: i % 2 ? 12.34 : 0.004
+          cost: i % 2 ? 12.34 : 0.004,
+          speaker_name: ['Alexandria Montgomery', null, 'Sam'][i % 3]
         }))
       }
     }))
@@ -135,6 +136,7 @@ test.describe('with model calls on the node', () => {
         return new Set([...text.getClientRects()].map((r) => Math.round(r.top))).size
       }))
       expect(Math.max(...costLines), `lines in a cost at ${width}px`).toBe(1)
+      if (process.env.JOT_E2E_SHOTS) await byTest(page, 'admin-usage-calls').screenshot({ path: `${process.env.JOT_E2E_SHOTS}/usage-who-${width}.png` })
     }
     await scroller.evaluate((el) => { el.scrollTop = 300 })
     const top = (locator) => locator.evaluate((el) => el.getBoundingClientRect().top)
