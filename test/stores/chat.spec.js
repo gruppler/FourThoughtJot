@@ -1091,6 +1091,35 @@ describe('a conversation that changes elsewhere', () => {
     expect(puts).toEqual([])
   })
 
+  it('lets go of an answer once the conversation changes, as when it is taken back there', async () => {
+    const sockets = fakeSockets()
+    const chat = await open()
+    const puts = requestsTo('PUT', '/api/chat/history')
+    startElsewhere()
+    saveElsewhere(said('Hi', 'Hello', 'More?'))
+    await chat.refresh()
+    await vi.waitFor(() => expect(sockets).toHaveLength(1))
+    sockets[0].emit({ type: 'content_delta', delta: 'Of cou' })
+    // Nothing changed yet.
+    await chat.refresh()
+    expect([chat.running, chat.streaming]).toEqual([true, 'Of cou'])
+    // The run may go on, where the server cannot stop one.
+    saveElsewhere(said('Hi', 'Hello'))
+    await chat.refresh()
+    expect([chat.running, chat.joining, chat.streaming]).toEqual([false, false, ''])
+    sockets[0].emit({ type: 'completed', result: { response: 'Of course' } })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(chat.messages.map((m) => m.content)).toEqual(['Hi', 'Hello'])
+    expect(puts).toEqual([])
+    // And its own question is asked as ever.
+    rhizome.state.chatAnswer = () => 'Yes.'
+    chat.send('Really?')
+    await vi.waitFor(() => expect(sockets).toHaveLength(2))
+    sockets[1].emit({ type: 'completed', result: { response: 'Yes.' } })
+    await vi.waitFor(() => expect(chat.running).toBe(false))
+    expect(chat.messages.at(-1).content).toBe('Yes.')
+  })
+
   it('waits for the run of a question only just asked, offering no retry meanwhile', async () => {
     const chat = await open()
     saveElsewhere(said('Hi', 'Hello', 'More?'))

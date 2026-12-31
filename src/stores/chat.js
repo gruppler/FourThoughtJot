@@ -80,12 +80,13 @@ const responseOf = (result) => (typeof result?.response === 'string' ? result.re
  *
  * `refresh()` takes up what changed on the server since, as from another
  * device. A question still being answered, asked there or by a page since
- * closed, has its run joined unless `joinsRuns` is false: the answer shows as
- * it is written, and is saved here when whoever asked does not.
+ * closed, has its run joined: the answer shows as it is written, and is saved
+ * here when whoever asked does not. A joined run is let go once the
+ * conversation changes: it was answered, or taken back.
  *
  * `reset()` forgets everything and drops every answer still out.
  */
-export const createChatStore = (id, { api, socketPath, keepsEdits = true, undoesDiscards = true, joinsRuns = true }) => defineStore(id, () => {
+export const createChatStore = (id, { api, socketPath, keepsEdits = true, undoesDiscards = true }) => defineStore(id, () => {
   const keepEdits = keepsEdits ? proposalEdits.keepEdits : () => {}
   const keepOnly = keepsEdits ? proposalEdits.keepOnly : () => {}
   const keptEdits = keepsEdits ? proposalEdits.keptEdits : () => null
@@ -178,24 +179,38 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true, undoes
     return true
   }
 
+  // The joined run being followed, if any.
+  let joined = null
+  const letGo = () => {
+    joined = null
+    runId = null
+    try { socket?.close() } catch {}
+    socket = null
+    running.value = false
+    streaming.value = ''
+    thinking.value = ''
+  }
+
   let refreshing = null
   let refreshAgain = false
   /**
    * Takes up what changed on the server since: messages, proposals, and an
-   * answer being written. Does nothing while a run goes on here. Never rejects.
+   * answer being written. Does nothing while a run begun here goes on. Never rejects.
    */
   function refresh () {
-    if (!loaded.value || loading.value || running.value) return Promise.resolve()
+    const busy = () => running.value && !joined
+    if (!loaded.value || loading.value || busy()) return Promise.resolve()
     // One under way may have read too early.
     refreshAgain = true
     refreshing ??= (async () => {
       const started = epoch
-      const idle = () => started === epoch && !running.value
+      const idle = () => started === epoch && !busy()
       try {
         while (refreshAgain && idle()) {
           refreshAgain = false
           const changed = await pull(idle)
           if (!idle()) return
+          if (changed && joined) letGo()
           loadProposals()
           join(changed)
         }
@@ -215,10 +230,10 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true, undoes
    */
   async function join (fresh = false) {
     const waiting = () => !running.value && messages.value.at(-1)?.role === 'user'
-    if (!joinsRuns || joining.value || !waiting()) return
+    if (joining.value || !waiting()) return
     const started = epoch
     const asked = revision.value
-    const valid = () => started === epoch
+    let valid = () => started === epoch
     let id
     joining.value = true
     try {
@@ -241,6 +256,8 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true, undoes
     thinking.value = ''
     error.value = null
     runId = id
+    const mine = joined = {}
+    valid = () => started === epoch && joined === mine
     try {
       const answer = await follow(id, valid)
       if (!valid() || answer === null) return
@@ -256,9 +273,7 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true, undoes
       if (valid()) fail(err)
     } finally {
       if (valid()) {
-        running.value = false
-        streaming.value = ''
-        thinking.value = ''
+        letGo()
         loadProposals()
       }
     }
@@ -1011,6 +1026,7 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true, undoes
   async function stop () {
     if (!running.value) return null
     epoch++
+    joined = null
     if (runId) cancel(runId)
     try { socket?.close() } catch {}
     socket = null
@@ -1044,6 +1060,7 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true, undoes
     changedElsewhere.value = false
     joining.value = false
     completedRun = null
+    joined = null
     refreshAgain = false
     streaming.value = ''
     thinking.value = ''

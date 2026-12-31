@@ -40,6 +40,11 @@ export function selfHealth (changes = {}) {
     proposals: [],
     messages: [],
     revision: 0,
+    // Nurse runs begun on another device, and the one answering the conversation: undefined where an older one cannot say.
+    runs: [],
+    answering: undefined,
+    // The ids of the runs whose status was asked for.
+    asked: [],
     account: 'acct-alice',
     nurse: () => [],
     // Self-Health's own model settings, as `/api/inference` keeps them.
@@ -53,7 +58,7 @@ export function selfHealth (changes = {}) {
     ...changes
   }
   const calls = []
-  const runs = {}
+  const runs = Object.fromEntries(state.runs.map((r) => [r.run_id, {}]))
   let run = 0
   const wrote = async (request) => {
     const body = await request.json()
@@ -110,6 +115,9 @@ export function selfHealth (changes = {}) {
       ...(state.dismissals ? { dismissals: true } : {}),
       entries: state.proposals.filter((p) => p.status !== 'dismissed')
     }),
+    'GET /api/nurse/conversation': () => state.answering === undefined
+      ? HttpResponse.json({ error: 'Not Found' }, { status: 404 })
+      : { features: ['chat_events'], answering: state.answering },
     'GET /api/nurse/history': () => ({ speaker_id: 'spk-alice', revision: state.revision, messages: state.messages }),
     'PUT /api/nurse/history': async ({ request }) => {
       const { messages } = await wrote(request)
@@ -146,7 +154,7 @@ export function selfHealth (changes = {}) {
     }
   }
   for (const agent of ['nurse', 'doctor', 'specialist']) {
-    handlers[`GET /api/${agent}/runs`] = () => ({ features: ['run_cancel'], runs: [] })
+    handlers[`GET /api/${agent}/runs`] = () => ({ features: ['run_cancel'], runs: agent === 'nurse' ? state.runs : [] })
     handlers[`POST /api/${agent}/run`] = async ({ request }) => {
       const body = await wrote(request)
       const id = `${agent}-${++run}`
@@ -154,6 +162,7 @@ export function selfHealth (changes = {}) {
       return { run_id: id, status: 'started' }
     }
     handlers[`GET /api/${agent}/status/:id`] = async ({ params }) => {
+      state.asked.push(params.id)
       if (!runs[params.id]) return HttpResponse.json({ error: 'Unknown run_id' }, { status: 404 })
       // The Doctor's result holds its report, the Specialist's what it handed in.
       if (agent !== 'nurse') return typeof state.result === 'function' ? state.result(agent) : state.result

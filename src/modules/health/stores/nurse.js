@@ -1,6 +1,7 @@
 import { nextTick, watch } from 'vue'
 import { createChatStore } from 'src/stores/chat.js'
 import { createDocumentsStore } from 'src/stores/chat-documents.js'
+import { createEventsStore } from 'src/stores/node-events.js'
 import { CONVERSATION, useHealthApi } from '../api.js'
 import { PREFIX } from '../prefix.js'
 import { useSetAsideStore } from './set-aside.js'
@@ -17,7 +18,11 @@ const backend = () => {
   return {
     chatHistory: api.nurseHistory,
     saveChatHistory: api.saveNurseHistory,
-    chatRuns: () => api.runs('nurse'),
+    // Only the run that answers the conversation: another is for a field on the page.
+    async chatRuns () {
+      const [{ features = [], runs = [] }, conversation] = await Promise.all([api.runs('nurse'), api.conversation()])
+      return { features: [...features, ...conversation.features], runs: runs.filter((r) => r.run_id === conversation.answering) }
+    },
     chatStatus: (id) => api.status('nurse', id),
     cancelChat: (id) => api.cancel('nurse', id),
     async chatRun ({ prompt, history, recording_id, enable_thinking }, valid) {
@@ -29,6 +34,7 @@ const backend = () => {
       if (!valid()) return { run_id: null }
       const run_id = await api.run('nurse', {
         prompt,
+        conversation: true,
         ...(recording_id ? { recording_id } : {}),
         // Asked for only where Self-Health says its Nurse can (feature `thinking`).
         agent_kwargs: { history, conversation_id: CONVERSATION, ...(enable_thinking === undefined ? {} : { enable_thinking }) }
@@ -63,10 +69,15 @@ const backend = () => {
 /**
  * The conversation with the Nurse. What it proposes is about the person's
  * health, so edits to it are not kept in the browser. "Not now" puts one away,
- * with an undo of its own (`useSetAsideStore`). A run may be for a field on the
- * page, not the conversation, so none begun elsewhere is joined.
+ * with an undo of its own (`useSetAsideStore`).
  */
 export const useNurseStore = createChatStore('health-nurse', { api: backend, socketPath: NURSE_SOCKET, keepsEdits: false, undoesDiscards: false })
+
+/** Says when the conversation changes, where Self-Health does (`chat_events`). */
+export const useNurseEventsStore = createEventsStore('health-nurse-events', {
+  path: `${PREFIX}/ws/nurse-events`,
+  offered: async () => (await useHealthApi().conversation()).features.includes('chat_events')
+})
 
 export const useNurseDocumentsStore = createDocumentsStore('health-nurse-documents', { api: backend })
 

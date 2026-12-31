@@ -10,12 +10,12 @@ export const SAFETY_MS = 300000
 /**
  * Keeps the conversation of `chat` (`createChatStore`) as it is on its server
  * while the component is mounted and the page visible, so what is said on
- * another device shows here: when the node says that it changed (chat feature
- * `chat_events`), else every `POLL_MS`. Nothing changes while `held()`, a
+ * another device shows here: when its server says that it changed (chat feature
+ * `chat_events`) through `events` (`createEventsStore`, the node's by default),
+ * else every `POLL_MS`. Nothing changes while `held()`, a
  * getter, is true (a message is being edited); it is checked once that ends.
  */
-export function useChatSync (chat, { held = () => false } = {}) {
-  const events = useNodeEventsStore()
+export function useChatSync (chat, { held = () => false, events = useNodeEventsStore() } = {}) {
   let timer = null
   let stopListening = null
 

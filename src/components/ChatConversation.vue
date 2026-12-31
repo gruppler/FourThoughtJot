@@ -641,7 +641,7 @@ export default defineComponent({
   },
   setup(props) {
     const { t } = useI18n();
-    const { chat, documents, name: irisName, features, draft = ref("") } = useConversation();
+    const { chat, documents, events, name: irisName, features, draft = ref("") } = useConversation();
     const router = useRouter();
     const $q = useQuasar();
     const settings = useSettingsStore();
@@ -881,7 +881,7 @@ export default defineComponent({
     });
     // What is said, staked, or discarded on another device shows here too; not
     // under a message being edited, whose place in the conversation it could take.
-    useChatSync(chat, { held: () => editing.value !== null });
+    useChatSync(chat, { held: () => editing.value !== null, events });
 
     // The page scrolls, not the messages: its own scrollbar, at its edge.
     const headerEl = ref(null);

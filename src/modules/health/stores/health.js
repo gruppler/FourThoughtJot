@@ -10,7 +10,7 @@ import { keep, kept } from '../device.js'
 import { isOwn, ownQueries } from '../own.js'
 import { PREFIX } from '../prefix.js'
 import { duePredictions, matchingReading, nextStep, numeric, openQuestions, trends, untracked as untrackedOf, when } from '../rules.js'
-import { NURSE_SOCKET, quietly, resetQueue, useNurseDocumentsStore, useNurseStore } from './nurse.js'
+import { NURSE_SOCKET, quietly, resetQueue, useNurseDocumentsStore, useNurseEventsStore, useNurseStore } from './nurse.js'
 import { useSetAsideStore } from './set-aside.js'
 import { useOwnThoughtsStore } from './own-thoughts.js'
 
@@ -376,6 +376,7 @@ export const useHealthStore = defineStore('health', () => {
     runs.value = {}
     useNurseStore().reset()
     useNurseDocumentsStore().reset()
+    useNurseEventsStore().reset()
     useSetAsideStore().reset()
     useOwnThoughtsStore().reset()
   }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { installQuasarPlugin } from '@quasar/quasar-app-extension-testing-unit-vitest'
 import { proposed } from '../../msw/self-health.js'
 import { openHealth, until } from './mount.js'
@@ -58,5 +58,59 @@ describe('the Nurse\'s conversation', () => {
     await router.push('/health')
     await until(() => find('tell-input').exists())
     expect(find('tell-input').element.value).toBe('I slept badly')
+  })
+})
+
+describe('the conversation on another device', () => {
+  const asked = [{ role: 'user', content: 'Was that usual?' }]
+  const running = [{ run_id: 'field-run', status: 'in_progress' }, { run_id: 'chat-run', status: 'in_progress' }]
+
+  it('has the run that answers it followed, and saved when that device is gone', async () => {
+    const { state } = await openHealth('/health/chat', { messages: asked, revision: 1, runs: running, answering: 'chat-run' })
+    const nurse = useNurseStore()
+    await until(() => nurse.running)
+    expect(nurse.tellsChanges).toBe(true)
+    // That device is given a few seconds to save the answer.
+    await until(() => !nurse.running, 9000)
+    expect(state.asked).toEqual(['chat-run'])
+    expect(state.messages).toEqual([...asked, { role: 'assistant', content: 'Ready for review.' }])
+  }, 12_000)
+
+  it('has a run for a field on the page left alone, also where Self-Health cannot tell which is which', async () => {
+    for (const answering of ['an-earlier-run', undefined]) {
+      const { state, wrapper } = await openHealth('/health/chat', { messages: asked, revision: 1, runs: running, answering })
+      const nurse = useNurseStore()
+      await until(() => nurse.loaded && !nurse.joining)
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      expect(nurse.running).toBe(false)
+      expect(nurse.tellsChanges).toBe(answering !== undefined)
+      expect(state.asked).toEqual([])
+      wrapper.unmount()
+      nurse.reset()
+    }
+  })
+
+  it('is told which run is the conversation\'s, and not of one for a field', async () => {
+    const { health, runsOf } = await openHealth('/health/chat')
+    await useNurseStore().send('Hello')
+    expect(runsOf('nurse')[0].conversation).toBe(true)
+    await health.saveReading('weight', '170')
+    expect(runsOf('nurse')[1]).not.toHaveProperty('conversation')
+  })
+
+  it('is listened for where Self-Health says when it changes, not where it cannot', async () => {
+    const opened = []
+    vi.stubGlobal('WebSocket', class { constructor (url) { opened.push(url) } close () {} })
+    try {
+      for (const answering of [undefined, null]) {
+        const { wrapper } = await openHealth('/health/chat', { answering })
+        await until(() => useNurseStore().loaded)
+        await new Promise((resolve) => setTimeout(resolve, 100))
+        expect(opened.filter((url) => url.endsWith('/apps/self-health/ws/nurse-events'))).toHaveLength(answering === null ? 1 : 0)
+        wrapper.unmount()
+      }
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

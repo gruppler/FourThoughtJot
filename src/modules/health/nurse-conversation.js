@@ -3,7 +3,7 @@ import { useI18n } from 'vue-i18n'
 import { provideConversation } from 'src/composables/conversation.js'
 import { NURSE_COMMANDS } from './nurse-commands.js'
 import { useHealthStore } from './stores/health.js'
-import { useNurseDocumentsStore, useNurseStore } from './stores/nurse.js'
+import { useNurseDocumentsStore, useNurseEventsStore, useNurseStore } from './stores/nurse.js'
 
 /** Names what is kept for the conversation with the Nurse, apart from Iris's. */
 export const NURSE_PLACE = 'health-nurse'
@@ -14,6 +14,7 @@ export function useNurseConversation () {
   provideConversation({
     chat,
     documents: useNurseDocumentsStore(),
+    events: useNurseEventsStore(),
     name: ref(useI18n().t('health.nurse')),
     // The same as in the field on the Health page.
     draft: toRef(useHealthStore(), 'draft'),

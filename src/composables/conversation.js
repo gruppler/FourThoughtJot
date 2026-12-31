@@ -8,8 +8,8 @@ const CONVERSATION = Symbol('conversation')
 
 /**
  * Whose conversation the chat's parts below this component show:
- * `{ chat, documents, name, features, draft }`, its stores (`createChatStore`,
- * `createDocumentsStore`), the agent's name as a ref, and what its message box
+ * `{ chat, documents, events, name, features, draft }`, its stores (`createChatStore`,
+ * `createDocumentsStore`, and `createEventsStore` where not the node's own), the agent's name as a ref, and what its message box
  * offers: `{ commands, references }`, its slash commands (as `CHAT_COMMANDS`)
  * and pointing a message at a thought. With `setAside`, a proposal is put away here
  * ("Not now") rather than discarded on the server, which cannot. `draft` is a

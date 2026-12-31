@@ -50,6 +50,17 @@ describe('useChatSync', () => {
     expect(chat.refresh).toHaveBeenCalledTimes(2)
   })
 
+  it('listens to the events of the conversation\'s own server, where given', () => {
+    const chat = reactive({ refresh: vi.fn(), tellsChanges: true, running: false })
+    let listener
+    const events = { listen: (given) => { listener = given; return () => {} }, connected: () => true }
+    const node = vi.spyOn(useNodeEventsStore(), 'listen')
+    mount(defineComponent({ setup () { useChatSync(chat, { events }); return () => h('div') } }), { global: { plugins: plugins() } })
+    listener.onEvent(CHAT)
+    expect(chat.refresh).toHaveBeenCalledTimes(2)
+    expect(node).not.toHaveBeenCalled()
+  })
+
   it('checks on a timer where nothing says so, only while visible', () => {
     const { chat, wrapper, stop } = sync({ connected: true })
     vi.advanceTimersByTime(POLL_MS)

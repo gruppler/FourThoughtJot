@@ -13,14 +13,14 @@ export const ACTIVITY = 'activity'
 export const CHAT = 'chat'
 
 /**
- * The node's feed events on this page's own origin, or null where the page is
+ * The address of `path` on this page's own origin, or null where the page is
  * not served by the node (the extension, which checks on a timer instead):
  * Rhizome takes `/ws/` only from its own origin.
  */
-function socketUrl () {
+function socketUrl (path) {
   if (process.env.MODE === 'bex' || typeof globalThis.WebSocket !== 'function') return null
   const { protocol, host } = window.location
-  return `${protocol === 'https:' ? 'wss' : 'ws'}://${host}/ws/fourthought/feed`
+  return `${protocol === 'https:' ? 'wss' : 'ws'}://${host}${path}`
 }
 
 function typeOf (data) {
@@ -34,8 +34,9 @@ function typeOf (data) {
 const visible = () => typeof document === 'undefined' || document.visibilityState !== 'hidden'
 
 /**
- * One `/ws/fourthought/feed` connection for the whole tab, where the node
- * offers it (capability `feed_events`): it takes only a few for each account.
+ * A store, kept under `id`, for one connection to the events at `path` for the
+ * whole tab, where `offered()` resolves that the server has them: it takes
+ * only a few for each account.
  * Open while anything listens and the page is visible; a dropped one
  * reconnects with growing pauses.
  *
@@ -44,8 +45,7 @@ const visible = () => typeof document === 'undefined' || document.visibilityStat
  * thought, or for `ACTIVITY` and `CHAT` no thought. `onOpen` is the time to ask for what
  * changed while there was no connection.
  */
-export const useNodeEventsStore = defineStore('node-events', () => {
-  const capabilities = useCapabilitiesStore()
+export const createEventsStore = (id, { path, offered }) => defineStore(id, () => {
   const listeners = new Set()
   let socket = null
   let retry = null
@@ -55,10 +55,10 @@ export const useNodeEventsStore = defineStore('node-events', () => {
   const connected = () => socket?.readyState === 1
 
   async function connect () {
-    const url = socketUrl()
+    const url = socketUrl(path)
     const wanted = () => listeners.size > 0 && !socket && visible()
     if (!url || !wanted()) return
-    if (!(await capabilities.supports('feed_events').catch(() => false)) || !wanted()) return
+    if (!(await offered().catch(() => false)) || !wanted()) return
     let ws
     try {
       ws = new globalThis.WebSocket(url)
@@ -117,4 +117,10 @@ export const useNodeEventsStore = defineStore('node-events', () => {
   }
 
   return { listen, connected, reset }
+})
+
+/** What changes on the node (capability `feed_events`). */
+export const useNodeEventsStore = createEventsStore('node-events', {
+  path: '/ws/fourthought/feed',
+  offered: () => useCapabilitiesStore().supports('feed_events')
 })

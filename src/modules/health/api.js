@@ -77,6 +77,15 @@ export function useHealthApi () {
     }),
     // Where Self-Health can (`dismissals`); doing it twice changes nothing.
     dismissProposal: (id) => post(`/api/nurse/stakes/${at(id)}/dismiss`, { conversation_id: CONVERSATION }),
+    // `{ features, answering }`: the run that answers the conversation, if any. An older Self-Health has neither.
+    conversation: async () => {
+      try {
+        return await get('/api/nurse/conversation')
+      } catch (err) {
+        if (err?.status === 404) return { features: [], answering: null }
+        throw err
+      }
+    },
     nurseHistory: (since) => get('/api/nurse/history', since === undefined ? undefined : { since }),
     saveNurseHistory: ({ speaker_id, revision, messages, completed_run_id }) =>
       put('/api/nurse/history', { speaker_id, revision, messages, ...(completed_run_id ? { completed_run_id } : {}) }),
