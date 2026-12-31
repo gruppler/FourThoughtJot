@@ -1,8 +1,14 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { useRhizome } from 'src/services/rhizome/index.js'
+import { useCapabilitiesStore } from 'src/stores/capabilities.js'
+import { useNodeEventsStore } from 'src/stores/node-events.js'
 
 export const POLL_MS = 10000
+/** Where the node says when a notification changes, a slow read catches what was missed. */
+export const SAFETY_MS = 60000
+// One read for a burst of events.
+const SETTLE_MS = 750
 
 const HIDDEN = new Set(['dismissed', 'completed'])
 
@@ -13,8 +19,9 @@ const HIDDEN = new Set(['dismissed', 'completed'])
  * completed items are not shown; Rhizome completes a request itself once
  * the requested vote or reply is staked.
  *
- * `start()` reads at once and then every `POLL_MS` while the page is
- * visible, one read at a time; `stop()` ends that. A read started before a
+ * `start()` reads at once and then, while the page is visible, whenever the
+ * node says something changed (capability `activity_events`), else every
+ * `POLL_MS`, one read at a time; `stop()` ends that. A read started before a
  * `reset()` applies nothing.
  */
 /** The key of the thought a notification is about, or null without one. */
@@ -30,6 +37,10 @@ export const useNotificationsStore = defineStore('notifications', () => {
 
   let epoch = 0
   let timer = null
+  let settle = null
+  let stopListening = null
+  // When the next read is due whatever the node says.
+  let due = 0
   let inFlight = null
 
   /**
@@ -43,6 +54,7 @@ export const useNotificationsStore = defineStore('notifications', () => {
   function refresh () {
     if (inFlight) return inFlight
     const started = epoch
+    due = Date.now() + SAFETY_MS
     inFlight = (async () => {
       try {
         const data = await useRhizome().notifications()
@@ -53,7 +65,10 @@ export const useNotificationsStore = defineStore('notifications', () => {
         loaded.value = true
         error.value = null
       } catch (err) {
-        if (started === epoch) error.value = err
+        if (started === epoch) {
+          error.value = err
+          due = 0
+        }
       } finally {
         if (started === epoch) inFlight = null
       }
@@ -63,17 +78,40 @@ export const useNotificationsStore = defineStore('notifications', () => {
 
   const hidden = () => typeof document !== 'undefined' && document.hidden
 
+  /** Whether the node says when a notification changes, so none need be asked for. */
+  const told = () => useNodeEventsStore().connected() && useCapabilitiesStore().has('activity_events')
+
+  // A read already under way may have missed the change: another follows it.
+  async function reread () {
+    if (hidden()) return
+    if (inFlight) {
+      const started = epoch
+      await inFlight
+      if (started !== epoch || !timer) return
+    }
+    refresh()
+  }
+
+  function soon () {
+    clearTimeout(settle)
+    settle = setTimeout(reread, SETTLE_MS)
+  }
+
   function start () {
     if (timer) return
     refresh()
     timer = setInterval(() => {
-      if (!hidden()) refresh()
+      if (!hidden() && (!told() || Date.now() >= due)) refresh()
     }, POLL_MS)
+    stopListening = useNodeEventsStore().listen({ onEvent: soon, onOpen: soon })
   }
 
   function stop () {
     clearInterval(timer)
+    clearTimeout(settle)
     timer = null
+    stopListening?.()
+    stopListening = null
   }
 
   function patch (item) {

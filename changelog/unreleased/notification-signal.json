@@ -1,0 +1,9 @@
+{
+  "bump": "patch",
+  "changes": [
+    {
+      "type": "changed",
+      "description": "Notifications in an open app appear within a second or two where the node announces them, instead of being checked every 10 seconds."
+    }
+  ]
+}

@@ -147,6 +147,34 @@ describe('useFeedListener', () => {
     wrapper.unmount()
   })
 
+  it('leaves the feed alone when only a notification changed', async () => {
+    vi.stubGlobal('WebSocket', FakeSocket)
+    const { wrapper, check } = await listen({ features: ['feed_events'] })
+    const [socket] = FakeSocket.all
+    socket.open()
+    check.mockClear()
+    socket.onmessage({ data: '{"type": "activity"}' })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(check).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('shares one connection with whatever else listens in the tab', async () => {
+    vi.stubGlobal('WebSocket', FakeSocket)
+    const { wrapper, check } = await listen({ features: ['feed_events'] })
+    const [socket] = FakeSocket.all
+    socket.open()
+    const second = mount(defineComponent({ setup () { useFeedListener(); return () => h('div') } }))
+    await flushPromises()
+    expect(FakeSocket.all).toHaveLength(1)
+    // Told at once, as the first was when the connection opened.
+    expect(check).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+    expect(socket.readyState).toBe(1)
+    second.unmount()
+    expect(socket.readyState).toBe(3)
+  })
+
   it('opens the events over TLS on a page served over https', async () => {
     vi.stubGlobal('WebSocket', FakeSocket)
     // The node's API is still asked at its own origin; only the page moves.

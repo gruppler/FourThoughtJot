@@ -4,7 +4,7 @@ import { NODE, server } from '../msw/server.js'
 import { rhizome } from '../msw/handlers.js'
 import { atNodeOrigin, resetApp } from '../helpers/app.js'
 import { useSessionStore } from 'src/stores/session.js'
-import { POLL_MS, previewKey, useNotificationsStore } from 'src/stores/notifications.js'
+import { POLL_MS, SAFETY_MS, previewKey, useNotificationsStore } from 'src/stores/notifications.js'
 
 beforeEach(() => atNodeOrigin())
 afterEach(async () => {
@@ -256,5 +256,81 @@ describe('useNotificationsStore', () => {
     await Promise.all([store.refresh(), store.refresh()])
     expect(reads).toHaveLength(1)
     expect(store.unread).toBe(1)
+  })
+
+  describe('with the node\'s events', () => {
+    let sockets
+    class FakeSocket {
+      constructor () { this.readyState = 0; sockets.push(this) }
+      open () { this.readyState = 1; this.onopen() }
+      say (type) { this.onmessage({ data: JSON.stringify({ type }) }) }
+      close () { this.readyState = 3; this.onclose?.() }
+    }
+
+    async function started (features) {
+      sockets = []
+      vi.stubGlobal('WebSocket', FakeSocket)
+      rhizome.state.features = features
+      const store = await signedIn({ incoming: [], outgoing: [] })
+      const seen = requestsTo('/api/feedback')
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      store.start()
+      await vi.waitFor(() => expect(sockets).toHaveLength(1))
+      sockets[0].open()
+      await vi.advanceTimersByTimeAsync(1000)
+      await vi.waitFor(() => expect(store.loaded).toBe(true))
+      seen.length = 0
+      return { store, seen }
+    }
+    afterEach(() => vi.unstubAllGlobals())
+
+    it('reads when told of a change, and otherwise only once in a while', async () => {
+      const { store, seen } = await started(['feed_events', 'activity_events'])
+      await vi.advanceTimersByTimeAsync(POLL_MS * 4)
+      sockets[0].say('heartbeat')
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(seen).toHaveLength(0)
+
+      for (const type of ['activity', 'changed']) {
+        seen.length = 0
+        sockets[0].say(type)
+        sockets[0].say(type)
+        await vi.advanceTimersByTimeAsync(1000)
+        await vi.waitFor(() => expect(seen).toHaveLength(1))
+      }
+
+      seen.length = 0
+      await vi.advanceTimersByTimeAsync(SAFETY_MS + POLL_MS)
+      expect(seen).toHaveLength(1)
+
+      // The connection lost: back to asking.
+      sockets[0].close()
+      seen.length = 0
+      await vi.advanceTimersByTimeAsync(POLL_MS)
+      await vi.waitFor(() => expect(seen.length).toBeGreaterThan(0))
+      store.stop()
+    })
+
+    it('reads again for a change that came during a read', async () => {
+      const { store } = await started(['feed_events', 'activity_events'])
+      const slow = hold('get', '/api/feedback', () => HttpResponse.json({ incoming: [], outgoing: [], unread: 0 }))
+      store.refresh()
+      await vi.waitFor(() => expect(slow.held).toHaveLength(1))
+      sockets[0].say('activity')
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(slow.held).toHaveLength(1)
+      slow.release()
+      await vi.waitFor(() => expect(slow.held).toHaveLength(1))
+      slow.release()
+      store.stop()
+    })
+
+    it('keeps asking a node that tells only of thoughts', async () => {
+      const { store, seen } = await started(['feed_events'])
+      await vi.advanceTimersByTimeAsync(POLL_MS)
+      await vi.waitFor(() => expect(seen).toHaveLength(1))
+      store.stop()
+      expect(sockets[0].readyState).toBe(3)
+    })
   })
 })

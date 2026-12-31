@@ -7,6 +7,7 @@ import { useComposerStore } from 'src/stores/composer.js'
 import { useVoteSummariesStore } from 'src/stores/vote-summaries.js'
 import { useChatStore } from 'src/stores/chat.js'
 import { useChatDocumentsStore } from 'src/stores/chat-documents.js'
+import { useNodeEventsStore } from 'src/stores/node-events.js'
 import { useNotificationsStore } from 'src/stores/notifications.js'
 import { useSpeakerGroupsStore } from 'src/stores/speaker-groups.js'
 import { useCapabilitiesStore } from 'src/stores/capabilities.js'
@@ -51,6 +52,7 @@ export function resetOnSessionChange () {
     chat.reset()
     useChatDocumentsStore().reset()
     notifications.reset()
+    useNodeEventsStore().reset()
     feed.reset()
     useFeedPositionStore().reset()
     useFeedReferencesStore().reset()
