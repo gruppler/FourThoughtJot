@@ -603,6 +603,7 @@ import ChatRecorder from "components/ChatRecorder.vue";
 import RecordButton from "components/RecordButton.vue";
 import ChatPanel from "components/ChatPanel.vue";
 import { useChatRecording } from "src/composables/chat-recording.js";
+import { useChatSync } from "src/composables/chat-sync.js";
 import { usePageVisibility } from "src/composables/page-visibility.js";
 import UndoToast from "components/UndoToast.vue";
 import ThoughtReference from "components/ThoughtReference.vue";
@@ -792,7 +793,7 @@ export default defineComponent({
     });
     // A last message without an answer: its run failed, or the page was left
     // before the answer came.
-    const unanswered = computed(() => chat.loaded && !chat.running && chat.error?.kind !== "conflict" && chat.messages.at(-1)?.role === "user");
+    const unanswered = computed(() => chat.loaded && !chat.running && !chat.joining && chat.error?.kind !== "conflict" && chat.messages.at(-1)?.role === "user");
     const errorText = computed(() => {
       const error = chat.error;
       if (!error) return "";
@@ -877,9 +878,10 @@ export default defineComponent({
     usePageVisibility({
       // Leaving takes the offer to undo a discard with it, so the node need not wait for this device to come back.
       left: () => chat.settleDiscard(),
-      // One staked or discarded on another device meanwhile goes here too.
-      shown: () => { if (chat.loaded && !chat.running) chat.loadProposals(); },
     });
+    // What is said, staked, or discarded on another device shows here too; not
+    // under a message being edited, whose place in the conversation it could take.
+    useChatSync(chat, { held: () => editing.value !== null });
 
     // The page scrolls, not the messages: its own scrollbar, at its edge.
     const headerEl = ref(null);
@@ -973,7 +975,8 @@ export default defineComponent({
       // one who has just sent a message; one reading further up keeps their place, also
       // when the answer they are reading ends and what it proposed comes in below.
       (now, before) => {
-        const sent = Number(now.split(",")[0]) > Number(before?.split(",")[0]) && chat.messages.at(-1)?.role === "user";
+        // One sent on another device does not move the reader.
+        const sent = !chat.changedElsewhere && Number(now.split(",")[0]) > Number(before?.split(",")[0]) && chat.messages.at(-1)?.role === "user";
         if (placed && (sent || nearBottom(80))) scrollDown();
       },
     );

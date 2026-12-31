@@ -63,7 +63,8 @@ const backend = () => {
 /**
  * The conversation with the Nurse. What it proposes is about the person's
  * health, so edits to it are not kept in the browser. "Not now" puts one away,
- * with an undo of its own (`useSetAsideStore`).
+ * with an undo of its own (`useSetAsideStore`). A run may be for a field on the
+ * page, not the conversation, so none begun elsewhere is joined.
  */
 export const useNurseStore = createChatStore('health-nurse', { api: backend, socketPath: NURSE_SOCKET, keepsEdits: false, undoesDiscards: false })
 

@@ -20,6 +20,12 @@ export function threadRequest (content) {
   return { id, peerId: match[2] ? decodeURIComponent(match[2]) : null }
 }
 
+// A question just saved elsewhere is run a moment later (a thread may load first): when to look for its run (ms).
+const JOIN_AFTER_MS = [0, 1000, 2000, 4000]
+// How long whoever asked is left to save an answer, before a page that joined its run does (s).
+const SAVE_GRACE_S = 5
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
 // The most answers kept for one question.
 export const MAX_VERSIONS = 20
 
@@ -72,9 +78,14 @@ const responseOf = (result) => (typeof result?.response === 'string' ? result.re
  * `retry()` runs it again. A save that finds the conversation changed
  * elsewhere (409) reloads it and sets `error.kind` to `conflict`.
  *
+ * `refresh()` takes up what changed on the server since, as from another
+ * device. A question still being answered, asked there or by a page since
+ * closed, has its run joined unless `joinsRuns` is false: the answer shows as
+ * it is written, and is saved here when whoever asked does not.
+ *
  * `reset()` forgets everything and drops every answer still out.
  */
-export const createChatStore = (id, { api, socketPath, keepsEdits = true, undoesDiscards = true }) => defineStore(id, () => {
+export const createChatStore = (id, { api, socketPath, keepsEdits = true, undoesDiscards = true, joinsRuns = true }) => defineStore(id, () => {
   const keepEdits = keepsEdits ? proposalEdits.keepEdits : () => {}
   const keepOnly = keepsEdits ? proposalEdits.keepOnly : () => {}
   const keptEdits = keepsEdits ? proposalEdits.keptEdits : () => null
@@ -89,6 +100,12 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true, undoes
   const loaded = ref(false)
   const loading = ref(false)
   const running = ref(false)
+  // Looking for the run of a question asked elsewhere, which may yet be answered.
+  const joining = ref(false)
+  // Whether the messages were last changed elsewhere, not here.
+  const changedElsewhere = ref(false)
+  // Whether the node says when the conversation changes (feature `chat_events`).
+  const tellsChanges = ref(false)
   const steps = ref([])
   // The answer and the model's reasoning so far, while a run streams them.
   const streaming = ref('')
@@ -115,27 +132,146 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true, undoes
 
   let epoch = 0
   let socket = null
+  // The run whose answer the server's conversation was last saved with.
+  let completedRun = null
 
   function fail (err) {
     if (err?.kind === 'auth') useSessionStore().expire()
     error.value = failure(err)
   }
 
-  async function load () {
+  function take (data) {
+    messages.value = Array.isArray(data.messages) ? data.messages : []
+    revision.value = data.revision ?? 0
+    speakerId.value = data.speaker_id ?? useSessionStore().speakerId
+    completedRun = data.completed_run_id ?? null
+    changedElsewhere.value = true
+  }
+
+  /** Reads the conversation, joining a run still answering it unless `joins` is false. */
+  async function load ({ joins = true } = {}) {
     const started = epoch
     loading.value = true
     try {
       const data = await api().chatHistory()
       if (started !== epoch) return
-      messages.value = Array.isArray(data.messages) ? data.messages : []
-      revision.value = data.revision ?? 0
-      speakerId.value = data.speaker_id ?? useSessionStore().speakerId
+      take(data)
       loaded.value = true
       loadProposals()
+      if (joins) join()
     } catch (err) {
       if (started === epoch) fail(err)
     } finally {
       if (started === epoch) loading.value = false
+    }
+  }
+
+  /** Takes up the server's conversation if it changed while `valid()`. Resolves whether it did. */
+  async function pull (valid) {
+    const known = revision.value
+    const data = await api().chatHistory(known)
+    // Saved here meanwhile: what was read may be from before that.
+    if (!valid() || revision.value !== known || (data.revision ?? 0) === known) return false
+    take(data)
+    // It would put back a conversation that is no longer this one.
+    removed.value = null
+    return true
+  }
+
+  let refreshing = null
+  let refreshAgain = false
+  /**
+   * Takes up what changed on the server since: messages, proposals, and an
+   * answer being written. Does nothing while a run goes on here. Never rejects.
+   */
+  function refresh () {
+    if (!loaded.value || loading.value || running.value) return Promise.resolve()
+    // One under way may have read too early.
+    refreshAgain = true
+    refreshing ??= (async () => {
+      const started = epoch
+      const idle = () => started === epoch && !running.value
+      try {
+        while (refreshAgain && idle()) {
+          refreshAgain = false
+          const changed = await pull(idle)
+          if (!idle()) return
+          loadProposals()
+          join(changed)
+        }
+      } catch (err) {
+        // Unreachable just now: the next check may do better.
+        if (started === epoch && err?.kind === 'auth') useSessionStore().expire()
+      } finally {
+        refreshing = null
+      }
+    })()
+    return refreshing
+  }
+
+  /**
+   * Follows the run answering the conversation's last message, begun by
+   * another page. `fresh`: just asked, so its run may be yet to start.
+   */
+  async function join (fresh = false) {
+    const waiting = () => !running.value && messages.value.at(-1)?.role === 'user'
+    if (!joinsRuns || joining.value || !waiting()) return
+    const started = epoch
+    const asked = revision.value
+    const valid = () => started === epoch
+    let id
+    joining.value = true
+    try {
+      for (const after of fresh ? JOIN_AFTER_MS : [0]) {
+        if (after) await wait(after)
+        if (!valid() || !waiting() || revision.value !== asked) return
+        const { runs } = await api().chatRuns()
+        id = (Array.isArray(runs) ? runs : []).findLast((r) => ['starting', 'in_progress'].includes(r.status))?.run_id
+        if (id) break
+      }
+      if (!id || !valid() || !waiting() || revision.value !== asked) return
+      running.value = true
+    } catch {
+      return
+    } finally {
+      if (valid()) joining.value = false
+    }
+    steps.value = []
+    streaming.value = ''
+    thinking.value = ''
+    error.value = null
+    runId = id
+    try {
+      const answer = await follow(id, valid)
+      if (!valid() || answer === null) return
+      // Whoever asked saves the answer, unless their page has gone.
+      for (let i = 0; i < SAVE_GRACE_S; i++) {
+        if (await pull(valid) || !valid()) return
+        await wait(1000)
+        if (!valid()) return
+      }
+      const said = await saidBy(id, answer)
+      if (valid()) await save([...messages.value, { role: 'assistant', ...said }], id)
+    } catch (err) {
+      if (valid()) fail(err)
+    } finally {
+      if (valid()) {
+        running.value = false
+        streaming.value = ''
+        thinking.value = ''
+        loadProposals()
+      }
+    }
+  }
+
+  /** What is kept of run `id`'s `answer`, just followed. */
+  async function saidBy (id, answer) {
+    const known = await chatFeatures()
+    return {
+      content: answer,
+      ...(known.has('thinking') && thinking.value ? { thinking: thinking.value } : {}),
+      // A node that sets proposals aside with their answer keeps the run that wrote it.
+      ...(known.has('proposal_set_aside') ? { run_id: id } : {})
     }
   }
 
@@ -152,11 +288,14 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true, undoes
       if (started !== epoch) return false
       revision.value = data.revision
       messages.value = next
+      changedElsewhere.value = false
       return true
     } catch (err) {
       if (started !== epoch) return false
       if (err?.status === 409) {
-        await load()
+        await load({ joins: false })
+        // Another page that followed this run saved its answer first.
+        if (started === epoch && completedRunId && completedRun === completedRunId) return true
         error.value = { kind: 'conflict', status: 409, message: 'The conversation changed in another tab' }
       } else {
         fail(err)
@@ -230,6 +369,7 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true, undoes
     if (started !== epoch) return
     thinks.value = known.has('thinking')
     keepsChats.value = known.has('conversations')
+    tellsChanges.value = known.has('chat_events')
     const confirms = known.has('stake_confirmation')
     if (confirms) confirmsStakes.value = true
     try {
@@ -570,14 +710,8 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true, undoes
       // The run's proposals, also where its events did not arrive (polling).
       if (valid()) loadProposals()
       if (!valid() || answer === null) return
-      // A node that sets proposals aside with their answer (`proposal_set_aside`) keeps the run that wrote it.
-      const keepsRun = (await chatFeatures()).has('proposal_set_aside')
+      const said = await saidBy(id, answer)
       if (!valid()) return
-      const said = {
-        content: answer,
-        ...(thinks.value && thinking.value ? { thinking: thinking.value } : {}),
-        ...(keepsRun ? { run_id: id } : {})
-      }
       const reply = { role: 'assistant', ...said, ...(versions ? { versions: [...versions, said].slice(-MAX_VERSIONS) } : {}) }
       if (await save([...history, { role: 'user', content: prompt }, reply], id)) restore = null
     } catch (err) {
@@ -691,7 +825,7 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true, undoes
     } catch (err) {
       if (started === epoch) {
         running.value = false
-        if (err?.status === 409) await load()
+        if (err?.status === 409) await load({ joins: false })
         fail(err)
       }
       return false
@@ -881,10 +1015,12 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true, undoes
     try { socket?.close() } catch {}
     socket = null
     running.value = false
+    joining.value = false
     steps.value = []
     streaming.value = ''
     thinking.value = ''
-    await load()
+    // Its run may be a moment in stopping: not to be joined.
+    await load({ joins: false })
     const last = messages.value.at(-1)
     if (last?.role !== 'user') return null
     return (await save(messages.value.slice(0, -1))) ? last.content : null
@@ -904,6 +1040,11 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true, undoes
     features = null
     thinks.value = null
     keepsChats.value = false
+    tellsChanges.value = false
+    changedElsewhere.value = false
+    joining.value = false
+    completedRun = null
+    refreshAgain = false
     streaming.value = ''
     thinking.value = ''
     every.value = []
@@ -934,7 +1075,7 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true, undoes
   }
 
   return {
-    messages, revision, loaded, loading, running, steps, streaming, thinking, thinks, keepsChats, error, attached, attach, attachThread, detach,
+    messages, revision, loaded, loading, running, joining, changedElsewhere, tellsChanges, refresh, steps, streaming, thinking, thinks, keepsChats, error, attached, attach, attachThread, detach,
     keepEdits, keptEdits, canEditReferences, proposals, proposalTree, confirmsStakes, registerStaker, stakeAll, stakingAll, deciding, proposalErrors,
     load, send, reviewRecording, discuss, retry, stop, clear, reset, loadProposals, stakeProposal, discardProposal, discardAll, discarded, undoDiscard, settleDiscard, review, askFirst,
     removed, regenerate, showVersion, edit, remove, undoRemove

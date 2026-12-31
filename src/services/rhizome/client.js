@@ -182,7 +182,8 @@ export function createClient (options) {
 
     // Chat: one server-kept conversation per speaker, saved by revision. A
     // turn is a run; its answer comes from `/ws/chat/<run_id>` or `chatStatus`.
-    chatHistory: () => get('/api/chat/history'),
+    // With `since`, a node that can answers `unchanged`, without the messages, while that is still the revision.
+    chatHistory: (since) => get('/api/chat/history', since === undefined ? undefined : { since }),
     saveChatHistory: ({ speaker_id, revision, messages, completed_run_id }) => put('/api/chat/history', {
       speaker_id,
       revision,

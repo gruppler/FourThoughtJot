@@ -482,12 +482,14 @@ const defaults = {
   'GET /extension/extension.json': () =>
     rhizome.state.extension ? HttpResponse.json(rhizome.state.extension) : new HttpResponse('Not Found', { status: 404 }),
 
-  'GET /api/chat/history': () => {
+  'GET /api/chat/history': ({ request }) => {
     const acct = currentAccount()
     if (!acct) return error(401, 'authentication required')
     if (!acct.access.use_agents) return error(403, 'agent use is not enabled for this account')
     const chat = rhizome.state.chats[acct.speaker.speaker_id] ?? { revision: 0, messages: [] }
-    return HttpResponse.json({ speaker_id: acct.speaker.speaker_id, revision: chat.revision, messages: chat.messages, completed_run_id: null, private: false })
+    const known = { speaker_id: acct.speaker.speaker_id, revision: chat.revision, completed_run_id: chat.completed_run_id ?? null, private: false }
+    if (has('chat_events') && new URL(request.url).searchParams.get('since') === String(chat.revision)) return HttpResponse.json({ ...known, unchanged: true })
+    return HttpResponse.json({ ...known, messages: chat.messages })
   },
 
   'PUT /api/chat/history': async ({ request }) => {
@@ -513,7 +515,7 @@ const defaults = {
     if (!Array.isArray(data.messages) || data.messages.some((m) => !['user', 'assistant'].includes(m?.role) || typeof m.content !== 'string' || !keeps(m))) {
       return error(400, 'messages must be a list of {role, content}')
     }
-    rhizome.state.chats[id] = { revision: chat.revision + 1, messages: data.messages }
+    rhizome.state.chats[id] = { revision: chat.revision + 1, messages: data.messages, completed_run_id: data.completed_run_id }
     return HttpResponse.json({ speaker_id: id, revision: chat.revision + 1 })
   },
 
@@ -932,7 +934,7 @@ const defaults = {
     const runs = Object.entries(rhizome.state.chatRuns)
       .filter(([, run]) => run.speaker_id === acct.speaker.speaker_id)
       .map(([run_id, run]) => ({ run_id, status: run.status }))
-    const features = ['run_cancel', 'stake_confirmation', 'response_stream', 'thinking', 'conversations', 'answer_versions', 'proposal_links', 'proposal_set_aside', 'proposal_reference_edits', 'thread_references'].filter(has)
+    const features = ['run_cancel', 'stake_confirmation', 'response_stream', 'thinking', 'conversations', 'answer_versions', 'proposal_links', 'proposal_set_aside', 'proposal_reference_edits', 'thread_references', 'chat_events'].filter(has)
     return HttpResponse.json({ runs, ...(features.length ? { features } : {}) })
   },
 

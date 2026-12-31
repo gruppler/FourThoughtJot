@@ -25,7 +25,9 @@ test('a chat message is kept on the node, and the run reports its steps live', a
 
   await page.reload()
   await expect(byTest(page, 'message-user')).toContainText('Hello from the e2e test')
-  await expect(byTest(page, 'unanswered')).toBeVisible()
+  // Its answer is still under way: the page takes it up again rather than offering to ask again.
+  await expect(byTest(page, 'running')).toBeVisible()
+  await expect(byTest(page, 'unanswered')).toHaveCount(0)
 })
 
 for (const width of [390, 1280]) {

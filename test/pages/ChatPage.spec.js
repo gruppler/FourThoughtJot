@@ -1358,8 +1358,11 @@ describe('ChatPage details', () => {
       expect(chat.attached.map((r) => r.id)).toEqual(['2'])
       expect(chat.messages).toEqual([{ role: 'user', content: 'Busy' }])
 
+      // Its run over, the page finds none to join.
+      Object.values(rhizome.state.chatRuns)[0].status = 'failed'
       chat.reset()
       await chat.load()
+      await vi.waitFor(() => expect(chat.joining).toBe(false))
       chat.attach({ id: 404, type: 'statement', thought: 'Gone.' })
       await input.setValue('/integrate')
       await input.trigger('keydown', { key: 'Enter' })

@@ -9,6 +9,8 @@ const HEARTBEAT = 'heartbeat'
 const REFUSED = 'failed'
 /** Only a notification or a peer exchange changed (capability `activity_events`). */
 export const ACTIVITY = 'activity'
+/** Only this account's conversation or its proposals changed (chat feature `chat_events`). */
+export const CHAT = 'chat'
 
 /**
  * The node's feed events on this page's own origin, or null where the page is
@@ -39,7 +41,7 @@ const visible = () => typeof document === 'undefined' || document.visibilityStat
  *
  * `listen({ onEvent, onOpen, onClose })` returns the function that stops
  * listening. `onEvent(type)` says that something changed, not what: a stored
- * thought, or for `ACTIVITY` no thought. `onOpen` is the time to ask for what
+ * thought, or for `ACTIVITY` and `CHAT` no thought. `onOpen` is the time to ask for what
  * changed while there was no connection.
  */
 export const useNodeEventsStore = defineStore('node-events', () => {

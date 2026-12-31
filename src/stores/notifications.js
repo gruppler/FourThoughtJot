@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { useRhizome } from 'src/services/rhizome/index.js'
 import { useCapabilitiesStore } from 'src/stores/capabilities.js'
-import { useNodeEventsStore } from 'src/stores/node-events.js'
+import { CHAT, useNodeEventsStore } from 'src/stores/node-events.js'
 
 export const POLL_MS = 10000
 /** Where the node says when a notification changes, a slow read catches what was missed. */
@@ -103,7 +103,7 @@ export const useNotificationsStore = defineStore('notifications', () => {
     timer = setInterval(() => {
       if (!hidden() && (!told() || Date.now() >= due)) refresh()
     }, POLL_MS)
-    stopListening = useNodeEventsStore().listen({ onEvent: soon, onOpen: soon })
+    stopListening = useNodeEventsStore().listen({ onEvent: (type) => { if (type !== CHAT) soon() }, onOpen: soon })
   }
 
   function stop () {

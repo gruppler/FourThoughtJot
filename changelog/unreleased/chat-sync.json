@@ -1,0 +1,14 @@
+{
+  "bump": "minor",
+  "changes": [
+    {
+      "type": "changed",
+      "description": "A chat open on two devices stays the same on both, and shows an answer as it is written even when you asked on the other."
+    },
+    {
+      "type": "fixed",
+      "description": "Refreshing the page while Iris is answering no longer loses the answer."
+    }
+  ],
+  "deploy": "Update Rhizome too, to a version whose chat lists chat_events; without it, an open chat checks every 15 seconds."
+}

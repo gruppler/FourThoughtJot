@@ -1,6 +1,6 @@
 import { onBeforeUnmount, onMounted } from 'vue'
 import { useFeedStore } from 'src/stores/feed.js'
-import { ACTIVITY, useNodeEventsStore } from 'src/stores/node-events.js'
+import { ACTIVITY, CHAT, useNodeEventsStore } from 'src/stores/node-events.js'
 
 /** How often the feed is checked while visible, without the node's feed events. */
 export const POLL_MS = 30000
@@ -41,7 +41,7 @@ export function useFeedListener (onChange = null) {
   }
 
   function onEvent (type) {
-    if (type === ACTIVITY) return
+    if (type === ACTIVITY || type === CHAT) return
     clearTimeout(settle)
     settle = setTimeout(check, SETTLE_MS)
   }

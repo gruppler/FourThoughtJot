@@ -1024,6 +1024,132 @@ describe('attaching thoughts', () => {
   })
 })
 
+describe('a conversation that changes elsewhere', () => {
+  const said = (...texts) => texts.map((content, i) => ({ role: i % 2 ? 'assistant' : 'user', content }))
+  /** Another device saves `messages`. */
+  function saveElsewhere (messages, completed_run_id) {
+    const { revision } = rhizome.state.chats['spk-alice']
+    rhizome.state.chats['spk-alice'] = { revision: revision + 1, messages, completed_run_id }
+  }
+  const startElsewhere = (id = 'runelsewhere0000') => {
+    rhizome.state.chatRuns[id] = { speaker_id: 'spk-alice', prompt: 'More?', history: [], status: 'in_progress' }
+    return rhizome.state.chatRuns[id]
+  }
+  const finish = (run, response) => Object.assign(run, { status: 'completed', result: { response } })
+  async function open (features = ['chat_events', 'proposal_set_aside']) {
+    rhizome.state.features = features
+    rhizome.state.chats['spk-alice'] = { revision: 1, messages: said('Hi', 'Hello') }
+    return signedIn()
+  }
+  afterEach(() => vi.useRealTimers())
+
+  it('is taken up by a refresh, on a node that can say nothing changed and on one that cannot', async () => {
+    for (const features of [['chat_events'], []]) {
+      const chat = await open(features)
+      const before = chat.messages
+      await chat.refresh()
+      expect(chat.messages).toBe(before)
+      saveElsewhere(said('Hi', 'Hello', 'More?', 'Sure'))
+      await chat.refresh()
+      expect(chat.messages.map((m) => m.content)).toEqual(['Hi', 'Hello', 'More?', 'Sure'])
+      expect(chat.changedElsewhere).toBe(true)
+      // What is sent next is saved over what was read.
+      rhizome.state.chatAnswer = () => 'Yes.'
+      await chat.send('Really?')
+      expect(chat.error).toBeNull()
+      expect(rhizome.state.chats['spk-alice'].messages).toHaveLength(6)
+      expect(chat.changedElsewhere).toBe(false)
+      await resetApp()
+      atNodeOrigin()
+    }
+  })
+
+  it('withdraws the offer to undo a deletion, which would undo the change too', async () => {
+    const chat = await open()
+    await chat.remove(1)
+    expect(chat.removed).not.toBeNull()
+    saveElsewhere(said('Hi', 'Hello', 'More?', 'Sure'))
+    await chat.refresh()
+    expect(chat.removed).toBeNull()
+  })
+
+  it('shows the answer to a question asked there as it is written, leaving the saving to whoever asked', async () => {
+    const sockets = fakeSockets()
+    const chat = await open()
+    const puts = requestsTo('PUT', '/api/chat/history')
+    startElsewhere()
+    saveElsewhere(said('Hi', 'Hello', 'More?'))
+    await chat.refresh()
+    await vi.waitFor(() => expect(sockets).toHaveLength(1))
+    expect(chat.running).toBe(true)
+    sockets[0].emit({ type: 'content_delta', delta: 'Of cou' })
+    expect(chat.streaming).toBe('Of cou')
+    saveElsewhere(said('Hi', 'Hello', 'More?', 'Of course'), 'runelsewhere0000')
+    sockets[0].emit({ type: 'completed', result: { response: 'Of course' } })
+    await vi.waitFor(() => expect(chat.running).toBe(false))
+    expect(chat.messages.map((m) => m.content)).toEqual(['Hi', 'Hello', 'More?', 'Of course'])
+    expect(puts).toEqual([])
+  })
+
+  it('waits for the run of a question only just asked, offering no retry meanwhile', async () => {
+    const chat = await open()
+    saveElsewhere(said('Hi', 'Hello', 'More?'))
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    await chat.refresh()
+    expect([chat.joining, chat.running]).toEqual([true, false])
+    startElsewhere()
+    await vi.advanceTimersByTimeAsync(1100)
+    await vi.waitFor(() => expect([chat.joining, chat.running]).toEqual([false, true]))
+    chat.reset()
+  })
+
+  it('stops looking when the question is never run', async () => {
+    const chat = await open()
+    saveElsewhere(said('Hi', 'Hello', 'More?'))
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    await chat.refresh()
+    await vi.advanceTimersByTimeAsync(8000)
+    await vi.waitFor(() => expect([chat.joining, chat.running]).toEqual([false, false]))
+  })
+
+  it('saves the answer itself when the page that asked is gone, as after a refresh of the page', async () => {
+    rhizome.state.features = ['chat_events', 'proposal_set_aside']
+    rhizome.state.chats['spk-alice'] = { revision: 1, messages: said('More?') }
+    const run = startElsewhere()
+    const chat = await signedIn()
+    await vi.waitFor(() => expect(chat.running).toBe(true))
+    finish(run, 'Of course')
+    // Whoever asked is given a few seconds to save it.
+    await vi.waitFor(() => expect(chat.running).toBe(false), { timeout: 9000 })
+    const answer = { role: 'assistant', content: 'Of course', run_id: 'runelsewhere0000' }
+    expect(chat.messages.at(-1)).toEqual(answer)
+    expect(rhizome.state.chats['spk-alice'].messages.at(-1)).toEqual(answer)
+  }, 12_000)
+
+  it('takes an answer already saved by another page for its own, with no conflict', async () => {
+    rhizome.state.chatAnswer = null
+    const chat = await open()
+    const sent = chat.send('More?')
+    await vi.waitFor(() => expect(Object.keys(rhizome.state.chatRuns)).toHaveLength(1))
+    const [[id, run]] = Object.entries(rhizome.state.chatRuns)
+    saveElsewhere(said('Hi', 'Hello', 'More?', 'Of course'), id)
+    finish(run, 'Of course')
+    await sent
+    expect(chat.error).toBeNull()
+    expect(chat.messages.map((m) => m.content)).toEqual(['Hi', 'Hello', 'More?', 'Of course'])
+  })
+
+  it('does not join a run it has just stopped', async () => {
+    rhizome.state.chatAnswer = null
+    const chat = await open(['chat_events'])
+    chat.send('More?')
+    await vi.waitFor(() => expect(Object.keys(rhizome.state.chatRuns)).toHaveLength(1))
+    expect(await chat.stop()).toBe('More?')
+    await chat.refresh()
+    expect([chat.running, chat.joining, chat.messages.length]).toEqual([false, false, 2])
+  })
+})
+
 describe('referring to a whole thread', () => {
   it('has the node load it for the answer, and again when asked again', async () => {
     rhizome.state.features = ['thread_references', 'thinking']
