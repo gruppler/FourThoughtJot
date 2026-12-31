@@ -56,8 +56,8 @@ export const useComposerStore = defineStore('composer', () => {
 
   const draft = ref(defaults())
   const replyTarget = ref(null)
-  // The domain a reply took from its parent, and the draft's own from before.
-  let domains = null
+  // What a reply took from its parent (domain and tier), and the draft's own from before.
+  let taken = null
   // The thoughts not being edited, and the draft's place among them.
   const others = ref([])
   const activeIndex = ref(0)
@@ -279,7 +279,7 @@ export const useComposerStore = defineStore('composer', () => {
     others.value = []
     activeIndex.value = 0
     replyTarget.value = null
-    domains = null
+    taken = null
     fieldErrors.value = {}
     await getKV().remove(KEYS.draft).catch(() => {})
   }
@@ -326,19 +326,28 @@ export const useComposerStore = defineStore('composer', () => {
   }
 
   /**
-   * Makes the draft a reply to `entry`, in its domain, so whoever reads that
-   * domain finds the answer; or, with null, no reply, back in the domain it
-   * had. One chosen meanwhile stays.
+   * Makes the draft a reply to `entry`, in its domain and tier, so whoever
+   * can read the thought finds the answer; or, with null, no reply, back in
+   * the domain and tier it had. One chosen meanwhile stays.
    */
   function setReplyTarget (entry) {
-    const own = domains && draft.value.domain === domains.parent ? domains.own : draft.value.domain
-    const parent = entry ? normalizeDomain(entry.domain, null) : null
-    domains = parent ? { parent, own } : null
-    update({ reply_to: entry?.id ?? null, peer_id: entry?.remote ? entry.peer_id ?? null : null, domain: parent ?? own })
+    const own = (key) => (taken?.parent[key] && draft.value[key] === taken.parent[key] ? taken.own[key] : draft.value[key])
+    const before = { domain: own('domain'), tier: own('tier') }
+    const parent = {
+      domain: entry ? normalizeDomain(entry.domain, null) : null,
+      tier: ALLOWED_TIERS.includes(entry?.tier) ? entry.tier : null
+    }
+    taken = entry ? { parent, own: before } : null
     replyTarget.value = entry
       ? { id: entry.id, thought: entry.thought ?? '', speaker: entry.username ?? entry.local_username ?? '', tier: entry.tier ?? null, type: entry.type ?? '' }
       : null
-    if (!allowsTier(draft.value.tier)) update({ tier: tierLimit.value })
+    // After the target, whose tier is the limit `update` holds to.
+    update({
+      reply_to: entry?.id ?? null,
+      peer_id: entry?.remote ? entry.peer_id ?? null : null,
+      domain: parent.domain ?? before.domain,
+      tier: parent.tier ?? before.tier
+    })
   }
 
   /** Adds `{ id, peer_id?, preview?, type? }` unless its id is not a thought id or is already referenced. */

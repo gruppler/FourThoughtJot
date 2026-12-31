@@ -79,9 +79,6 @@ test('voting and replying from the feed expand under the card', async ({ page })
   await byTest(item, 'reply').click()
   const reply = byTest(item, 'inline-reply')
   await expect(reply).toBeVisible()
-  // The parent is local, so a reply cannot be global.
-  await expect(byTest(reply, 'tier-limit')).toContainText("can't be more visible than its thought")
-  await expect(reply.locator('[data-test="tier"] button').last()).toBeDisabled()
   if (process.env.JOT_E2E_SHOT) await page.locator('.q-page').screenshot({ path: process.env.JOT_E2E_SHOT.replace(/\.png$/, '-inline.png') })
 })
 

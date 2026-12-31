@@ -445,7 +445,7 @@ describe('FeedPage', () => {
       await flushPromises()
       const reply = wrapper.findAll('[data-test="feed-item"]')[1].find('[data-test="inline-reply"]')
       expect(reply.exists()).toBe(true)
-      expect(reply.find('[data-test="reply-target"]').text()).toContain(entry.thought)
+      expect(reply.find('[data-test="reply-target"]').exists()).toBe(false)
       expect(composer.draft.reply_to).toBe(entry.id)
       expect(wrapper.findComponent(ComposeDialog).findComponent(QDialog).props('modelValue')).toBe(false)
       expect(push).not.toHaveBeenCalled()

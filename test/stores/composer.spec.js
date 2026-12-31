@@ -391,6 +391,27 @@ describe('useComposerStore', () => {
       expect(composer.draft.domain).toBe('music')
     })
 
+    it("takes its parent's tier, and gives it back when it is no reply", async () => {
+      const composer = useComposerStore()
+      await composer.load()
+      composer.update({ tier: 'private' })
+      composer.setReplyTarget({ id: 1, tier: 'global' })
+      expect(composer.draft.tier).toBe('global')
+      composer.setReplyTarget({ id: 2, tier: 'local' })
+      expect(composer.draft.tier).toBe('local')
+      // Another parent, whose tier is not known.
+      composer.setReplyTarget({ id: 3 })
+      expect(composer.draft.tier).toBe('private')
+      composer.setReplyTarget({ id: 1, tier: 'global' })
+      composer.setReplyTarget(null)
+      expect(composer.draft.tier).toBe('private')
+      // One chosen meanwhile stays.
+      composer.setReplyTarget({ id: 1, tier: 'global' })
+      composer.update({ tier: 'local' })
+      composer.setReplyTarget(null)
+      expect(composer.draft.tier).toBe('local')
+    })
+
     it("starts the next thought in the default domain once a reply is reset", async () => {
       const composer = useComposerStore()
       await composer.load()

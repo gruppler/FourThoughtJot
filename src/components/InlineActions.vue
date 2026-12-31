@@ -12,7 +12,7 @@
         <div class="inline-actions__tray">
           <thought-composer
             data-test="reply-composer"
-            compact
+            inline
             @staked="(staked) => $emit('staked', staked)"
             @queued="$emit('queued')"
           />

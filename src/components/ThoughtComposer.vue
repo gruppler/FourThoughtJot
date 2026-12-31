@@ -1,6 +1,6 @@
 <template>
   <div class="thought-composer column no-wrap">
-    <composer-header :compact="compact" />
+    <composer-header v-if="!inline" :compact="compact" />
 
     <div v-if="composer.fieldErrors.form" data-test="form-error" class="text-negative jot-selectable" role="alert">
       {{ composer.fieldErrors.form }}
@@ -15,7 +15,7 @@
     </div>
 
     <thought-strip
-      v-if="composer.replyTarget"
+      v-if="composer.replyTarget && !inline"
       data-test="reply-target"
       :type="composer.replyTarget.type"
       :icon="icons.reply"
@@ -362,7 +362,9 @@ import { useDraggable } from "vue-draggable-plus";
  * stakes (or goes to review) as before; several stake together with Stake
  * all. Ctrl or Cmd+Enter in the thought stakes. Every control takes the
  * colour of the type being edited. `compact` (the popup) shows the tiers as
- * icons. Emits `staked(entry)` for each thought staked, and `queued()` after
+ * icons. `inline` (a reply under its thought's card) leaves out the domain,
+ * the tier and the reply target: the card shows all three, and a reply takes
+ * its thought's. Emits `staked(entry)` for each thought staked, and `queued()` after
  * a stake run that put thoughts in the outbox, which a notice confirms until
  * the thought changes.
  */
@@ -371,6 +373,7 @@ export default defineComponent({
   components: { ComposerHeader, ComposerReset, ThoughtSliders, ReferencePicker, TypePicker, ThoughtStrip, ReviewDialog, ConfirmStake },
   props: {
     compact: { type: Boolean, default: false },
+    inline: { type: Boolean, default: false },
   },
   emits: ["staked", "queued"],
   setup(_, { emit }) {

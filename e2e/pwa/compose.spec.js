@@ -67,7 +67,8 @@ test('Reply on a feed card composes a reply to it under the card', async ({ page
   await byTest(page, 'q').fill(parent)
   await byTest(card(page, parent), 'reply').click()
   const form = byTest(page.locator('[data-test="feed-item"]', { hasText: parent }), 'inline-reply')
-  await expect(byTest(form, 'reply-target')).toContainText(parent)
+  // The card above already says what this answers, and where.
+  for (const name of ['reply-target', 'domain', 'tier']) await expect(byTest(form, name)).toHaveCount(0)
   await expect(byTest(page, 'compose-dialog')).toHaveCount(0)
   await expect(page).toHaveURL(/\/\?q=/)
 
@@ -79,4 +80,6 @@ test('Reply on a feed card composes a reply to it under the card', async ({ page
   const staked = await listOnNode(page, reply)
   expect(staked).toHaveLength(1)
   expect(staked[0].reply_to).toBe(entry.id)
+  expect(staked[0].tier).toBe(entry.tier)
+  expect(staked[0].domain).toBe(entry.domain)
 })

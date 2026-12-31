@@ -447,7 +447,7 @@ describe('ThreadPage', () => {
   })
 
   describe('reply', () => {
-    it('opens one compact composer under the node, replying to it', async () => {
+    it('opens one short composer under the node, replying to it', async () => {
       const { wrapper } = await mountThread('/t/1')
       card(wrapper, 1).vm.$emit('reply', card(wrapper, 1).props('entry'))
       await flushPromises()
@@ -455,7 +455,7 @@ describe('ThreadPage', () => {
       await flushPromises()
       const composers = wrapper.findAllComponents(ThoughtComposer)
       expect(composers).toHaveLength(1)
-      expect(composers[0].props('compact')).toBe(true)
+      expect(composers[0].props('inline')).toBe(true)
       expect(useComposerStore().draft).toMatchObject({ reply_to: 2, peer_id: null })
       const node = wrapper.findAll('[data-test="node"]').find((n) => n.text().includes('It rose a metre'))
       expect(node.findComponent(ThoughtComposer).exists()).toBe(true)
@@ -480,11 +480,12 @@ describe('ThreadPage', () => {
       expect(actions[0].findAllComponents({ name: 'QSlideTransition' })).toHaveLength(2)
     })
 
-    it('closes when the reply is cancelled', async () => {
+    it('closes when Reply is pressed again', async () => {
       const { wrapper } = await mountThread('/t/1')
       card(wrapper, 1).vm.$emit('reply', card(wrapper, 1).props('entry'))
       await flushPromises()
-      await find(wrapper, 'clear-reply').trigger('click')
+      card(wrapper, 1).vm.$emit('reply', card(wrapper, 1).props('entry'))
+      await flushPromises()
       expect(wrapper.findComponent(ThoughtComposer).exists()).toBe(false)
     })
 

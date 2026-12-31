@@ -530,6 +530,14 @@ describe('ThoughtComposer', () => {
     expect(find(wrapper, 'add-thought').exists()).toBe(true)
   })
 
+  it('leaves out the domain, the tier and the reply target under a card, which shows them', async () => {
+    const wrapper = await mountComposer({ inline: true })
+    useComposerStore().setReplyTarget({ id: 1, thought: 'The river is rising.', tier: 'local', domain: 'health' })
+    await flushPromises()
+    for (const name of ['domain', 'tier', 'tier-limit', 'reply-target']) expect(find(wrapper, name).exists(), name).toBe(false)
+    expect(find(wrapper, 'thought').exists()).toBe(true)
+  })
+
   describe('reset', () => {
     const btn = (wrapper, name) => wrapper.findAllComponents(QBtn).find((c) => c.attributes('data-test') === name)
     const confirmOpen = (wrapper) => wrapper.findComponent(ComposerReset).findComponent(QDialog).props('modelValue')
