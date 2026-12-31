@@ -22,11 +22,15 @@ function socketUrl () {
 }
 
 /** The node sends one every 30 s on a quiet connection, to find pages that have gone. */
-function isHeartbeat (data) {
+const HEARTBEAT = 'heartbeat'
+/** Its last word before it closes: signed out, or too many pages listening. */
+const REFUSED = 'failed'
+
+function typeOf (data) {
   try {
-    return JSON.parse(data)?.type === 'heartbeat'
+    return JSON.parse(data)?.type
   } catch {
-    return false
+    return undefined
   }
 }
 
@@ -82,6 +86,7 @@ export function useFeedListener (onChange = null) {
       return
     }
     socket = ws
+    const tried = attempts
     ws.onopen = () => {
       attempts = 0
       // Anything staked while the socket was down.
@@ -89,7 +94,10 @@ export function useFeedListener (onChange = null) {
       schedule()
     }
     ws.onmessage = ({ data }) => {
-      if (!isHeartbeat(data)) soon()
+      const type = typeOf(data)
+      // It opened only to be told no: the pauses go on growing.
+      if (type === REFUSED) attempts = tried
+      else if (type !== HEARTBEAT) soon()
     }
     ws.onclose = () => {
       if (socket !== ws) return

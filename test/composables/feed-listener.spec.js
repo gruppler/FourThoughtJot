@@ -124,6 +124,29 @@ describe('useFeedListener', () => {
     wrapper.unmount()
   })
 
+  it('waits longer each time the node turns it away for having too many listeners', async () => {
+    vi.stubGlobal('WebSocket', FakeSocket)
+    const { wrapper, check } = await listen({ features: ['feed_events'] })
+    check.mockClear()
+    const refuse = () => {
+      const socket = FakeSocket.all.at(-1)
+      socket.open()
+      socket.onmessage({ data: '{"type": "failed", "error": "too many listeners"}' })
+      socket.close()
+    }
+    for (const pause of [2000, 5000, 15000]) {
+      const tries = FakeSocket.all.length
+      refuse()
+      await vi.advanceTimersByTimeAsync(pause - 100)
+      expect(FakeSocket.all).toHaveLength(tries)
+      await vi.advanceTimersByTimeAsync(200)
+      expect(FakeSocket.all).toHaveLength(tries + 1)
+    }
+    // Once for each time the socket opened, and never for the refusal itself.
+    expect(check).toHaveBeenCalledTimes(3)
+    wrapper.unmount()
+  })
+
   it('opens the events over TLS on a page served over https', async () => {
     vi.stubGlobal('WebSocket', FakeSocket)
     // The node's API is still asked at its own origin; only the page moves.
