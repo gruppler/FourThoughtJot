@@ -180,6 +180,9 @@ function createState () {
           { id: 'gpt-5.1-mini', name: 'GPT-5.1 mini', tools: true, search: true }
         ]
       },
+      // `apiKeys` null: a node that takes keys only from its environment.
+      apiKeys: null,
+      keyAnswer: 'accepted',
       deviceChecks: 2,
       nextConnection: 1
     },
@@ -334,7 +337,11 @@ function inferenceStatus () {
     ...(selected ? { selected_profile: selected } : {}),
     providers: [{ id: 'chatgpt', name: 'ChatGPT', connect_label: 'Sign in with ChatGPT', connect_methods: ['browser', 'device'], connections: listed }],
     browser_signin_available: browser,
-    access: null
+    access: null,
+    ...(rhizome.state.inference.apiKeys ? { api_keys: rhizome.state.inference.apiKeys.map(({ provider, label, saved, environment }) => {
+      const key = saved ?? environment
+      return { provider, label, source: saved ? 'saved' : environment ? 'environment' : null, ending: key ? key.slice(-4) : null }
+    }) } : {})
   }
 }
 
@@ -1214,6 +1221,26 @@ const defaults = {
     const key = data.mode === 'subscription' ? 'subscription:chatgpt' : data.mode
     Object.assign(inference, { mode: data.mode, selected_profile: key, revision: inference.revision + 1 })
     inference.profiles[key] = profile
+    return HttpResponse.json(inferenceStatus())
+  },
+
+  'PUT /api/inference/keys/:provider': async ({ request, params }) => {
+    const { response, inference } = inferenceTarget(request)
+    if (response) return response
+    const item = inference.apiKeys?.find((k) => k.provider === params.provider)
+    if (!item) return error(404, 'not found')
+    const { key } = await body(request)
+    if (inference.keyAnswer === 'refused') return error(400, `${item.label} does not accept this key. It was not saved.`)
+    item.saved = key
+    return HttpResponse.json({ ...inferenceStatus(), checked: inference.keyAnswer === 'accepted' })
+  },
+
+  'DELETE /api/inference/keys/:provider': ({ request, params }) => {
+    const { response, inference } = inferenceTarget(request)
+    if (response) return response
+    const item = inference.apiKeys?.find((k) => k.provider === params.provider)
+    if (!item) return error(404, 'not found')
+    delete item.saved
     return HttpResponse.json(inferenceStatus())
   },
 

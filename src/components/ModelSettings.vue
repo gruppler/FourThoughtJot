@@ -29,9 +29,11 @@
               </q-item-section>
             </q-item>
           </q-list>
-          <div v-if="mode === 'api'" data-test="admin-models-keys" class="text-caption text-grey-7">{{ words.keys }}</div>
+          <div v-if="mode === 'api' && !settings.api_keys" data-test="admin-models-keys" class="text-caption text-grey-7">{{ words.keys }}</div>
         </q-card-section>
       </q-card>
+
+      <provider-keys v-if="mode === 'api' && settings.api_keys" :keys="settings.api_keys" :calls="calls" @changed="keysChanged" />
 
       <q-card v-if="mode === 'subscription'" flat bordered data-test="admin-models-subscription">
         <q-card-section class="jot-stack">
@@ -171,6 +173,7 @@ import { useI18n } from "vue-i18n";
 import { useRhizome } from "src/services/rhizome/index.js";
 import { useAdminAction } from "src/composables/admin-action.js";
 import AdminStatus from "components/AdminStatus.vue";
+import ProviderKeys from "components/ProviderKeys.vue";
 
 /** How often the settings are read while a ChatGPT sign-in waits. */
 export const SIGNIN_POLL_MS = 3000;
@@ -188,7 +191,7 @@ const PROVIDER = "chatgpt";
  */
 export default defineComponent({
   name: "ModelSettings",
-  components: { AdminStatus },
+  components: { AdminStatus, ProviderKeys },
   props: {
     // The application's `inferenceCalls`.
     calls: { type: Object, required: true },
@@ -380,6 +383,14 @@ export default defineComponent({
       }
     }
 
+    // Another key can bring other models. What is being chosen stays.
+    async function keysChanged(value) {
+      seq++;
+      applySettings(value);
+      await loadModels();
+      emit("saved");
+    }
+
     async function connect(method) {
       const result = await run(method === "browser" ? "connect-browser" : "connect", () => props.calls.connectSubscription(PROVIDER, method), {
         failed: t("ChatGPT could not be connected."),
@@ -426,7 +437,7 @@ export default defineComponent({
       mode, connection, model, helper, modes, connections,
       models, modelsFailed, modelsLoading, chatOptions, helperOptions,
       excluded, excludedNames, canSave,
-      chooseMode, chooseConnection, save, connect, disconnect, connectionState,
+      chooseMode, chooseConnection, save, keysChanged, connect, disconnect, connectionState,
     };
   },
 });

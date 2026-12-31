@@ -118,10 +118,11 @@ export function createClient (options) {
     saveProtocol: (changes) => post('/api/protocol', changes),
     // What the node's model use has cost, administrators only. Amounts are
     // dollars as numbers; `daily_totals` lists newest first, only days with
-    // calls; `budget` is the daily budget (0 for none).
+    // calls; `budget` is the daily budget (0 for none). A `recent` call's `speaker_id`
+    // and `speaker_name` say who made it, null where that is unknown.
     costs: () => get('/api/cost'),
     // How Iris runs for everyone on the node.
-    ...inferenceCalls({ get, put, post }),
+    ...inferenceCalls({ get, put, post, del }),
     // Asks the node at `address` to connect: 202 `{ request, status: 'pending', fingerprint }`, or 400 `{ error }` when it cannot be reached.
     connectPeer: (address) => post('/api/rhizome/v1/peers', { address }),
     pairRequests: () => get('/api/rhizome/v1/pair/requests'),

@@ -442,4 +442,98 @@ describe('AdminModelsPage', () => {
       expect(find(wrapper, 'admin-models-subscription').exists()).toBe(true)
     })
   })
+
+  describe('API keys', () => {
+    const KEY = 'sk-fictional-wxyz'
+    const row = (wrapper, provider) => find(wrapper, `admin-key-${provider}`)
+    const state = (wrapper, provider) => row(wrapper, provider).find('[data-test="admin-key-state"]').text()
+    const press = async (within, name) => { await within.find(`[data-test="${name}"]`).trigger('click'); await flushPromises() }
+
+    async function open () {
+      rhizome.state.inference.apiKeys = [{ provider: 'openai', label: 'OpenAI' }, { provider: 'anthropic', label: 'Anthropic', environment: 'sk-env-abcd' }]
+      const { wrapper } = await mountAdmin()
+      await chooseMode(wrapper, 'api')
+      return wrapper
+    }
+    async function enter (wrapper, key = KEY) {
+      await press(row(wrapper, 'openai'), 'admin-key-edit')
+      const input = component(wrapper, 'QInput', 'admin-key-input')
+      expect(input.props('type')).toBe('password')
+      input.vm.$emit('update:modelValue', key)
+      await flushPromises()
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+    }
+
+    it('says where each key comes from, and only for the paid API', async () => {
+      const wrapper = await open()
+      expect(state(wrapper, 'openai')).toBe('No key')
+      expect(state(wrapper, 'anthropic')).toBe("From the server's environment, ends in abcd")
+      expect(row(wrapper, 'anthropic').find('[data-test="admin-key-remove"]').exists()).toBe(false)
+      expect(find(wrapper, 'admin-models-keys').exists()).toBe(false)
+      await chooseMode(wrapper, 'local')
+      expect(find(wrapper, 'admin-keys').exists()).toBe(false)
+    })
+
+    it('saves a key, forgets what was typed, and reads the models again', async () => {
+      const wrapper = await open()
+      rhizome.state.inference.catalogs.api.push({ id: 'gpt-9', name: 'GPT-9', tools: true })
+      await enter(wrapper, `  ${KEY} `)
+      expect(rhizome.state.inference.apiKeys[0].saved).toBe(KEY)
+      expect(state(wrapper, 'openai')).toBe('Saved, ends in wxyz')
+      expect(find(wrapper, 'admin-keys').text()).toContain('OpenAI accepted the key.')
+      expect(find(wrapper, 'admin-key-input').exists()).toBe(false)
+      expect(select(wrapper, 'admin-models-chat').props('options').map((o) => o.value)).toContain('gpt-9')
+      // The mode being chosen, not saved yet, stays.
+      expect(radio(wrapper, 'admin-models-mode-api').props('modelValue')).toBe('api')
+      await press(row(wrapper, 'openai'), 'admin-key-edit')
+      expect(component(wrapper, 'QInput', 'admin-key-input').props('modelValue')).toBe('')
+    })
+
+    it('keeps the form open with the reason when the provider refuses the key', async () => {
+      const wrapper = await open()
+      rhizome.state.inference.keyAnswer = 'refused'
+      await enter(wrapper)
+      expect(find(wrapper, 'admin-keys').text()).toContain('OpenAI does not accept this key. It was not saved.')
+      expect(component(wrapper, 'QInput', 'admin-key-input').props('modelValue')).toBe(KEY)
+      expect(state(wrapper, 'openai')).toBe('No key')
+    })
+
+    it('says when a saved key could not be checked', async () => {
+      const wrapper = await open()
+      rhizome.state.inference.keyAnswer = 'unknown'
+      await enter(wrapper)
+      expect(find(wrapper, 'admin-keys').text()).toContain('could not be asked whether the key works')
+      expect(state(wrapper, 'openai')).toBe('Saved, ends in wxyz')
+    })
+
+    it('removes a saved key once confirmed', async () => {
+      const wrapper = await open()
+      await enter(wrapper)
+      await press(row(wrapper, 'openai'), 'admin-key-remove')
+      expect(rhizome.state.inference.apiKeys[0].saved).toBe(KEY)
+      document.querySelector('[data-test="admin-key-remove-yes"]').click()
+      await flushPromises()
+      expect(rhizome.state.inference.apiKeys[0].saved).toBeUndefined()
+      expect(state(wrapper, 'openai')).toBe('No key')
+    })
+
+    it('warns before a key is typed over an unencrypted connection', async () => {
+      const wrapper = await open()
+      await press(row(wrapper, 'openai'), 'admin-key-edit')
+      expect(find(wrapper, 'admin-key-insecure').exists()).toBe(true)
+      for (const url of ['https://node.example', 'http://localhost:4444']) {
+        useSessionStore().nodeUrl = url
+        await flushPromises()
+        expect(find(wrapper, 'admin-key-insecure').exists(), url).toBe(false)
+      }
+    })
+
+    it('says where keys go on a node that takes them only from its environment', async () => {
+      const { wrapper } = await mountAdmin()
+      await chooseMode(wrapper, 'api')
+      expect(find(wrapper, 'admin-keys').exists()).toBe(false)
+      expect(find(wrapper, 'admin-models-keys').text()).toContain('OPENAI_API_KEY')
+    })
+  })
 })
