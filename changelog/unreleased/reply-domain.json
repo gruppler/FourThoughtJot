@@ -1,9 +1,0 @@
-{
-  "bump": "patch",
-  "changes": [
-    {
-      "type": "fixed",
-      "description": "A reply starts in the domain of the thought it answers, not your default one, so the Nurse and the Doctor find your replies to health thoughts."
-    }
-  ]
-}
