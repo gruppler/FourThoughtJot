@@ -3,7 +3,7 @@
   "changes": [
     {
       "type": "changed",
-      "description": "In chat, the microphone is now inside the message box."
+      "description": "In chat, the microphone is now inside the message box, and the commands button is the one closest to it."
     }
   ]
 }

@@ -3,11 +3,7 @@
   "changes": [
     {
       "type": "fixed",
-      "description": "An open feed or thread no longer reloads every 30 seconds when nothing has changed, which saves data and battery."
-    },
-    {
-      "type": "fixed",
-      "description": "With many tabs open, a feed the node has no room to keep updated no longer reloads every 2 seconds."
+      "description": "An open feed or thread no longer keeps reloading when nothing has changed, which saves data and battery."
     }
   ]
 }
