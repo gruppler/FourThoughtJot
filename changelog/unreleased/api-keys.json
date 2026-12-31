@@ -1,9 +1,0 @@
-{
-  "bump": "minor",
-  "changes": [
-    {
-      "type": "added",
-      "description": "Administrators can add, replace, or remove the node's OpenAI and Anthropic API keys in Admin, on the Models page, where the node supports it."
-    }
-  ]
-}

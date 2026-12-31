@@ -1,9 +1,0 @@
-{
-  "bump": "patch",
-  "changes": [
-    {
-      "type": "fixed",
-      "description": "Thoughts that refer to many others from connected nodes now load every reference, rather than show some as unavailable."
-    }
-  ]
-}

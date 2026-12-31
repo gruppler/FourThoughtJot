@@ -1,9 +1,0 @@
-{
-  "bump": "minor",
-  "changes": [
-    {
-      "type": "added",
-      "description": "In Admin, on the Usage page, recent calls show who made them, where the node supports it."
-    }
-  ]
-}

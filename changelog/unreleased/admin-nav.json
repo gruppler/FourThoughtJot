@@ -1,9 +1,0 @@
-{
-  "bump": "patch",
-  "changes": [
-    {
-      "type": "fixed",
-      "description": "On the Admin pages, the list of pages stays below the header as you scroll."
-    }
-  ]
-}

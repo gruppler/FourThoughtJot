@@ -1,9 +1,0 @@
-{
-  "bump": "minor",
-  "changes": [
-    {
-      "type": "added",
-      "description": "The feed remembers your place across devices: a line marks what is new since you last caught up, and a button continues where you left off."
-    }
-  ]
-}

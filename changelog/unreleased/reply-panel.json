@@ -1,9 +1,0 @@
-{
-  "bump": "patch",
-  "changes": [
-    {
-      "type": "changed",
-      "description": "The reply panel under a thought is shorter. A reply takes the domain and visibility of the thought it answers."
-    }
-  ]
-}

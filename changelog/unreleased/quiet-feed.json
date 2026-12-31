@@ -1,9 +1,0 @@
-{
-  "bump": "patch",
-  "changes": [
-    {
-      "type": "fixed",
-      "description": "An open feed or thread no longer keeps reloading when nothing has changed, which saves data and battery."
-    }
-  ]
-}

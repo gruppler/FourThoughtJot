@@ -1,9 +1,0 @@
-{
-  "bump": "patch",
-  "changes": [
-    {
-      "type": "changed",
-      "description": "On Android, notifications show Jot's own icon in the status bar instead of a blank diamond."
-    }
-  ]
-}

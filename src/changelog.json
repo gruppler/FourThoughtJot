@@ -1,6 +1,140 @@
 {
   "releases": [
     {
+      "version": "1.3.0",
+      "date": "2026-12-31",
+      "changes": [
+        {
+          "type": "added",
+          "description": "Where the node also serves Self-Health, a Health page lets you tell its Nurse how you are, in writing or aloud, log readings, and see your trends and all of your health thoughts."
+        },
+        {
+          "type": "added",
+          "description": "On your trends page, Track something new starts recording anything you like, from sleep to something only you would think of."
+        },
+        {
+          "type": "added",
+          "description": "The conversation with the Nurse takes references to thoughts and has commands of its own, such as `/recap`."
+        },
+        {
+          "type": "added",
+          "description": "Health suggests the next useful step, such as asking the Doctor for a report, checking a prediction, or having your story written."
+        },
+        {
+          "type": "added",
+          "description": "Administrators choose which models Health's agents use in Admin, on the Models page, beside Iris's."
+        },
+        {
+          "type": "added",
+          "description": "On a wide window, the navigation shows names beside its icons. The arrow at its foot folds it away."
+        },
+        {
+          "type": "added",
+          "description": "Press Edit on a stake Iris or the Nurse proposes to remove references from it before staking, where the node supports it."
+        },
+        {
+          "type": "added",
+          "description": "Discarding a stake Iris proposes, or all of them, can be undone for a few seconds."
+        },
+        {
+          "type": "added",
+          "description": "Everyone in the feed now includes thoughts from connected nodes, newest first. Choose This node as the source to see only your own node's."
+        },
+        {
+          "type": "added",
+          "description": "When you show new thoughts in the feed, a line separates them from the ones that were already there."
+        },
+        {
+          "type": "added",
+          "description": "The feed remembers your place across devices: a line marks what is new since you last caught up, and a button continues where you left off."
+        },
+        {
+          "type": "added",
+          "description": "Administrators can add, replace, or remove the node's OpenAI and Anthropic API keys in Admin, on the Models page, where the node supports it."
+        },
+        {
+          "type": "added",
+          "description": "In Admin, on the Usage page, recent calls show who made them, where the node supports it."
+        },
+        {
+          "type": "changed",
+          "description": "In chats, lines you quote with `>` at the start of a message are shown as a quotation."
+        },
+        {
+          "type": "changed",
+          "description": "A thread keeps the part of Jot it was opened from lit in the navigation."
+        },
+        {
+          "type": "changed",
+          "description": "Threads are as wide as the feed."
+        },
+        {
+          "type": "changed",
+          "description": "Times such as 5 minutes ago now stay up to date while they are on the page, and anything under a minute reads now."
+        },
+        {
+          "type": "changed",
+          "description": "Speakers that belong to an app, such as a nurse, show just their name, without the code in brackets."
+        },
+        {
+          "type": "changed",
+          "description": "In chat, the microphone is now inside the message box, and the commands button is the one closest to it."
+        },
+        {
+          "type": "changed",
+          "description": "Replies in a thread are no longer indented: a line joins each to the thought it answers, or a strip names it."
+        },
+        {
+          "type": "changed",
+          "description": "On Android, notifications show Jot's own icon in the status bar instead of a blank diamond."
+        },
+        {
+          "type": "changed",
+          "description": "Notifications in an open app appear within a second or two where the node announces them, instead of being checked every 10 seconds."
+        },
+        {
+          "type": "changed",
+          "description": "The reply panel under a thought is shorter. A reply takes the domain and visibility of the thought it answers."
+        },
+        {
+          "type": "changed",
+          "description": "Refer Iris to a thread, and where the node supports it, the answer draws on the whole thread, replies included, not only the thought you were on."
+        },
+        {
+          "type": "changed",
+          "description": "A chat with Iris or the Nurse stays the same on all of your devices, and an answer shows on each, whichever you asked on."
+        },
+        {
+          "type": "fixed",
+          "description": "In Admin, on the Models page, opening a list of models before it has loaded now works."
+        },
+        {
+          "type": "fixed",
+          "description": "On the Admin pages, the list of pages stays below the header as you scroll."
+        },
+        {
+          "type": "fixed",
+          "description": "A proposed stake you discard, or put away with Not now, is gone from all of your devices once the offer to undo ends."
+        },
+        {
+          "type": "fixed",
+          "description": "Thoughts that refer to many others from connected nodes now load every reference, rather than show some as unavailable."
+        },
+        {
+          "type": "fixed",
+          "description": "The checkbox shown before you stake or vote now matches the color of the button beside it."
+        },
+        {
+          "type": "fixed",
+          "description": "An open feed or thread no longer keeps reloading when nothing has changed, which saves data and battery."
+        },
+        {
+          "type": "fixed",
+          "description": "Refreshing the page while Iris or the Nurse is answering no longer loses the answer."
+        }
+      ]
+    },
+    {
       "version": "1.2.0",
       "date": "2026-12-23",
       "changes": [
