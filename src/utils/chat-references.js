@@ -14,12 +14,18 @@ import { thoughtRoute } from 'src/utils/safe-markdown.js'
  *
  * The link is the one the agent already uses for thoughts, so it can read
  * further (the thread, the votes) with its tools.
+ *
+ * One that stands for its whole thread (`thread`) says so before its link, and
+ * the node is asked to load that thread for the answer:
+ *
+ *   - The whole thread of [#12](/fourthought?thought=12) (prediction): "The river will flood."
  */
 
 export const REFERENCES_HEADING = "Thoughts I'm referring to:"
 
 const TYPES = ['statement', 'reflection', 'prediction', 'question']
 const MAX_TEXT = 500
+const THREAD = 'The whole thread of '
 
 const href = ({ id, peer_id: peerId }) =>
   `/fourthought?thought=${encodeURIComponent(id)}${peerId ? `&node=${encodeURIComponent(peerId)}` : ''}`
@@ -37,12 +43,12 @@ export function withReferences (text, references = []) {
   if (!references.length) return body
   const lines = references.map((r) => {
     const type = TYPES.includes(r.type) ? ` (${r.type})` : ''
-    return `- [#${r.id}](${href(r)})${type}: ${quoted(r.thought)}`
+    return `- ${r.thread ? THREAD : ''}[#${r.id}](${href(r)})${type}: ${quoted(r.thought)}`
   })
   return `${body}\n\n${REFERENCES_HEADING}\n${lines.join('\n')}`
 }
 
-const LINE = /^- \[#([^\]]+)\]\(([^)\s]+)\)(?: \((statement|reflection|prediction|question)\))?: "(.*)"$/
+const LINE = /^- (The whole thread of )?\[#([^\]]+)\]\(([^)\s]+)\)(?: \((statement|reflection|prediction|question)\))?: "(.*)"$/
 
 /**
  * A message split into its own text and the thoughts it refers to, each
@@ -58,10 +64,10 @@ export function splitReferences (content) {
   const references = []
   for (const line of lines) {
     const match = LINE.exec(line)
-    const route = match && thoughtRoute(match[2])
+    const route = match && thoughtRoute(match[3])
     if (!route) return { text, references: [] }
-    const peerId = new URL(match[2], 'http://rhizome.invalid').searchParams.get('node')
-    references.push({ id: match[1], peer_id: peerId, type: match[3] ?? null, thought: match[4], route })
+    const peerId = new URL(match[3], 'http://rhizome.invalid').searchParams.get('node')
+    references.push({ id: match[2], peer_id: peerId, type: match[4] ?? null, thought: match[5], route, ...(match[1] ? { thread: true } : {}) })
   }
   return { text: text.slice(0, at), references }
 }

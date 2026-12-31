@@ -560,6 +560,8 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true, undoes
         history: history.map(({ role, content }) => ({ role, content })),
         preparation_token: preparationToken,
         recording_id: recordingId,
+        // Read from the message, so asking it again loads them again.
+        threads: splitReferences(prompt).references.filter((r) => r.thread).map(({ id, peer_id }) => ({ id, peer_id })),
         ...(thinks.value ? { enable_thinking: useSettingsStore().thinkFirst } : {})
       }, valid)
       if (!valid()) return id && cancel(id)
@@ -639,12 +641,28 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true, undoes
   const reviewRecording = (doc) =>
     send(`Review my completed recording, "${doc.name}", and propose relevant FourThought stakes.`, { recordingId: doc.id })
 
-  /** Points the next message at a thought (`{ id, peer_id?, type, thought }`), once. */
+  /**
+   * Points the next message at a thought (`{ id, peer_id?, type, thought }`),
+   * once; with `thread`, at the whole thread it is in.
+   */
   function attach (entry) {
     const id = String(entry.peer_id ? entry.stake_id || entry.id : entry.id)
     const peerId = entry.peer_id ?? null
-    if (attached.value.some((r) => r.id === id && r.peer_id === peerId)) return
-    attached.value = [...attached.value, { id, peer_id: peerId, type: entry.type ?? null, thought: String(entry.thought ?? '') }]
+    const same = (r) => r.id === id && r.peer_id === peerId
+    if (attached.value.some((r) => same(r) && (r.thread || !entry.thread))) return
+    const reference = { id, peer_id: peerId, type: entry.type ?? null, thought: String(entry.thought ?? ''), ...(entry.thread ? { thread: true } : {}) }
+    // The thread takes the place of its thought alone.
+    attached.value = attached.value.some(same) ? attached.value.map((r) => (same(r) ? reference : r)) : [...attached.value, reference]
+  }
+
+  /**
+   * Points the next message at the whole thread of `entry`, where the node can
+   * load one for an answer (`thread_references`); elsewhere at `entry` alone.
+   */
+  async function attachThread (entry) {
+    const started = epoch
+    const thread = (await chatFeatures()).has('thread_references')
+    if (started === epoch) attach({ ...entry, thread })
   }
 
   /** Stops pointing the next message at the thought `id` (from `peerId`). */
@@ -916,7 +934,7 @@ export const createChatStore = (id, { api, socketPath, keepsEdits = true, undoes
   }
 
   return {
-    messages, revision, loaded, loading, running, steps, streaming, thinking, thinks, keepsChats, error, attached, attach, detach,
+    messages, revision, loaded, loading, running, steps, streaming, thinking, thinks, keepsChats, error, attached, attach, attachThread, detach,
     keepEdits, keptEdits, canEditReferences, proposals, proposalTree, confirmsStakes, registerStaker, stakeAll, stakingAll, deciding, proposalErrors,
     load, send, reviewRecording, discuss, retry, stop, clear, reset, loadProposals, stakeProposal, discardProposal, discardAll, discarded, undoDiscard, settleDiscard, review, askFirst,
     removed, regenerate, showVersion, edit, remove, undoRemove

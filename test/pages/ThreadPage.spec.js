@@ -719,7 +719,8 @@ describe('ThreadPage', () => {
 })
 
 describe('ThreadPage discuss and feedback', () => {
-  it('refers the chat to the thread, sending nothing, and opens it', async () => {
+  it('refers the chat to the whole thread, sending nothing, and opens it', async () => {
+    rhizome.state.features = ['thread_references']
     const { router, wrapper } = await mountThread('/t/2')
     const button = find(wrapper, 'discuss')
     expect(iconPath(button.find('.q-icon'))).toBe(ICONS.chat)
@@ -728,7 +729,7 @@ describe('ThreadPage discuss and feedback', () => {
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/chat'))
     const { useChatStore } = await import('src/stores/chat.js')
     const chat = useChatStore()
-    expect(chat.attached).toEqual([expect.objectContaining({ id: '2', peer_id: null })])
+    expect(chat.attached).toEqual([expect.objectContaining({ id: '2', peer_id: null, thread: true })])
     expect(chat.running).toBe(false)
     expect(chat.messages).toEqual([])
   })

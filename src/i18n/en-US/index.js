@@ -340,6 +340,7 @@ export default {
   "A new version of Jot is ready": "A new version of Jot is ready",
   "Replies, mentions, and feedback requests will show up here.": "Replies, mentions, and feedback requests will show up here.",
   Reload: "Reload",
+  "Whole thread": "Whole thread",
   "Adds it to the thoughts your next message refers to": "Adds it to the thoughts your next message refers to",
   Commands: "Commands",
   cmdSynthesizeHelp: "One understanding from the thoughts",

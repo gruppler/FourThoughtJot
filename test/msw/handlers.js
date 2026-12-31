@@ -98,6 +98,8 @@ function createState () {
     /** What `/api/chat/documents` lists; null is a node without it. */
     documents: null,
     // The `recording_id` of each run that had one.
+    // The `threads` each chat run named.
+    runThreads: [],
     recordings: [],
     // Each run's `agent_kwargs`, in order.
     runKwargs: [],
@@ -544,6 +546,7 @@ const defaults = {
     if (!data.prompt) return error(400, 'prompt is required')
     rhizome.state.runKwargs.push(data.agent_kwargs ?? {})
     if (data.recording_id) rhizome.state.recordings.push(data.recording_id)
+    if (data.threads) rhizome.state.runThreads.push(data.threads)
     if (data.preparation_token) {
       const prep = rhizome.state.preparations[data.preparation_token]
       const chat = rhizome.state.chats[acct.speaker.speaker_id] ?? { revision: 0, messages: [] }
@@ -929,7 +932,7 @@ const defaults = {
     const runs = Object.entries(rhizome.state.chatRuns)
       .filter(([, run]) => run.speaker_id === acct.speaker.speaker_id)
       .map(([run_id, run]) => ({ run_id, status: run.status }))
-    const features = ['run_cancel', 'stake_confirmation', 'response_stream', 'thinking', 'conversations', 'answer_versions', 'proposal_links', 'proposal_set_aside', 'proposal_reference_edits'].filter(has)
+    const features = ['run_cancel', 'stake_confirmation', 'response_stream', 'thinking', 'conversations', 'answer_versions', 'proposal_links', 'proposal_set_aside', 'proposal_reference_edits', 'thread_references'].filter(has)
     return HttpResponse.json({ runs, ...(features.length ? { features } : {}) })
   },
 

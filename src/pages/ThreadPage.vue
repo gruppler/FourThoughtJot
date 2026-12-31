@@ -211,14 +211,14 @@ export default defineComponent({
     const canDiscuss = computed(() => session.canChat);
 
     /**
-     * Points the next chat message at this thread's thought and opens the
+     * Points the next chat message at this whole thread and opens the
      * chat; `/integrate` there brings the thread in as Rhizome's "Discuss in
      * chat" does.
      */
-    function discuss() {
+    async function discuss() {
       const entry = thread.focusId === null ? null : thread.entryOf(thread.focusId);
       if (!entry) return;
-      chat.attach(thread.peerId && !entry.peer_id ? { ...entry, peer_id: thread.peerId } : entry);
+      await chat.attachThread(thread.peerId && !entry.peer_id ? { ...entry, peer_id: thread.peerId } : entry);
       router.push("/chat");
     }
 

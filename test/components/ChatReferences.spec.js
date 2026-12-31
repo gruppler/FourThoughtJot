@@ -68,6 +68,14 @@ describe('ChatReferences', () => {
     expect(chat.attached.map((r) => r.id)).toEqual(['1'])
   })
 
+  it('says which stand for their whole thread', async () => {
+    const chat = useChatStore()
+    chat.attach({ id: 1, type: 'statement', thought: 'Here.' })
+    chat.attach({ id: 2, type: 'statement', thought: 'All of it.', thread: true })
+    const { wrapper } = await mountReferences()
+    expect(findAll(wrapper, 'chat-reference').map((r) => r.text().includes('Whole thread'))).toEqual([false, true])
+  })
+
   it("opens an attached thought's thread, through its peer when it has one", async () => {
     const chat = useChatStore()
     chat.attach({ id: 1, type: 'statement', thought: 'Here.' })

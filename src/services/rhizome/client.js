@@ -193,11 +193,13 @@ export function createClient (options) {
     // instead of saving them (feature `stake_confirmation`); older nodes ignore it.
     // `recording_id` names the document (a recording's transcript) to review for stakes to propose.
     // `enable_thinking` (a boolean, feature `thinking`) asks the model to think first.
-    chatRun: ({ prompt, history, max_steps = 4, preparation_token, confirm_stakes = true, enable_thinking, recording_id }) => post('/api/chat/run', {
+    chatRun: ({ prompt, history, max_steps = 4, preparation_token, confirm_stakes = true, enable_thinking, recording_id, threads }) => post('/api/chat/run', {
       prompt,
       max_steps,
       ...(preparation_token ? { preparation_token } : {}),
       ...(recording_id ? { recording_id } : {}),
+      // Whole threads to load for the answer (feature `thread_references` of `chatRuns`).
+      ...(threads?.length ? { threads } : {}),
       agent_kwargs: {
         history,
         ...(confirm_stakes ? { confirm_stakes: true } : {}),

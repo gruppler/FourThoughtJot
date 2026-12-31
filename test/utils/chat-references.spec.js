@@ -34,6 +34,12 @@ describe('chat references', () => {
     ])
   })
 
+  it('says which stand for their whole thread, and reads that back', () => {
+    const message = withReferences('What does it come to?', [{ ...refs[0], thread: true }, refs[1]])
+    expect(message).toContain('\n- The whole thread of [#12](/fourthought?thought=12) (prediction): "The river')
+    expect(splitReferences(message).references.map((r) => [r.id, r.thread])).toEqual([['12', true], ['fourthought:stake:peer.test:7', undefined]])
+  })
+
   it('leaves a message without a well-formed list as it is', () => {
     expect(splitReferences('Hello')).toEqual({ text: 'Hello', references: [] })
     const odd = `Hi\n\n${REFERENCES_HEADING}\n- not a reference`

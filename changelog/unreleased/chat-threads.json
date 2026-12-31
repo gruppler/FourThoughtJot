@@ -1,0 +1,10 @@
+{
+  "bump": "minor",
+  "changes": [
+    {
+      "type": "changed",
+      "description": "Refer Iris to a thread, and the answer draws on the whole thread, replies included, not only the thought you were on."
+    }
+  ],
+  "deploy": "Update Rhizome too, to a version whose chat lists thread_references."
+}

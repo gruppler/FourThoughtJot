@@ -2,10 +2,10 @@
   <thought-strip
     :data-test="unavailable ? 'reference-unavailable' : 'reference'"
     :type="shown?.type"
-    :icon="unavailable ? icons.unavailable : icons.reference"
+    :icon="unavailable ? icons.unavailable : thread ? icons.thread : icons.reference"
     one-line
     :full="expanded"
-    :caption="known && expanded ? caption(known) : ''"
+    :caption="[thread && t('Whole thread'), known && expanded && caption(known)].filter(Boolean).join(' · ')"
     :class="['thought-reference', { 'cursor-pointer': !passive, 'text-grey': unavailable }]"
     :role="passive ? undefined : 'button'"
     :tabindex="passive ? undefined : 0"
@@ -25,7 +25,7 @@
         <q-tooltip>{{ formatTimestamp(known.timestamp) }}</q-tooltip>
       </span>
     </template>
-    <template v-else-if="expanded && !known && !unavailable" #caption>
+    <template v-else-if="expanded && !known && !unavailable && !thread" #caption>
       <q-skeleton type="text" width="35%" class="thought-reference__caption-skeleton" />
     </template>
     <template v-if="unavailable && expanded" #footer>
@@ -127,6 +127,8 @@ export default defineComponent({
     unfolded: { type: Boolean, default: false },
     // Only shown, as a link's preview: unfolded, with nothing to click, since the link opens it.
     passive: { type: Boolean, default: false },
+    // Stands for the whole thread it is in, and says so.
+    thread: { type: Boolean, default: false },
     // Without its own scores: its time follows who staked it, as a vote shows the thought voted on.
     brief: { type: Boolean, default: false },
   },

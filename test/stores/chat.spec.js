@@ -1024,6 +1024,36 @@ describe('attaching thoughts', () => {
   })
 })
 
+describe('referring to a whole thread', () => {
+  it('has the node load it for the answer, and again when asked again', async () => {
+    rhizome.state.features = ['thread_references', 'thinking']
+    rhizome.state.chatAnswer = () => 'It comes to this.'
+    const chat = await signedIn()
+    chat.attach({ id: 6, type: 'statement', thought: 'Alone.' })
+    chat.attach({ id: 5, type: 'statement', thought: 'A.' })
+    // The thread takes the place of its thought alone, which does not take it back.
+    await chat.attachThread({ id: 5, type: 'statement', thought: 'A.' })
+    chat.attach({ id: 5, type: 'statement', thought: 'A.' })
+    await chat.attachThread({ id: 7, peer_id: 'peer-1', stake_id: 'fourthought:stake:peer.test:7', type: 'statement', thought: 'B.' })
+    expect(chat.attached.map((r) => [r.id, Boolean(r.thread)])).toEqual([['6', false], ['5', true], ['fourthought:stake:peer.test:7', true]])
+    const threads = [{ id: '5', peer_id: null }, { id: 'fourthought:stake:peer.test:7', peer_id: 'peer-1' }]
+    await chat.send('What does this come to?')
+    expect(rhizome.state.runThreads).toEqual([threads])
+    await chat.regenerate(1, 'more concisely')
+    await vi.waitFor(() => expect(rhizome.state.runThreads).toEqual([threads, threads]))
+    await vi.waitFor(() => expect(chat.running).toBe(false))
+    // A message that names none loads none.
+    expect(await chat.send('And then?')).toBe(true)
+    expect(rhizome.state.runThreads).toHaveLength(2)
+  })
+
+  it('refers to the thought alone on a node that cannot load threads', async () => {
+    const chat = await signedIn()
+    await chat.attachThread({ id: 5, type: 'statement', thought: 'A.' })
+    expect(chat.attached).toEqual([{ id: '5', peer_id: null, type: 'statement', thought: 'A.' }])
+  })
+})
+
 describe('discussing a thread', () => {
   it('waits for a running answer, and loads the conversation first', async () => {
     rhizome.state.chatAnswer = null

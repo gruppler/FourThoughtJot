@@ -16,6 +16,7 @@
         data-test="chat-reference"
         :peer-id="reference.peer_id"
         :preview="{ type: reference.type, thought: reference.thought }"
+        :thread="reference.thread"
         @open="openThought(reference)"
       >
         <template #actions>

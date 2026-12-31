@@ -143,6 +143,7 @@
                 data-test="message-reference"
                 :peer-id="reference.peer_id"
                 :preview="{ type: reference.type, thought: reference.thought }"
+                :thread="reference.thread"
                 @open="openRoute(reference.route)"
               />
             </div>
@@ -841,7 +842,7 @@ export default defineComponent({
       if (editing.value !== null && editing.value !== index) editing.value = null;
       reshaping(index, () => (editing.value = index));
       editDraft.value = text;
-      editReferences.value = references.map(({ id, peer_id, type, thought }) => ({ id, peer_id, type, thought }));
+      editReferences.value = references.map(({ route: _route, ...reference }) => reference);
       editFinding.value = false;
       setTimeout(revealEdit, SETTLE_MS);
     }

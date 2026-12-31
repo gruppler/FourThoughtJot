@@ -166,6 +166,19 @@ describe('ChatPage', () => {
         `One\n\nThoughts I'm referring to:\n- [#${flood.id}](/fourthought?thought=${flood.id}) (question): "Will it flood the town?"`))
     })
 
+    it('keeps a whole thread whole in a message edited', async () => {
+      rhizome.state.features = ['thread_references']
+      const asked = `One\n\nThoughts I'm referring to:\n- The whole thread of [#7](/fourthought?thought=7) (question): "Why?"`
+      rhizome.state.chats['spk-alice'] = { revision: 1, messages: [{ role: 'user', content: asked }, { role: 'assistant', content: 'Because.' }] }
+      const { wrapper } = await mountChat()
+      expect(find(wrapper, 'message-reference').text()).toContain('Whole thread')
+      await actionsOf(wrapper, 0).find('[data-test="message-edit-start"]').trigger('click')
+      await wrapper.find('[data-test="message-edit"] textarea').setValue('Two')
+      await find(wrapper, 'message-edit-send').trigger('click')
+      await vi.waitFor(() => expect(rhizome.state.chats['spk-alice'].messages[0].content).toBe(asked.replace('One', 'Two')))
+      await vi.waitFor(() => expect(rhizome.state.runThreads).toEqual([[{ id: '7', peer_id: null }]]))
+    })
+
     it('answers again as chosen from a menu, and pages through the answers', async () => {
       rhizome.state.features = ['answer_versions']
       rhizome.state.chats['spk-alice'] = { revision: 1, messages: said('One') }
