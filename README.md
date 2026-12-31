@@ -543,7 +543,7 @@ These steps are done once, by hand:
 2. **Chrome.** Register at <https://chrome.google.com/webstore/devconsole> (a one-time fee). Upload the first `jot-chrome-X.Y.Z.zip` there by hand, and fill in the listing and privacy forms from `deploy/store/listing.md`, with the images in `deploy/store/`. Then set:
    - `CWS_EXTENSION_ID`, the item's id from the dashboard;
    - `CWS_PUBLISHER_ID`, from **Publisher > Settings** in the dashboard;
-   - `CWS_SERVICE_ACCOUNT_KEY`, the path of a service account's JSON key. In a Google Cloud project, enable the Chrome Web Store API, create a service account (it needs no roles), and create a JSON key for it. Keep the key outside the repository, readable only by you. Then add the account's email address under **Account** in the dashboard, which takes one service account per publisher (<https://developer.chrome.com/docs/webstore/service-accounts>).
+   - `CWS_SERVICE_ACCOUNT_KEY`, the path of a service account's JSON key. In a Google Cloud project, enable the Chrome Web Store API, create a service account (it needs no roles), and create a JSON key for it. Keep the key outside the repository, readable only by you. Then add the account's email address in the **Service account** section of the dashboard's **Publisher > Settings**, which takes one per publisher (<https://developer.chrome.com/docs/webstore/service-accounts>).
 
    `yarn extension --check-chrome` says whether these work, and changes nothing.
    Each later run uploads the new zip and submits it for review. Settings links
