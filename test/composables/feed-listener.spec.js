@@ -88,8 +88,8 @@ describe('useFeedListener', () => {
     socket.open()
     expect(check).toHaveBeenCalledTimes(1)
 
-    socket.onmessage({ data: '{"type":"thought"}' })
-    socket.onmessage({ data: '{"type":"thought"}' })
+    socket.onmessage({ data: '{"type":"changed"}' })
+    socket.onmessage({ data: '{"type":"changed"}' })
     await vi.advanceTimersByTimeAsync(1000)
     expect(check).toHaveBeenCalledTimes(2)
     // No 30-second checks while the socket is up; a slow one still runs.
@@ -104,6 +104,24 @@ describe('useFeedListener', () => {
     expect(FakeSocket.all).toHaveLength(2)
     wrapper.unmount()
     expect(FakeSocket.all[1].readyState).toBe(3)
+  })
+
+  it('does not take the heartbeat of a quiet node for a change', async () => {
+    vi.stubGlobal('WebSocket', FakeSocket)
+    const { wrapper, check } = await listen({ features: ['feed_events'] })
+    const [socket] = FakeSocket.all
+    socket.open()
+    check.mockClear()
+    for (let beat = 0; beat < 3; beat++) {
+      await vi.advanceTimersByTimeAsync(30000)
+      socket.onmessage({ data: '{"type": "heartbeat"}' })
+    }
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(check).not.toHaveBeenCalled()
+    socket.onmessage({ data: '{"type": "changed"}' })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(check).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
   })
 
   it('opens the events over TLS on a page served over https', async () => {
@@ -192,7 +210,7 @@ describe('useFeedListener', () => {
     const [socket] = FakeSocket.all
     socket.open()
     expect(check).toHaveBeenCalledTimes(1)
-    socket.onmessage({ data: '{}' })
+    socket.onmessage({ data: '{"type":"changed"}' })
     hidden = true
     await vi.advanceTimersByTimeAsync(1000)
     expect(check).toHaveBeenCalledTimes(1)

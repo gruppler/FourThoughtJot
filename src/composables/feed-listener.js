@@ -21,6 +21,15 @@ function socketUrl () {
   return `${protocol === 'https:' ? 'wss' : 'ws'}://${host}/ws/fourthought/feed`
 }
 
+/** The node sends one every 30 s on a quiet connection, to find pages that have gone. */
+function isHeartbeat (data) {
+  try {
+    return JSON.parse(data)?.type === 'heartbeat'
+  } catch {
+    return false
+  }
+}
+
 /**
  * Keeps a page told of new thoughts while it is mounted (the feed by default;
  * `onChange` for another page, such as a thread): through the
@@ -79,7 +88,9 @@ export function useFeedListener (onChange = null) {
       check()
       schedule()
     }
-    ws.onmessage = soon
+    ws.onmessage = ({ data }) => {
+      if (!isHeartbeat(data)) soon()
+    }
     ws.onclose = () => {
       if (socket !== ws) return
       socket = null
