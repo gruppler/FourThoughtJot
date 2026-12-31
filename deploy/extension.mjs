@@ -4,6 +4,7 @@
 //
 //   yarn extension [--bump patch|minor|major|X.Y.Z] [--dry-run] [--no-build]
 //                  [--skip-chrome] [--skip-firefox]
+//   yarn extension --check-chrome
 //
 // Every run builds both extensions (unless --no-build) and writes, to
 // $JOT_EXTENSION_DIR (default $JOT_RELEASES/extension, ~/.local/share/jot/extension):
@@ -23,9 +24,11 @@
 //     listed: it goes to Mozilla's review and is offered from its listing).
 //   - Chrome: uploads to the Chrome Web Store and submits it for review.
 //
-// Without them it only packages. --dry-run prints each step instead.
+// Without them it only packages. --dry-run prints each step instead, and
+// --check-chrome only asks the Chrome Web Store for the item's status.
 
 import { spawnSync } from 'node:child_process'
+import { sign } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -64,7 +67,7 @@ export function plan (env) {
     channel,
     // A self-hosted add-on says where its updates are, which needs the site's address.
     updateUrl: channel === 'unlisted' && site ? `${site}/extension/updates.json` : null,
-    chrome: Boolean(env.CWS_EXTENSION_ID && env.CWS_CLIENT_ID && env.CWS_CLIENT_SECRET && env.CWS_REFRESH_TOKEN)
+    chrome: Boolean(env.CWS_EXTENSION_ID && env.CWS_PUBLISHER_ID && env.CWS_SERVICE_ACCOUNT_KEY)
   }
 }
 
@@ -124,32 +127,70 @@ function sourceArchive (dir, { dryRun }) {
   return file
 }
 
-async function chromePublish (zip, env, { dryRun }) {
-  const id = env.CWS_EXTENSION_ID
-  console.log(`chrome: upload ${path.basename(zip)} to item ${id}, then submit it for review`)
-  if (dryRun) return
+const STORE = 'https://chromewebstore.googleapis.com'
+const base64url = (value) => Buffer.from(value).toString('base64url')
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/** An hour's access to the Chrome Web Store, as the service account whose JSON key is at `CWS_SERVICE_ACCOUNT_KEY`. */
+async function chromeToken (env) {
+  const file = env.CWS_SERVICE_ACCOUNT_KEY.replace(/^~(?=\/)/, os.homedir())
+  if (!existsSync(file)) throw new Error(`chrome: no service account key at ${file}`)
+  const key = readJson(file)
+  if (!key.client_email || !key.private_key) throw new Error(`chrome: ${file} is not a service account's JSON key`)
+  const now = Math.floor(Date.now() / 1000)
+  const claim = [{ alg: 'RS256', typ: 'JWT' }, {
+    iss: key.client_email,
+    scope: 'https://www.googleapis.com/auth/chromewebstore',
+    aud: 'https://oauth2.googleapis.com/token',
+    iat: now,
+    exp: now + 3600
+  }].map((part) => base64url(JSON.stringify(part))).join('.')
   const token = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
     body: new URLSearchParams({
-      client_id: env.CWS_CLIENT_ID,
-      client_secret: env.CWS_CLIENT_SECRET,
-      refresh_token: env.CWS_REFRESH_TOKEN,
-      grant_type: 'refresh_token'
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      assertion: `${claim}.${sign('sha256', claim, key.private_key).toString('base64url')}`
     })
   }).then((r) => r.json())
-  if (!token.access_token) throw new Error(`chrome: no access token (${token.error || 'unknown error'})`)
-  const headers = { Authorization: `Bearer ${token.access_token}`, 'x-goog-api-version': '2' }
-  const upload = await fetch(`https://www.googleapis.com/upload/chromewebstore/v1.1/items/${id}`, {
-    method: 'PUT', headers, body: readFileSync(zip)
-  }).then((r) => r.json())
-  if (upload.uploadState === 'FAILURE') throw new Error(`chrome: upload failed: ${JSON.stringify(upload.itemError)}`)
-  const published = await fetch(`https://www.googleapis.com/chromewebstore/v1.1/items/${id}/publish`, {
-    method: 'POST', headers: { ...headers, 'Content-Length': '0' }
-  }).then((r) => r.json())
-  if (!published.status?.some((s) => s === 'OK' || s === 'ITEM_PENDING_REVIEW')) {
-    throw new Error(`chrome: publish failed: ${JSON.stringify(published)}`)
+  if (!token.access_token) throw new Error(`chrome: no access token (${token.error_description || token.error || 'unknown error'})`)
+  return token.access_token
+}
+
+/** Calls to the store's item: `call(step, method, action, body)`, where `step` names it in an error. */
+async function chromeItem (env) {
+  const headers = { Authorization: `Bearer ${await chromeToken(env)}` }
+  const item = `v2/publishers/${env.CWS_PUBLISHER_ID}/items/${env.CWS_EXTENSION_ID}`
+  return async (step, method, action, body) => {
+    const response = await fetch(`${STORE}/${action === 'upload' ? 'upload/' : ''}${item}:${action}`, { method, headers, body })
+    const answer = await response.json().catch(() => ({}))
+    if (!response.ok) throw new Error(`chrome: ${step} failed: ${answer.error?.message || `status ${response.status}`}`)
+    return answer
   }
-  console.log(`chrome: ${published.status.join(', ')}`)
+}
+
+async function chromePublish (zip, env, { dryRun }) {
+  console.log(`chrome: upload ${path.basename(zip)} to item ${env.CWS_EXTENSION_ID}, then submit it for review`)
+  if (dryRun) return
+  const call = await chromeItem(env)
+  let { uploadState } = await call('upload', 'POST', 'upload', readFileSync(zip))
+  // The store may still be reading the package.
+  for (let tries = 0; uploadState === 'IN_PROGRESS' && tries < 60; tries++) {
+    await sleep(3000)
+    uploadState = (await call('upload', 'GET', 'fetchStatus')).lastAsyncUploadState
+  }
+  if (uploadState !== 'SUCCEEDED') throw new Error(`chrome: upload failed: ${uploadState}`)
+  const { state } = await call('publish', 'POST', 'publish')
+  if (!['PENDING_REVIEW', 'PUBLISHED', 'PUBLISHED_TO_TESTERS', 'STAGED'].includes(state)) throw new Error(`chrome: publish failed: ${state}`)
+  console.log(`chrome: ${state}`)
+}
+
+/** Says what the store has of the item: that the credentials work, with nothing changed. */
+async function chromeCheck (env) {
+  const status = await (await chromeItem(env))('check', 'GET', 'fetchStatus')
+  const said = (revision) => revision
+    ? [revision.state, ...(revision.distributionChannels ?? []).map((c) => c.crxVersion)].filter(Boolean).join(' ')
+    : 'none'
+  console.log(`chrome: the credentials work. Published: ${said(status.publishedItemRevisionStatus)}. Submitted: ${said(status.submittedItemRevisionStatus)}.`)
 }
 
 export async function main (argv = process.argv.slice(2), processEnv = process.env) {
@@ -159,6 +200,10 @@ export async function main (argv = process.argv.slice(2), processEnv = process.e
   const envFile = path.join(REPO, 'deploy/extension.env')
   const env = { ...(existsSync(envFile) ? parseEnv(readFileSync(envFile, 'utf8')) : {}), ...processEnv }
   const steps = plan(env)
+  if (flag('--check-chrome')) {
+    if (!steps.chrome) throw new Error('chrome: set CWS_EXTENSION_ID, CWS_PUBLISHER_ID, and CWS_SERVICE_ACCOUNT_KEY')
+    return chromeCheck(env)
+  }
   const releases = env.JOT_RELEASES || path.join(os.homedir(), '.local/share/jot')
   const out = env.JOT_EXTENSION_DIR || path.join(releases, 'extension')
 
@@ -214,7 +259,9 @@ export async function main (argv = process.argv.slice(2), processEnv = process.e
     console.log('firefox: not signed (no AMO_JWT_ISSUER and AMO_JWT_SECRET, or --skip-firefox)')
   }
 
-  if (steps.chrome && !flag('--skip-chrome')) await chromePublish(chromeZip, env, { dryRun })
+  // A store that refuses does not keep the packages from the site: it is reported once they are there.
+  let refused = null
+  if (steps.chrome && !flag('--skip-chrome')) await chromePublish(chromeZip, env, { dryRun }).catch((err) => { refused = err })
   else console.log('chrome: not uploaded (no Chrome Web Store credentials, or --skip-chrome)')
 
   const manifestPath = path.join(out, 'extension.json')
@@ -232,6 +279,7 @@ export async function main (argv = process.argv.slice(2), processEnv = process.e
     run('cp', ['-a', out, path.join(current, 'extension')])
   }
   console.log(`extension: ${version} published to ${out}`)
+  if (refused) throw refused
   return release
 }
 

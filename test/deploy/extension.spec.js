@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { spawnSync } from 'node:child_process'
+import { generateKeyPairSync, verify } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -46,7 +47,7 @@ describe('yarn extension', () => {
       firefox: true, updateUrl: 'https://jot.example/extension/updates.json'
     })
     expect(plan({ AMO_CHANNEL: 'listed', JOT_PUBLIC_URL: 'https://jot.example' }).updateUrl).toBeNull()
-    expect(plan({ CWS_EXTENSION_ID: 'a', CWS_CLIENT_ID: 'b', CWS_CLIENT_SECRET: 'c', CWS_REFRESH_TOKEN: 'd' }).chrome).toBe(true)
+    expect(plan({ CWS_EXTENSION_ID: 'a', CWS_PUBLISHER_ID: 'b', CWS_SERVICE_ACCOUNT_KEY: 'c' }).chrome).toBe(true)
     expect(() => plan({ AMO_CHANNEL: 'beta' })).toThrow(/AMO_CHANNEL/)
   })
 
@@ -78,6 +79,8 @@ describe('yarn extension', () => {
   })
 })
 
+const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
+
 describe('yarn extension, run', () => {
   let scratch, releases, out, logs, fetches
 
@@ -89,7 +92,7 @@ describe('yarn extension, run', () => {
   }
 
   const FIREFOX = { AMO_JWT_ISSUER: 'issuer', AMO_JWT_SECRET: 'secret' }
-  const CHROME = { CWS_EXTENSION_ID: 'item1', CWS_CLIENT_ID: 'client', CWS_CLIENT_SECRET: 'shh', CWS_REFRESH_TOKEN: 'refresh' }
+  let CHROME
 
   /** Answers each command as a working toolchain would; `fail` names one that exits 1. */
   function toolchain ({ fail = null, xpi = true } = {}) {
@@ -105,12 +108,13 @@ describe('yarn extension, run', () => {
     })
   }
 
-  /** The Chrome Web Store, answering the token, upload and publish requests in turn. */
+  /** The Chrome Web Store, answering the token, upload and publish requests in turn; `status` is an HTTP one. */
   function chromeStore (...answers) {
     fetches = []
     vi.stubGlobal('fetch', vi.fn(async (url, init) => {
       fetches.push({ url, method: init.method, headers: init.headers, body: init.body })
-      return { json: async () => answers[fetches.length - 1] }
+      const { status = 200, ...answer } = answers[fetches.length - 1]
+      return { ok: status < 400, status, json: async () => answer }
     }))
   }
 
@@ -125,6 +129,9 @@ describe('yarn extension, run', () => {
     repo.scratch = scratch
     writeJsonAt(repoFile('package.json'), { name: 'jot', version: '1.0.0' })
     mkdirSync(path.join(base, 'tmp'))
+    const key = path.join(base, 'key.json')
+    writeJsonAt(key, { client_email: 'jot@project.test', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) })
+    CHROME = { CWS_EXTENSION_ID: 'item1', CWS_PUBLISHER_ID: 'pub1', CWS_SERVICE_ACCOUNT_KEY: key }
     vi.spyOn(os, 'tmpdir').mockReturnValue(path.join(base, 'tmp'))
     logs = vi.spyOn(console, 'log').mockImplementation(() => {})
     spawnSync.mockReset()
@@ -178,7 +185,7 @@ describe('yarn extension, run', () => {
     writeFileSync(path.join(out, 'jot-firefox-0.9.0.xpi'), 'old')
     mkdirSync(path.join(releases, 'current/extension'), { recursive: true })
     writeFileSync(path.join(releases, 'current/extension/stale.txt'), 'old')
-    chromeStore({ access_token: 'token' }, { uploadState: 'SUCCESS' }, { status: ['OK'] })
+    chromeStore({ access_token: 'token' }, { uploadState: 'SUCCEEDED' }, { state: 'PENDING_REVIEW' })
 
     const release = await main(['--bump', 'patch'], { ...FIREFOX, ...CHROME, JOT_RELEASES: releases, JOT_PUBLIC_URL: 'https://jot.example/' })
 
@@ -227,15 +234,20 @@ describe('yarn extension, run', () => {
 
     expect(fetches.map(({ url, method }) => [method, url])).toEqual([
       ['POST', 'https://oauth2.googleapis.com/token'],
-      ['PUT', 'https://www.googleapis.com/upload/chromewebstore/v1.1/items/item1'],
-      ['POST', 'https://www.googleapis.com/chromewebstore/v1.1/items/item1/publish']
+      ['POST', 'https://chromewebstore.googleapis.com/upload/v2/publishers/pub1/items/item1:upload'],
+      ['POST', 'https://chromewebstore.googleapis.com/v2/publishers/pub1/items/item1:publish']
     ])
-    expect(Object.fromEntries(fetches[0].body)).toEqual({
-      client_id: 'client', client_secret: 'shh', refresh_token: 'refresh', grant_type: 'refresh_token'
+    const { grant_type: grant, assertion } = Object.fromEntries(fetches[0].body)
+    expect(grant).toBe('urn:ietf:params:oauth:grant-type:jwt-bearer')
+    const [head, claim, signature] = assertion.split('.')
+    expect(verify('sha256', `${head}.${claim}`, publicKey, Buffer.from(signature, 'base64url'))).toBe(true)
+    expect(JSON.parse(Buffer.from(claim, 'base64url'))).toMatchObject({
+      iss: 'jot@project.test', scope: 'https://www.googleapis.com/auth/chromewebstore', aud: 'https://oauth2.googleapis.com/token'
     })
-    expect(fetches[1].headers).toEqual({ Authorization: 'Bearer token', 'x-goog-api-version': '2' })
-    expect(fetches[2].headers).toMatchObject({ Authorization: 'Bearer token', 'Content-Length': '0' })
-    expect(printed()).toContain('chrome: OK')
+    expect(fetches[1].headers).toEqual({ Authorization: 'Bearer token' })
+    expect(fetches[1].body.toString()).toBe('zipped')
+    expect(fetches[2].headers).toEqual({ Authorization: 'Bearer token' })
+    expect(printed()).toContain('chrome: PENDING_REVIEW')
     expect(printed()).toContain(`extension: 1.0.1 published to ${out}`)
   })
 
@@ -279,22 +291,44 @@ describe('yarn extension, run', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 
-  it('accepts a release Chrome holds for review', async () => {
-    chromeStore({ access_token: 'token' }, {}, { status: ['ITEM_PENDING_REVIEW'] })
-    await main(['--no-build'], { ...CHROME, JOT_RELEASES: releases })
-    expect(printed()).toContain('chrome: ITEM_PENDING_REVIEW')
+  it('waits while the Chrome Web Store reads the package', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    try {
+      chromeStore({ access_token: 't' }, { uploadState: 'IN_PROGRESS' }, { lastAsyncUploadState: 'IN_PROGRESS' }, { lastAsyncUploadState: 'SUCCEEDED' }, { state: 'PUBLISHED' })
+      const done = main(['--no-build'], { ...CHROME, JOT_RELEASES: releases })
+      await vi.runAllTimersAsync()
+      await done
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(fetches.map(({ url }) => url.split(':').at(-1))).toEqual([expect.any(String), 'upload', 'fetchStatus', 'fetchStatus', 'publish'])
+    expect(printed()).toContain('chrome: PUBLISHED')
   })
 
   it.each([
-    [[{ error: 'invalid_grant' }], 'chrome: no access token (invalid_grant)'],
+    [[{ status: 400, error: 'invalid_grant', error_description: 'Invalid JWT Signature.' }], 'chrome: no access token (Invalid JWT Signature.)'],
     [[{}], 'chrome: no access token (unknown error)'],
-    [[{ access_token: 't' }, { uploadState: 'FAILURE', itemError: [{ error_code: 'PKG_INVALID' }] }], 'chrome: upload failed: [{"error_code":"PKG_INVALID"}]'],
-    [[{ access_token: 't' }, {}, { status: ['ITEM_NOT_UPDATABLE'] }], 'chrome: publish failed: {"status":["ITEM_NOT_UPDATABLE"]}'],
-    [[{ access_token: 't' }, {}, { error: { code: 500 } }], 'chrome: publish failed: {"error":{"code":500}}']
-  ])('stops when the Chrome Web Store answers %j', async (answers, message) => {
+    [[{ access_token: 't' }, { status: 400, error: { message: 'The version must be raised.' } }], 'chrome: upload failed: The version must be raised.'],
+    [[{ access_token: 't' }, { uploadState: 'FAILED' }], 'chrome: upload failed: FAILED'],
+    [[{ access_token: 't' }, { uploadState: 'SUCCEEDED' }, { status: 500 }], 'chrome: publish failed: status 500'],
+    [[{ access_token: 't' }, { uploadState: 'SUCCEEDED' }, { state: 'REJECTED' }], 'chrome: publish failed: REJECTED']
+  ])('fails when the Chrome Web Store answers %j, with the packages on the site all the same', async (answers, message) => {
     chromeStore(...answers)
     await expect(main(['--no-build'], { ...CHROME, JOT_RELEASES: releases })).rejects.toThrow(message)
-    expect(existsSync(path.join(out, 'extension.json'))).toBe(false)
+    expect(readJsonAt(path.join(out, 'extension.json')).version).toBe('1.0.0')
+  })
+
+  it('checks the Chrome credentials, changing nothing', async () => {
+    chromeStore({ access_token: 't' }, {
+      publishedItemRevisionStatus: { state: 'PUBLISHED', distributionChannels: [{ deployPercentage: 100, crxVersion: '1.0.0' }] },
+      submittedItemRevisionStatus: { state: 'PENDING_REVIEW' }
+    })
+    await main(['--check-chrome'], CHROME)
+    expect(fetches[1]).toMatchObject({ method: 'GET', url: 'https://chromewebstore.googleapis.com/v2/publishers/pub1/items/item1:fetchStatus' })
+    expect(printed()).toBe('chrome: the credentials work. Published: PUBLISHED 1.0.0. Submitted: PENDING_REVIEW.')
+    expect(commands()).toEqual([])
+    await expect(main(['--check-chrome'], {})).rejects.toThrow('CWS_PUBLISHER_ID')
+    await expect(main(['--check-chrome'], { ...CHROME, CWS_SERVICE_ACCOUNT_KEY: '/nowhere/key.json' })).rejects.toThrow('no service account key at /nowhere/key.json')
   })
 
   it('stops when a build fails', async () => {

@@ -542,8 +542,10 @@ These steps are done once, by hand:
    - The add-on's id is `jot@fourthought.invalid`, and `FIREFOX_ADDON_ID` sets another. The id cannot change after the first signing.
 2. **Chrome.** Register at <https://chrome.google.com/webstore/devconsole> (a one-time fee). Upload the first `jot-chrome-X.Y.Z.zip` there by hand, and fill in the listing and privacy forms from `deploy/store/listing.md`, with the images in `deploy/store/`. Then set:
    - `CWS_EXTENSION_ID`, the item's id from the dashboard;
-   - an OAuth client and refresh token for the Chrome Web Store API (<https://developer.chrome.com/docs/webstore/using-api>): `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET`, and `CWS_REFRESH_TOKEN`.
+   - `CWS_PUBLISHER_ID`, from **Publisher > Settings** in the dashboard;
+   - `CWS_SERVICE_ACCOUNT_KEY`, the path of a service account's JSON key. In a Google Cloud project, enable the Chrome Web Store API, create a service account (it needs no roles), and create a JSON key for it. Keep the key outside the repository, readable only by you. Then add the account's email address under **Account** in the dashboard, which takes one service account per publisher (<https://developer.chrome.com/docs/webstore/service-accounts>).
 
+   `yarn extension --check-chrome` says whether these work, and changes nothing.
    Each later run uploads the new zip and submits it for review. Settings links
    to the listing.
 
